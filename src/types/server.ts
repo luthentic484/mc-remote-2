@@ -1,0 +1,144 @@
+export type ServerStatus = 'ONLINE' | 'BOOTING' | 'OFFLINE';
+
+export type ModChannel = 'RELEASE' | 'BETA' | 'ALPHA' | 'CUSTOM';
+
+export interface ModInfo {
+  name: string;
+  file: string;
+  channel: ModChannel | string;
+  mb: number;
+}
+
+export interface LogSummary {
+  lines: string[];
+  total: number;
+  err: number;
+  warn: number;
+  info: number;
+}
+
+export interface ServerHist {
+  tps: number[];
+  cpu: number[];
+  ram: number[];
+}
+
+export interface ServerState {
+  status: ServerStatus;
+  online: number;
+  max: number;
+  players: string[];
+  ping_ms: number;
+  auth: 'Cracked' | 'Official';
+  port: number;
+  bedrock_port: number;
+  tps: number;
+  mspt: number;
+  cpu: number;
+  load1: number;
+  load5: number;
+  cpus: number;
+  vm_used: number;
+  vm_total: number;
+  vm_pct: number;
+  java_rss: string;
+  heap: string;
+  uptime: string;
+  ssd_free: number;
+  world_mb: number;
+  snap_cnt: number;
+  snap_mb: number;
+  max_snaps: number;
+  snap_latest: string;
+  last_sync: string;
+  next_bk: string;
+  rem_stop: string;
+  idle_label: string;
+  playit_state: 'Connected' | 'Reconnecting' | 'Starting' | 'Offline' | string;
+  tunnels: string;
+  bedrock_state:
+    | 'NetherNet Online'
+    | 'Booting...'
+    | 'No NXS Link'
+    | 'Offline'
+    | 'Not Installed'
+    | string;
+  transport: string;
+  mods_cnt: number;
+  mods: ModInfo[];
+  hist: ServerHist;
+  auto_backup: boolean;
+  newest_top: boolean;
+  status_msg: string;
+  status_col: string;
+  logs: LogSummary;
+}
+
+export type ActionName =
+  | 'cmd'
+  | 'start'
+  | 'restart'
+  | 'stop'
+  | 'backup'
+  | 'stop_sync'
+  | 'playit'
+  | 'toggle_ab'
+  | 'toggle_rev';
+
+export interface ActionResponse {
+  msg: string;
+  col: string;
+}
+
+export type IdleMode = 'pause' | 'always' | '40m';
+
+export interface ServerSettings {
+  online_mode: boolean;
+  idle_mode: IdleMode;
+  gamemode: 'survival' | 'creative' | 'adventure' | 'spectator';
+  difficulty: 'peaceful' | 'easy' | 'normal' | 'hard';
+  max_players: number;
+  view_distance: number;
+  sim_distance: number;
+  sleep_pct: number;
+  min_ram: number;
+  max_ram: number;
+  motd: string;
+  allow_flight: boolean;
+  whitelist: boolean;
+  pvp: boolean;
+  keep_inventory: boolean;
+  nether: boolean;
+  monsters: boolean;
+  cmd_blocks: boolean;
+  mob_griefing: boolean;
+}
+
+export interface SnapshotInfo {
+  name: string;
+  time: string;
+  size_mb: number;
+}
+
+export interface SnapshotsResponse {
+  snapshots: SnapshotInfo[];
+}
+
+export type TabId = 'console' | 'health' | 'players' | 'mods' | 'settings' | 'backups';
+
+export type ConnectionMode = 'real' | 'demo';
+
+export interface ActiveConnection {
+  mode: ConnectionMode;
+  apiUrl: string;
+  token: string;
+  gistId?: string;
+}
+
+export interface SavedBridgeMeta {
+  gistId: string;
+  apiUrl?: string;
+  token?: string;
+  webAuthnEnabled?: boolean;
+  webAuthnCredentialId?: string;
+}

@@ -1,0 +1,88 @@
+export type LogLevel = 'error' | 'warn' | 'success' | 'chat' | 'info';
+export type LogFilter = 'all' | 'error' | 'warn' | 'info';
+
+export function classifyLogLine(line: string): LogLevel {
+  if (/ERROR\]|Exception|FATAL/.test(line)) {
+    return 'error';
+  }
+  if (/WARN\]/.test(line)) {
+    return 'warn';
+  }
+  if (
+    /joined the game|left the game|Done \(|Saved the game|Registered with the external signaling/.test(
+      line,
+    )
+  ) {
+    return 'success';
+  }
+  if (/\[CHAT\]|System chat:/.test(line)) {
+    return 'chat';
+  }
+  return 'info';
+}
+
+export function sanitizeCommand(raw: string): string {
+  return raw.trim().replace(/^\/+/, '').trim();
+}
+
+export function isBedrockPlayer(name: string): boolean {
+  return name.startsWith('.');
+}
+
+export function filterLogLines(
+  lines: string[],
+  search: string,
+  filter: LogFilter,
+): string[] {
+  const q = search.trim().toLowerCase();
+  return lines.filter((line) => {
+    if (filter !== 'all') {
+      const level = classifyLogLine(line);
+      if (filter === 'error' && level !== 'error') return false;
+      if (filter === 'warn' && level !== 'warn') return false;
+      if (filter === 'info' && (level === 'error' || level === 'warn')) return false;
+    }
+    if (q && !line.toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
+}
+
+export function getTpsColorClass(tps: number): string {
+  if (tps >= 19.0) return 'text-emerald-700 dark:text-emerald-400';
+  if (tps >= 17.0) return 'text-amber-700 dark:text-amber-400';
+  return 'text-rose-700 dark:text-rose-400';
+}
+
+export function getMsptColorClass(mspt: number): string {
+  if (mspt < 35) return 'text-emerald-700 dark:text-emerald-400';
+  if (mspt <= 48) return 'text-amber-700 dark:text-amber-400';
+  return 'text-rose-700 dark:text-rose-400';
+}
+
+export function getRamBarTone(vmPct: number): {
+  barClass: string;
+  textClass: string;
+  label: string;
+} {
+  if (vmPct >= 85) {
+    return {
+      barClass: 'bg-rose-600 dark:bg-rose-500',
+      textClass: 'text-rose-700 dark:text-rose-400',
+      label: 'Critical OOM Risk',
+    };
+  }
+  if (vmPct >= 70) {
+    return {
+      barClass: 'bg-amber-500 dark:bg-amber-400',
+      textClass: 'text-amber-700 dark:text-amber-400',
+      label: 'Elevated Memory',
+    };
+  }
+  return {
+    barClass: 'bg-teal-600 dark:bg-teal-400',
+    textClass: 'text-teal-700 dark:text-teal-400',
+    label: 'Healthy Headroom',
+  };
+}

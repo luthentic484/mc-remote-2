@@ -1,0 +1,6 @@
+{
+  "name": "MC 26.3 Server Panel",
+  "description": "Remote control dashboard and PWA for a Minecraft Java 26.3 Fabric & Bedrock crossplay server.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
