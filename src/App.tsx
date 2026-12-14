@@ -109,6 +109,7 @@ export default function App() {
   const [savedMeta, setSavedMeta] = useState<SavedBridgeMeta | null>(() => loadSavedBridgeMeta());
   const [connection, setConnection] = useState<ActiveConnection | null>(null);
   const [showBridgeModal, setShowBridgeModal] = useState(false);
+  const [verifyingHash, setVerifyingHash] = useState(false);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('console');
 
@@ -209,7 +210,8 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Direct URL hash auto-connect (#api=<url>&k=<token>) or ?autostart=1 demo mode
+  // Direct URL hash auto-connect (#api=<url>&k=<token>) ONLY after verifying server is live;
+  // reloading offline always stays on the Login + Offline Status Portal.
   useEffect(() => {
     const hashParsed = parseDirectHash(window.location.hash);
     if (hashParsed) {
@@ -218,28 +220,53 @@ export default function App() {
         '',
         window.location.pathname + window.location.search,
       );
-      pollingPausedRef.current = false;
-      setStoppedCleanlyBanner(null);
-      const snap = cachedSnapshotRef.current;
-      if (snap?.state) {
-        hydrateFromCachedSnapshot(snap);
-      }
-      setConnection({
-        mode: 'real',
-        apiUrl: hashParsed.apiUrl,
-        token: hashParsed.token,
-        gistId: savedMeta?.gistId,
-      });
-      const updatedMeta: SavedBridgeMeta = {
-        gistId: savedMeta?.gistId ?? '',
-        apiUrl: hashParsed.apiUrl,
-        token: hashParsed.token,
-        webAuthnEnabled: savedMeta?.webAuthnEnabled,
-        webAuthnCredentialId: savedMeta?.webAuthnCredentialId,
+      let cancelled = false;
+      setVerifyingHash(true);
+      const ctrl = new AbortController();
+      const timeoutId = window.setTimeout(() => ctrl.abort(), 6500);
+      fetchServerState(hashParsed.apiUrl, hashParsed.token, ctrl.signal, consoleLinesRef.current)
+        .then((liveState) => {
+          if (cancelled) return;
+          pollingPausedRef.current = false;
+          setStoppedCleanlyBanner(null);
+          setPollError(null);
+          setBridgeError(null);
+          setIsCachedOffline(false);
+          const nowIso = new Date().toISOString();
+          setRealState(liveState);
+          setLastLiveAt(nowIso);
+          persistSnapshotPatch({ state: liveState, recordedAt: nowIso }, hashParsed.apiUrl);
+          const latestMeta = loadSavedBridgeMeta();
+          const updatedMeta: SavedBridgeMeta = {
+            gistId: latestMeta?.gistId ?? '',
+            apiUrl: hashParsed.apiUrl,
+            token: hashParsed.token,
+            webAuthnEnabled: latestMeta?.webAuthnEnabled,
+            webAuthnCredentialId: latestMeta?.webAuthnCredentialId,
+            wrappedPin: latestMeta?.wrappedPin,
+          };
+          setSavedMeta(updatedMeta);
+          saveBridgeMeta(updatedMeta);
+          setConnection({
+            mode: 'real',
+            apiUrl: hashParsed.apiUrl,
+            token: hashParsed.token,
+            gistId: latestMeta?.gistId,
+          });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setBridgeError('Direct bridge link is offline or expired. Verify with Gist + PIN or start Colab.');
+        })
+        .finally(() => {
+          window.clearTimeout(timeoutId);
+          if (!cancelled) setVerifyingHash(false);
+        });
+      return () => {
+        cancelled = true;
+        window.clearTimeout(timeoutId);
+        ctrl.abort();
       };
-      setSavedMeta(updatedMeta);
-      saveBridgeMeta(updatedMeta);
-      return;
     }
 
     const params = new URLSearchParams(window.location.search);
@@ -248,32 +275,8 @@ export default function App() {
       const role = params.get('demoRole') === 'viewer' ? 'viewer' : 'admin';
       setDemoStore({ ...init, state: { ...init.state, role } });
       setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-      return;
     }
-
-    // Reopen last recorded dashboard snapshot independently when Cloudflare / Colab are offline
-    const cached = cachedSnapshotRef.current;
-    if (cached?.state) {
-      hydrateFromCachedSnapshot(cached);
-      if (savedMeta?.apiUrl && savedMeta?.token) {
-        pollingPausedRef.current = false;
-        setConnection({
-          mode: 'real',
-          apiUrl: savedMeta.apiUrl,
-          token: savedMeta.token,
-          gistId: savedMeta.gistId,
-        });
-      } else {
-        pollingPausedRef.current = true;
-        setConnection({
-          mode: 'real',
-          apiUrl: cached.apiUrl || 'offline://cached',
-          token: '',
-          gistId: savedMeta?.gistId,
-        });
-      }
-    }
-  }, [hydrateFromCachedSnapshot]);
+  }, [persistSnapshotPatch]);
 
   const pollRealState = useCallback(async (conn: ActiveConnection, isManual = false) => {
     if (conn.mode !== 'real') return;
@@ -582,10 +585,51 @@ export default function App() {
     loadSpark,
   ]);
 
+  const handleSyncOfflineSnapshot = (
+    snapshot: CachedServerSnapshot | null | undefined,
+    metaUpdate?: Partial<SavedBridgeMeta>,
+    sessionPin?: string,
+  ) => {
+    if (sessionPin) {
+      sessionPinRef.current = sessionPin;
+    }
+    if (metaUpdate) {
+      const mergedMeta: SavedBridgeMeta = {
+        gistId: metaUpdate.gistId ?? savedMeta?.gistId ?? '',
+        apiUrl: metaUpdate.apiUrl ?? savedMeta?.apiUrl,
+        token: metaUpdate.token ?? savedMeta?.token,
+        webAuthnEnabled:
+          'webAuthnEnabled' in metaUpdate ? metaUpdate.webAuthnEnabled : savedMeta?.webAuthnEnabled,
+        webAuthnCredentialId:
+          'webAuthnCredentialId' in metaUpdate
+            ? metaUpdate.webAuthnCredentialId
+            : savedMeta?.webAuthnCredentialId,
+        wrappedPin: 'wrappedPin' in metaUpdate ? metaUpdate.wrappedPin : savedMeta?.wrappedPin,
+      };
+      setSavedMeta(mergedMeta);
+      saveBridgeMeta(mergedMeta);
+    }
+    const bestSnap = pickNewerSnapshot(cachedSnapshotRef.current, snapshot);
+    if (bestSnap?.state && snapshot && bestSnap === snapshot) {
+      persistSnapshotPatch(snapshot, snapshot.apiUrl || savedMeta?.apiUrl);
+    }
+  };
+
+  const handleLockToPortal = () => {
+    pollAbortRef.current?.abort();
+    pollingPausedRef.current = true;
+    setShowBridgeModal(false);
+    setConsoleExpanded(false);
+    setPollError(null);
+    setIsCachedOffline(false);
+    setConnection(null);
+  };
+
   const handleConnect = (
     conn: ActiveConnection,
     metaUpdate?: Partial<SavedBridgeMeta>,
     sessionPin?: string,
+    verifiedState?: ServerState,
     gistSnapshot?: CachedServerSnapshot | null,
   ) => {
     if (sessionPin) {
@@ -597,22 +641,29 @@ export default function App() {
     setPollError(null);
     setBridgeError(null);
     setIsCachedOffline(false);
-    const prevSnap = cachedSnapshotRef.current;
-    const bestSnap = pickNewerSnapshot(prevSnap, gistSnapshot);
-    if (bestSnap?.state) {
-      if (gistSnapshot && bestSnap === gistSnapshot) {
-        persistSnapshotPatch(gistSnapshot, gistSnapshot.apiUrl || conn.apiUrl);
-      }
-      hydrateFromCachedSnapshot(bestSnap);
+    setRealSettings(null);
+    setRealSnapshots([]);
+    setRealPlayersOverview(null);
+    setRealSpark(null);
+    setRealRadar(null);
+    setRealLedger(null);
+    setRealSchedules(null);
+
+    if (verifiedState) {
+      const nowIso = new Date().toISOString();
+      setRealState(verifiedState);
+      setLastLiveAt(nowIso);
+      persistSnapshotPatch({ state: verifiedState, recordedAt: nowIso }, conn.apiUrl);
     } else {
-      setRealState(null);
-      setRealSettings(null);
-      setRealSnapshots([]);
-      setRealPlayersOverview(null);
-      setRealSpark(null);
-      setRealRadar(null);
-      setRealLedger(null);
-      setRealSchedules(null);
+      const bestSnap = pickNewerSnapshot(cachedSnapshotRef.current, gistSnapshot);
+      if (bestSnap?.state) {
+        if (gistSnapshot && bestSnap === gistSnapshot) {
+          persistSnapshotPatch(gistSnapshot, gistSnapshot.apiUrl || conn.apiUrl);
+        }
+        hydrateFromCachedSnapshot(bestSnap);
+      } else {
+        setRealState(null);
+      }
     }
     setModSearchResults([]);
     setInspectorOpen(false);
@@ -646,19 +697,14 @@ export default function App() {
     setPollError(null);
     setBridgeError(null);
     setIsCachedOffline(false);
-    const prevSnap = cachedSnapshotRef.current;
-    if (prevSnap?.state) {
-      hydrateFromCachedSnapshot(prevSnap);
-    } else {
-      setRealState(null);
-      setRealSettings(null);
-      setRealSnapshots([]);
-      setRealPlayersOverview(null);
-      setRealSpark(null);
-      setRealRadar(null);
-      setRealLedger(null);
-      setRealSchedules(null);
-    }
+    setRealState(null);
+    setRealSettings(null);
+    setRealSnapshots([]);
+    setRealPlayersOverview(null);
+    setRealSpark(null);
+    setRealRadar(null);
+    setRealLedger(null);
+    setRealSchedules(null);
     setModSearchResults([]);
     setInspectorOpen(false);
     setInspectorDetail(null);
@@ -1019,24 +1065,24 @@ export default function App() {
         <ConnectBridgeCard
           savedMeta={savedMeta}
           initialError={bridgeError}
+          verifyingHash={verifyingHash}
           theme={theme}
           onToggleTheme={toggleTheme}
           onConnect={handleConnect}
+          onSyncOfflineSnapshot={handleSyncOfflineSnapshot}
           onStartDemo={handleStartDemo}
           cachedSnapshot={cachedSnapshotState}
           onViewCached={() => {
             if (!cachedSnapshotState?.state) return;
             hydrateFromCachedSnapshot(cachedSnapshotState);
             setShowBridgeModal(false);
-            if (!connection) {
-              pollingPausedRef.current = true;
-              setConnection({
-                mode: 'real',
-                apiUrl: cachedSnapshotState.apiUrl || 'offline://cached',
-                token: savedMeta?.token || '',
-                gistId: savedMeta?.gistId,
-              });
-            }
+            pollingPausedRef.current = true;
+            setConnection({
+              mode: 'real',
+              apiUrl: 'offline://cached',
+              token: '',
+              gistId: savedMeta?.gistId,
+            });
           }}
           onCancel={connection ? () => setShowBridgeModal(false) : undefined}
         />
@@ -1150,20 +1196,29 @@ export default function App() {
         )}
 
         {connection.mode === 'demo' && activeState?.role !== 'viewer' && (
-          <div className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50/70 dark:bg-teal-500/10 px-4 py-2 text-xs text-teal-900 dark:text-teal-200">
-            <span>Interactive Demo Mode — Previewing all Colab + Tier 2 features locally.</span>
-            <button
-              type="button"
-              onClick={() =>
-                setDemoStore((prev) => ({
-                  ...prev,
-                  state: { ...prev.state, role: 'viewer' },
-                }))
-              }
-              className="min-h-[32px] rounded-lg border border-teal-700/25 bg-white dark:bg-[#151b19] px-3 py-1 text-xs font-bold text-teal-800 dark:text-teal-200 hover:bg-teal-100"
-            >
-              Preview Friend Mode
-            </button>
+          <div className="mx-3 sm:mx-6 mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50/70 dark:bg-teal-500/10 px-4 py-2 text-xs text-teal-900 dark:text-teal-200">
+            <span>UI Sandbox — Interactive simulated telemetry (no real server connected).</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setDemoStore((prev) => ({
+                    ...prev,
+                    state: { ...prev.state, role: 'viewer' },
+                  }))
+                }
+                className="min-h-[30px] rounded-lg border border-teal-700/25 bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-bold text-teal-800 dark:text-teal-200 hover:bg-teal-100"
+              >
+                Friend View
+              </button>
+              <button
+                type="button"
+                onClick={handleLockToPortal}
+                className="min-h-[30px] rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+              >
+                Exit Sandbox
+              </button>
+            </div>
           </div>
         )}
 
@@ -1268,6 +1323,13 @@ export default function App() {
               >
                 <Link2 className="h-3 w-3" />
                 <span>Bridge</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLockToPortal}
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-amber-700/30 dark:border-amber-400/35 bg-white dark:bg-[#1b2320] px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300"
+              >
+                <span>Exit Archive</span>
               </button>
             </div>
           </div>
