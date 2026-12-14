@@ -21,6 +21,20 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
   onRestore,
 }) => {
   const [pendingRestore, setPendingRestore] = useState<SnapshotInfo | null>(null);
+  const isViewer = state.role === 'viewer';
+
+  if (isViewer) {
+    return (
+      <div className="rounded-2xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/10 p-6 text-center space-y-2">
+        <div className="text-base font-bold text-sky-900 dark:text-sky-200">
+          Snapshots &amp; World Restores Are Admin-Only
+        </div>
+        <p className="text-xs sm:text-sm text-sky-800/80 dark:text-sky-300/80 max-w-md mx-auto">
+          You are connected with a Read-Only Friend Link. World backups and rollback snapshots stay hidden to prevent accidental data loss.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

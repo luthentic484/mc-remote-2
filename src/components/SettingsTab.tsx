@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Bell, Check, RefreshCw, Save, Sliders } from 'lucide-react';
-import type { IdleMode, ServerSettings, ServerStatus } from '../types/server';
+import { AlertTriangle, Bell, CalendarClock, Check, Copy, Link2, RefreshCw, Save, Sliders } from 'lucide-react';
+import type { IdleMode, ScheduleConfig, ServerSettings, ServerStatus } from '../types/server';
 import { ConfirmModal } from './ConfirmModal';
 
 interface SettingsTabProps {
@@ -11,6 +11,11 @@ interface SettingsTabProps {
   onReload: () => void;
   onSave: (next: ServerSettings, restart: boolean) => Promise<void>;
   onTestDiscord?: () => void;
+  schedules?: ScheduleConfig | null;
+  savingSchedules?: boolean;
+  onSaveSchedules?: (next: ScheduleConfig) => Promise<void>;
+  viewerUrl?: string;
+  isViewer?: boolean;
 }
 
 type NumericField =
@@ -66,7 +71,39 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   onReload,
   onSave,
   onTestDiscord,
+  schedules = null,
+  savingSchedules = false,
+  onSaveSchedules,
+  viewerUrl = '',
+  isViewer = false,
 }) => {
+  const [schedDraft, setSchedDraft] = useState<ScheduleConfig>({
+    auto_restart_hours: 0,
+    stop_warning_min: 10,
+    weather_clear_min: 0,
+    announce_min: 0,
+    announce_text: 'Use /sethome or check your map! Backup syncs run automatically.',
+  });
+  const [copiedViewer, setCopiedViewer] = useState(false);
+
+  useEffect(() => {
+    if (schedules) {
+      setSchedDraft({ ...schedules });
+    }
+  }, [schedules]);
+
+  if (isViewer) {
+    return (
+      <div className="rounded-2xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/10 p-6 text-center space-y-2">
+        <div className="text-base font-bold text-sky-900 dark:text-sky-200">
+          Server Configuration Is Admin-Only
+        </div>
+        <p className="text-xs sm:text-sm text-sky-800/80 dark:text-sky-300/80 max-w-md mx-auto">
+          You are connected with a Read-Only Friend Link. Rules, JVM memory, Discord secrets, and scheduled restarts cannot be viewed or edited here.
+        </p>
+      </div>
+    );
+  }
   const [draft, setDraft] = useState<ServerSettings | null>(settings);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [numInputs, setNumInputs] = useState<Partial<Record<NumericField, string>>>({});
@@ -566,7 +603,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 setNumInputs({});
                 onSave(next, false);
               }}
-              disabled={saving}
+              disabled={saving || isViewer}
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-blue-700/25 dark:border-sky-400/35 bg-blue-50 dark:bg-sky-500/15 px-4 py-2.5 text-sm font-bold text-blue-800 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-sky-500/25 transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <Check className="h-4 w-4" />
@@ -576,7 +613,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             <button
               type="button"
               onClick={handleSaveAndSyncClick}
-              disabled={saving}
+              disabled={saving || isViewer}
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-5 py-2.5 text-sm font-bold text-white transition-colors disabled:opacity-50 whitespace-nowrap shadow-sm"
             >
               <Save className="h-4 w-4" />
@@ -585,6 +622,161 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           </div>
         </div>
       </section>
+
+      {/* 5. Scheduled Automations & Auto-Announcements */}
+      {!isViewer && onSaveSchedules && (
+        <section
+          aria-label="Scheduled Tasks & Broadcasts"
+          className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
+        >
+          <div className="p-4 sm:p-5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700/10 dark:bg-teal-400/15 border border-teal-700/20 dark:border-teal-400/25 text-teal-700 dark:text-teal-300">
+                <CalendarClock className="h-4 w-4" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+                  5. Scheduled Tasks &amp; Auto-Announcements
+                </h2>
+                <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                  Executed automatically by the Colab watchdog with 0 extra mods or RAM
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {[
+                {
+                  key: 'auto_restart_hours' as const,
+                  label: 'Auto-Restart (hours)',
+                  hint: '0 = disabled (recommended 4–8h for leaks)',
+                  max: 24,
+                },
+                {
+                  key: 'stop_warning_min' as const,
+                  label: 'Stop Warning (min)',
+                  hint: 'Warn players before Colab idle shutdown',
+                  max: 60,
+                },
+                {
+                  key: 'weather_clear_min' as const,
+                  label: 'Weather Clear (min)',
+                  hint: '0 = disabled · Clear rain every N min',
+                  max: 1440,
+                },
+                {
+                  key: 'announce_min' as const,
+                  label: 'Broadcast Interval (min)',
+                  hint: '0 = disabled · Repeat /say announcement',
+                  max: 1440,
+                },
+              ].map((item) => (
+                <label
+                  key={item.key}
+                  className="block rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-3"
+                >
+                  <div className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                    {item.label}
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={item.max}
+                    value={schedDraft[item.key]}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.min(item.max, Number(e.target.value) || 0));
+                      setSchedDraft((prev) => ({ ...prev, [item.key]: val }));
+                    }}
+                    className="mt-2 w-full rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-3 py-1.5 text-sm font-mono font-semibold text-[#141816] dark:text-white"
+                  />
+                  <div className="mt-1 text-[11px] text-[#525c57] dark:text-[#94a39c]">
+                    {item.hint}
+                  </div>
+                </label>
+              ))}
+            </div>
+
+            <label className="block rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-3">
+              <div className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                Auto-Announcement Message
+              </div>
+              <input
+                type="text"
+                maxLength={200}
+                value={schedDraft.announce_text}
+                onChange={(e) =>
+                  setSchedDraft((prev) => ({ ...prev, announce_text: e.target.value }))
+                }
+                placeholder="Reminder shown via server /say..."
+                className="mt-2 w-full rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-3 py-2 text-sm text-[#141816] dark:text-white"
+              />
+            </label>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => onSaveSchedules(schedDraft)}
+                disabled={savingSchedules}
+                className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] transition-colors disabled:opacity-50"
+              >
+                <Save className="h-4 w-4" />
+                <span>{savingSchedules ? 'Saving Schedules...' : 'Save Schedules'}</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* 6. Read-Only Friend Viewer Link */}
+      {!isViewer && viewerUrl && (
+        <section
+          aria-label="Read-Only Friend Viewer Link"
+          className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 space-y-3"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300">
+              <Link2 className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+                6. Read-Only Friend Viewer Link
+              </h2>
+              <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                Share this URL with friends to let them inspect TPS, online players, world radar, and inventory — with all admin controls disabled server-side.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              readOnly
+              aria-label="Read-only friend viewer link"
+              value={viewerUrl}
+              onFocus={(e) => e.currentTarget.select()}
+              className="flex-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2.5 text-xs font-mono text-[#141816] dark:text-[#eef2f0]"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(viewerUrl);
+                  setCopiedViewer(true);
+                  setTimeout(() => setCopiedViewer(false), 2000);
+                } catch {
+                  // clipboard fallback not needed when input is selectable
+                }
+              }}
+              className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-4 py-2 text-xs font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 transition-colors whitespace-nowrap"
+            >
+              {copiedViewer ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              <span>{copiedViewer ? 'Copied Link' : 'Copy Friend Link'}</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       <ConfirmModal
         open={confirmRestart}

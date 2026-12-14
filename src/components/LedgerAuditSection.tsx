@@ -1,0 +1,219 @@
+import React, { useState } from 'react';
+import { History, RefreshCw, RotateCcw, Search, ShieldAlert } from 'lucide-react';
+import type { ActionName, LedgerResponse } from '../types/server';
+import { ConfirmModal } from './ConfirmModal';
+
+interface LedgerAuditSectionProps {
+  ledger: LedgerResponse | null;
+  loading: boolean;
+  serverOnline: boolean;
+  isViewer: boolean;
+  onQuery: (player: string, action: string) => void;
+  onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
+}
+
+const LEDGER_ACTIONS = [
+  { value: 'all', label: 'All Events' },
+  { value: 'item-', label: 'Chest / Item Access' },
+  { value: 'block-break', label: 'Block Breaks' },
+  { value: 'block-place', label: 'Block Places' },
+  { value: 'entity-kill', label: 'Entity Kills' },
+] as const;
+
+export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
+  ledger,
+  loading,
+  serverOnline,
+  isViewer,
+  onQuery,
+  onAction,
+}) => {
+  const [playerFilter, setPlayerFilter] = useState('');
+  const [actionFilter, setActionFilter] = useState('all');
+  const [rollbackSpec, setRollbackSpec] = useState('');
+  const [confirmRollback, setConfirmRollback] = useState(false);
+
+  if (isViewer) {
+    return (
+      <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-6 text-center text-xs text-[#7a847e]">
+        Ledger Grief &amp; Chest Audit logs are restricted to server admins.
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden">
+      <div className="px-4 sm:px-5 py-3.5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <History className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
+          <div>
+            <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+              Ledger Chest &amp; Grief Audit
+            </h2>
+            <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+              Investigate chest thefts, broken blocks, or kills and roll back damage cleanly.
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => onQuery(playerFilter.trim(), actionFilter)}
+          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          <span>Query Log</span>
+        </button>
+      </div>
+
+      <div className="p-4 sm:p-5 space-y-4">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onQuery(playerFilter.trim(), actionFilter);
+          }}
+          className="flex flex-col sm:flex-row gap-2"
+        >
+          <div className="relative flex-1">
+            <Search className="h-3.5 w-3.5 text-[#7a847e] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={playerFilter}
+              onChange={(e) => setPlayerFilter(e.target.value)}
+              placeholder="Filter player name (optional)..."
+              className="w-full min-h-[40px] rounded-xl bg-[#f9faf8] dark:bg-[#111614] border border-[#d6dad2] dark:border-[#2a3530] pl-8 pr-3 py-2 text-xs font-mono text-[#141816] dark:text-[#eef2f0]"
+            />
+          </div>
+
+          <select
+            value={actionFilter}
+            onChange={(e) => {
+              const next = e.target.value;
+              setActionFilter(next);
+              onQuery(playerFilter.trim(), next);
+            }}
+            aria-label="Filter action type"
+            className="min-h-[40px] rounded-xl bg-[#f9faf8] dark:bg-[#111614] border border-[#d6dad2] dark:border-[#2a3530] px-3 py-2 text-xs text-[#141816] dark:text-[#eef2f0]"
+          >
+            {LEDGER_ACTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="min-h-[40px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
+          >
+            Search
+          </button>
+        </form>
+
+        {!ledger ? (
+          <div className="py-8 text-center text-xs text-[#7a847e]">
+            Loading Ledger database...
+          </div>
+        ) : !ledger.available ? (
+          <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
+            {ledger.note || 'Ledger SQLite database is not initialized yet.'}
+          </div>
+        ) : ledger.events.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[#7a847e]">
+            No Ledger events match the current filter.
+          </div>
+        ) : (
+          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+            {ledger.events.map((ev) => (
+              <div
+                key={ev.id}
+                className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+                  ev.rolled_back
+                    ? 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#111614] opacity-65'
+                    : 'border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614]'
+                }`}
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] text-[#7a847e]">{ev.time}</span>
+                    <span className="font-bold font-mono text-[#141816] dark:text-[#eef2f0]">
+                      {ev.player}
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 font-mono text-[10px]">
+                      {ev.action}
+                    </span>
+                    <span className="font-semibold text-teal-700 dark:text-teal-300">
+                      {ev.object || ev.old_object}
+                    </span>
+                    {ev.rolled_back && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 text-[10px] font-semibold">
+                        Rolled Back
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] font-mono text-[#7a847e]">
+                    {ev.world} @ ({ev.x}, {ev.y}, {ev.z})
+                  </div>
+                </div>
+
+                {!ev.rolled_back && (
+                  <button
+                    type="button"
+                    disabled={!serverOnline}
+                    onClick={() => {
+                      setRollbackSpec(`player:${ev.player} time:30m`);
+                      setConfirmRollback(true);
+                    }}
+                    className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 disabled:opacity-40"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Rollback 30m</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Quick Custom Rollback Bar */}
+        <div className="pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-400 shrink-0">
+            <ShieldAlert className="h-3.5 w-3.5" />
+            <span>Custom Rollback:</span>
+          </div>
+          <input
+            type="text"
+            value={rollbackSpec}
+            onChange={(e) => setRollbackSpec(e.target.value)}
+            placeholder="e.g. player:Griefer99 time:1h range:25"
+            className="flex-1 min-h-[38px] rounded-xl bg-[#f9faf8] dark:bg-[#111614] border border-[#d6dad2] dark:border-[#2a3530] px-3 py-1.5 text-xs font-mono text-[#141816] dark:text-[#eef2f0]"
+          />
+          <button
+            type="button"
+            disabled={!serverOnline || !rollbackSpec.trim()}
+            onClick={() => setConfirmRollback(true)}
+            className="min-h-[38px] rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-3.5 py-1.5 text-xs font-bold text-rose-700 dark:text-rose-300 disabled:opacity-40"
+          >
+            Run Rollback
+          </button>
+        </div>
+      </div>
+
+      <ConfirmModal
+        open={confirmRollback}
+        title="Confirm Ledger Rollback?"
+        description={`This will run "ledger rollback ${rollbackSpec}" on the live server and undo matching block/chest changes.`}
+        confirmLabel="Rollback Actions"
+        tone="warning"
+        onCancel={() => setConfirmRollback(false)}
+        onConfirm={async () => {
+          const spec = rollbackSpec.trim();
+          setConfirmRollback(false);
+          if (spec) await onAction('ledger_rollback', spec);
+        }}
+      />
+    </section>
+  );
+};

@@ -5,9 +5,25 @@ import type { ActionName, ServerState } from '../types/server';
 interface ModsTabProps {
   state: ServerState;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
+  modResults?: import('../types/server').ModSearchHit[];
+  searchingMods?: boolean;
+  modBusy?: boolean;
+  onSearchMods?: (query: string) => void;
+  onModOp?: (op: 'install' | 'toggle' | 'remove', value: string) => Promise<void>;
 }
 
-export const ModsTab: React.FC<ModsTabProps> = ({ state, onAction }) => {
+export const ModsTab: React.FC<ModsTabProps> = ({
+  state,
+  onAction,
+  modResults = [],
+  searchingMods = false,
+  modBusy = false,
+  onSearchMods,
+  onModOp,
+}) => {
+  const [modSearchQuery, setModSearchQuery] = React.useState('');
+  const [pendingRemoveFile, setPendingRemoveFile] = React.useState<string | null>(null);
+  const isViewer = state.role === 'viewer';
   const [modQuery, setModQuery] = useState('');
 
   const filteredMods = useMemo(() => {
@@ -182,8 +198,37 @@ export const ModsTab: React.FC<ModsTabProps> = ({ state, onAction }) => {
                   </span>
                 </div>
 
-                <div className="text-xs font-mono font-semibold tabular-nums text-[#525c57] dark:text-[#94a39c]">
-                  {mod.mb.toFixed(2)} MB
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {mod.enabled === false && (
+                    <span className="rounded-md border border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-700 dark:text-amber-300">
+                      Disabled
+                    </span>
+                  )}
+                  <span className="text-xs font-mono font-semibold tabular-nums text-[#525c57] dark:text-[#94a39c]">
+                    {mod.mb.toFixed(2)} MB
+                  </span>
+                  {!isViewer && onModOp && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={modBusy}
+                        onClick={() => onModOp('toggle', mod.file)}
+                        className="min-h-[30px] rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-[11px] font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-500/60 disabled:opacity-45"
+                      >
+                        {mod.enabled === false ? 'Enable' : 'Disable'}
+                      </button>
+                      {!mod.file.toLowerCase().includes('fabric-api') && (
+                        <button
+                          type="button"
+                          disabled={modBusy}
+                          onClick={() => setPendingRemoveFile(mod.file)}
+                          className="min-h-[30px] rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 disabled:opacity-45"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             ))}
@@ -194,6 +239,120 @@ export const ModsTab: React.FC<ModsTabProps> = ({ state, onAction }) => {
           </div>
         )}
       </section>
+
+      {/* Modrinth 1-Click Search & Install */}
+      {!isViewer && onSearchMods && onModOp && (
+        <section
+          aria-label="Modrinth MC 26.3 Fabric Manager"
+          className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+                Search &amp; Install Fabric Mods (Modrinth)
+              </h2>
+              <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                Downloads SHA-512 verified MC 26.3 Fabric .jar files straight into SSD + Google Drive
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSearchMods(modSearchQuery.trim());
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <input
+              type="text"
+              value={modSearchQuery}
+              onChange={(e) => setModSearchQuery(e.target.value)}
+              placeholder="Search Modrinth (e.g. lithium, ferritcore, spark, ledger)..."
+              className="flex-1 min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#111614] px-3.5 py-2 text-sm text-[#141816] dark:text-[#eef2f0]"
+            />
+            <button
+              type="submit"
+              disabled={searchingMods}
+              className="min-h-[42px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] disabled:opacity-50 whitespace-nowrap"
+            >
+              {searchingMods ? 'Searching...' : 'Search Modrinth'}
+            </button>
+          </form>
+
+          {modResults.length > 0 && (
+            <div className="divide-y divide-[#e2e5df] dark:divide-[#232c28] rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614]">
+              {modResults.map((hit) => (
+                <div
+                  key={hit.slug}
+                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[#141816] dark:text-white">
+                        {hit.title}
+                      </span>
+                      <span className="text-[11px] font-mono text-[#7a847e]">
+                        {hit.slug} · {(hit.downloads ?? 0).toLocaleString()} downloads
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[#525c57] dark:text-[#94a39c] line-clamp-2">
+                      {hit.description}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={modBusy}
+                    onClick={() => onModOp('install', hit.slug)}
+                    className="shrink-0 min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] disabled:opacity-45 whitespace-nowrap"
+                  >
+                    1-Click Install
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {pendingRemoveFile && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#e2e5df] dark:border-[#2a3530] bg-white dark:bg-[#151b19] p-5 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-[#141816] dark:text-white">
+              Remove Mod File?
+            </h3>
+            <p className="text-xs sm:text-sm text-[#525c57] dark:text-[#94a39c]">
+              This deletes <code className="font-mono">{pendingRemoveFile}</code> from both the Colab SSD and Google Drive mods folder. Restart the server afterward for changes to take effect.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingRemoveFile(null)}
+                className="min-h-[38px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] px-4 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={modBusy}
+                onClick={async () => {
+                  const target = pendingRemoveFile;
+                  setPendingRemoveFile(null);
+                  if (onModOp && target) await onModOp('remove', target);
+                }}
+                className="min-h-[38px] rounded-xl bg-rose-700 hover:bg-rose-800 px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+              >
+                Delete Mod
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

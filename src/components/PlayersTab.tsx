@@ -1,7 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Backpack,
   Ban,
+  Compass,
   Eye,
+  History,
   ListChecks,
   RefreshCw,
   Search,
@@ -13,13 +16,17 @@ import {
 } from 'lucide-react';
 import type {
   ActionName,
+  LedgerResponse,
   PlayerDetailResponse,
   PlayersOverviewResponse,
+  RadarResponse,
   ServerState,
 } from '../types/server';
 import { formatPlaytime } from '../utils/playerFormat';
 import { ConfirmModal } from './ConfirmModal';
+import { LedgerAuditSection } from './LedgerAuditSection';
 import { PlayerInspectorModal } from './PlayerInspectorModal';
+import { WorldRadarSection } from './WorldRadarSection';
 
 interface PlayersTabProps {
   state: ServerState;
@@ -33,6 +40,21 @@ interface PlayersTabProps {
   inspectorDetail: PlayerDetailResponse | null;
   onCloseInspector: () => void;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
+  radar?: RadarResponse | null;
+  loadingRadar?: boolean;
+  onRefreshRadar?: (syncLive: boolean) => void;
+  onSaveWaypoint?: (payload: {
+    action: 'add' | 'delete';
+    name: string;
+    dimension?: string;
+    x?: number;
+    y?: number;
+    z?: number;
+    color?: string;
+  }) => Promise<void> | void;
+  ledger?: LedgerResponse | null;
+  loadingLedger?: boolean;
+  onQueryLedger?: (player: string, action: string) => void;
 }
 
 type DirectoryTab = 'known' | 'whitelist' | 'ops' | 'banned';
@@ -48,22 +70,57 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   loadingOverview,
   onRefreshOverview,
   onInspectPlayer,
-  inspectorOpen,
   inspectorLoading,
   inspectorError,
   inspectorDetail,
   onCloseInspector,
   onAction,
+  radar = null,
+  loadingRadar = false,
+  onRefreshRadar,
+  onSaveWaypoint,
+  ledger = null,
+  loadingLedger = false,
+  onQueryLedger,
 }) => {
+  const [subView, setSubView] = useState<'players' | 'radar' | 'ledger'>('players');
   const [target, setTarget] = useState('');
+  const [inspectInput, setInspectInput] = useState('');
   const [wlMode, setWlMode] = useState<'java' | 'bedrock'>('java');
   const [confirmAction, setConfirmAction] = useState<PendingModConfirm | null>(null);
   const [busy, setBusy] = useState(false);
   const [dirTab, setDirTab] = useState<DirectoryTab>('known');
   const [search, setSearch] = useState('');
+  const inspectorCardRef = useRef<HTMLElement | null>(null);
+  const autoPickedRef = useRef(false);
 
   const trimmed = target.trim();
   const isOffline = state.status === 'OFFLINE';
+  const isViewer = state.role === 'viewer';
+
+  const inspectAndFocus = (player: { uuid?: string; name?: string; sync?: boolean }) => {
+    onInspectPlayer(player);
+    inspectorCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
+  useEffect(() => {
+    if (autoPickedRef.current || inspectorDetail || inspectorLoading || inspectorError) return;
+    const firstKnown = overview?.known?.[0];
+    if (firstKnown) {
+      autoPickedRef.current = true;
+      onInspectPlayer({
+        uuid: firstKnown.uuid,
+        name: firstKnown.name,
+        sync: firstKnown.online && !isOffline,
+      });
+      return;
+    }
+    const firstOnline = state.players[0];
+    if (firstOnline) {
+      autoPickedRef.current = true;
+      onInspectPlayer({ name: firstOnline, sync: !isOffline });
+    }
+  }, [overview?.known, state.players, inspectorDetail, inspectorLoading, inspectorError, isOffline, onInspectPlayer]);
 
   const runCmd = async (cmd: string) => {
     setBusy(true);
@@ -112,8 +169,77 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Online Players Card */}
-      <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
+      {/* Sub-View Switcher: Players/Inventory | World Radar | Ledger Audit */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2">
+        <button
+          type="button"
+          onClick={() => setSubView('players')}
+          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
+            subView === 'players'
+              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+              : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" />
+          <span>Players &amp; Inventory</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubView('radar')}
+          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
+            subView === 'radar'
+              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+              : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
+          }`}
+        >
+          <Compass className="h-3.5 w-3.5" />
+          <span>World Radar &amp; Waypoints</span>
+        </button>
+
+        {!isViewer && (
+          <button
+            type="button"
+            onClick={() => setSubView('ledger')}
+            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
+              subView === 'ledger'
+                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+                : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
+            }`}
+          >
+            <History className="h-3.5 w-3.5" />
+            <span>Ledger Grief Audit</span>
+          </button>
+        )}
+      </div>
+
+      {subView === 'radar' && onRefreshRadar && onSaveWaypoint && (
+        <WorldRadarSection
+          radar={radar}
+          loading={loadingRadar}
+          serverOnline={!isOffline}
+          isViewer={isViewer}
+          onRefresh={onRefreshRadar}
+          onSaveWaypoint={onSaveWaypoint}
+          onAction={onAction}
+        />
+      )}
+
+      {subView === 'ledger' && onQueryLedger && (
+        <LedgerAuditSection
+          ledger={ledger}
+          loading={loadingLedger}
+          serverOnline={!isOffline}
+          isViewer={isViewer}
+          onQuery={onQueryLedger}
+          onAction={onAction}
+        />
+      )}
+
+      {subView === 'players' && (
+        <>
+          {/* Online Players Card */}
+          <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
             <Users className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
@@ -163,7 +289,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onInspectPlayer({ name: player, sync: true })}
+                    onClick={() => inspectAndFocus({ name: player, sync: true })}
                     title={`Sync & inspect live inventory for ${player}`}
                     className="min-h-[38px] px-2.5 border-l border-[#d6dad2] dark:border-[#2a3530] text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-500/15 transition-colors flex items-center gap-1 text-[11px] font-semibold"
                   >
@@ -177,8 +303,114 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
         )}
       </section>
 
+      {/* Inline Player Inventory, Gear & Stats Inspector (Always Visible) */}
+      <section
+        ref={inspectorCardRef}
+        id="player-inventory-inspector"
+        className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
+      >
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#f9faf8] dark:bg-[#111614]">
+          <div className="flex items-center gap-2">
+            <Backpack className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
+            <div>
+              <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+                Player Inventory &amp; Ender Chest Viewer
+              </h2>
+              <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                Inspect any Java or Bedrock player&apos;s armor, 9×4 inventory, Ender Chest &amp; stats (online or offline).
+              </p>
+            </div>
+          </div>
+
+          <form
+            className="flex items-center gap-2 sm:w-80"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const q = inspectInput.trim();
+              if (q) inspectAndFocus({ name: q, sync: !isOffline });
+            }}
+          >
+            <input
+              type="text"
+              value={inspectInput}
+              onChange={(e) => setInspectInput(e.target.value)}
+              placeholder="Inspect player name..."
+              aria-label="Inspect player inventory by name"
+              className="flex-1 min-h-[38px] rounded-xl bg-white dark:bg-[#151b19] border border-[#d6dad2] dark:border-[#2a3530] px-3 py-1.5 text-xs font-mono text-[#141816] dark:text-[#eef2f0] focus:outline-none focus:ring-2 focus:ring-teal-500/35"
+            />
+            <button
+              type="submit"
+              disabled={!inspectInput.trim() || inspectorLoading}
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-45 whitespace-nowrap"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>View</span>
+            </button>
+          </form>
+        </div>
+
+        {(overview?.known?.length ?? 0) > 0 && (
+          <div className="px-4 sm:px-5 py-2.5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center gap-1.5 bg-[#fafaf8] dark:bg-[#121816]">
+            <span className="text-[11px] font-semibold text-[#7a847e] mr-1">Switch:</span>
+            {overview!.known.slice(0, 10).map((kp) => {
+              const active = inspectorDetail?.uuid.toLowerCase() === kp.uuid.toLowerCase();
+              return (
+                <button
+                  key={kp.uuid}
+                  type="button"
+                  onClick={() =>
+                    inspectAndFocus({
+                      uuid: kp.uuid,
+                      name: kp.name,
+                      sync: kp.online && !isOffline,
+                    })
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-mono font-semibold border transition-colors ${
+                    active
+                      ? 'bg-teal-600 text-white border-teal-700 dark:bg-teal-500 dark:text-[#0b0e0d]'
+                      : 'bg-white dark:bg-[#151b19] text-[#141816] dark:text-[#eef2f0] border-[#d6dad2] dark:border-[#2a3530] hover:border-teal-500/60'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      kp.online ? 'bg-emerald-400' : 'bg-[#94a39c]'
+                    }`}
+                  />
+                  <span>{kp.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <PlayerInspectorModal
+          inline
+          open
+          loading={inspectorLoading}
+          error={inspectorError}
+          detail={inspectorDetail}
+          serverOnline={!isOffline}
+          onClose={onCloseInspector}
+          onRefresh={(syncLive) => {
+            if (inspectorDetail) {
+              onInspectPlayer({
+                uuid: inspectorDetail.uuid,
+                name: inspectorDetail.name,
+                sync: syncLive,
+              });
+            }
+          }}
+          onAction={onAction}
+        />
+      </section>
+
       {/* Moderation & Whitelist Form */}
-      <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 space-y-4">
+      <section
+        aria-hidden={isViewer}
+        className={`${
+          isViewer ? 'hidden' : ''
+        } rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 space-y-4`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Shield className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
@@ -229,7 +461,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           {trimmed && (
             <button
               type="button"
-              onClick={() => onInspectPlayer({ name: trimmed, sync: !isOffline })}
+              onClick={() => inspectAndFocus({ name: trimmed, sync: !isOffline })}
               className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-200 dark:border-teal-500/30 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-2 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25"
             >
               <Eye className="h-3.5 w-3.5" />
@@ -452,7 +684,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                       <button
                         type="button"
                         onClick={() =>
-                          onInspectPlayer({
+                          inspectAndFocus({
                             uuid: player.uuid,
                             name: player.name,
                             sync: player.online && !isOffline,
@@ -496,7 +728,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onInspectPlayer({ uuid: entry.uuid, name: entry.name })}
+                        onClick={() => inspectAndFocus({ uuid: entry.uuid, name: entry.name, sync: !isOffline })}
                         className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
                       >
                         <Eye className="h-3.5 w-3.5" />
@@ -546,20 +778,22 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => onInspectPlayer({ uuid: entry.uuid, name: entry.name })}
+                        onClick={() => inspectAndFocus({ uuid: entry.uuid, name: entry.name, sync: !isOffline })}
                         className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>Inspect</span>
                       </button>
-                      <button
-                        type="button"
-                        disabled={busy || isOffline}
-                        onClick={() => runCmd(`deop ${entry.name}`)}
-                        className="min-h-[34px] rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300 disabled:opacity-40"
-                      >
-                        De-OP
-                      </button>
+                      {!isViewer && (
+                        <button
+                          type="button"
+                          disabled={busy || isOffline}
+                          onClick={() => runCmd(`deop ${entry.name}`)}
+                          className="min-h-[34px] rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300 disabled:opacity-40"
+                        >
+                          De-OP
+                        </button>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -587,20 +821,22 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onInspectPlayer({ uuid: entry.uuid, name: entry.name })}
+                      onClick={() => inspectAndFocus({ uuid: entry.uuid, name: entry.name, sync: !isOffline })}
                       className="min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
                     >
                       <Eye className="h-3.5 w-3.5" />
                       <span>Inspect</span>
                     </button>
-                    <button
-                      type="button"
-                      disabled={busy || isOffline}
-                      onClick={() => runCmd(`pardon ${entry.name}`)}
-                      className="min-h-[34px] rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300 disabled:opacity-40"
-                    >
-                      Unban (Pardon)
-                    </button>
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        disabled={busy || isOffline}
+                        onClick={() => runCmd(`pardon ${entry.name}`)}
+                        className="min-h-[34px] rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300 disabled:opacity-40"
+                      >
+                        Unban (Pardon)
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}
@@ -608,25 +844,6 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           )}
         </div>
       </section>
-
-      <PlayerInspectorModal
-        open={inspectorOpen}
-        loading={inspectorLoading}
-        error={inspectorError}
-        detail={inspectorDetail}
-        serverOnline={!isOffline}
-        onClose={onCloseInspector}
-        onRefresh={(syncLive) => {
-          if (inspectorDetail) {
-            onInspectPlayer({
-              uuid: inspectorDetail.uuid,
-              name: inspectorDetail.name,
-              sync: syncLive,
-            });
-          }
-        }}
-        onAction={onAction}
-      />
 
       <ConfirmModal
         open={confirmAction !== null}
@@ -651,6 +868,8 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           await runCmd(cmd);
         }}
       />
+        </>
+      )}
     </div>
   );
 };

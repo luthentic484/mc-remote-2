@@ -1,11 +1,16 @@
 import type {
   ActionName,
   ActionResponse,
+  LedgerResponse,
+  ModSearchResponse,
   PlayerDetailResponse,
   PlayersOverviewResponse,
+  RadarResponse,
+  ScheduleConfig,
   ServerSettings,
   ServerState,
   SnapshotsResponse,
+  SparkReport,
 } from '../types/server';
 import { normalizeApiUrl } from './cryptoBridge';
 
@@ -145,3 +150,69 @@ export async function fetchPlayerDetail(
   });
   return parseJsonOrThrow<PlayerDetailResponse>(res, 'Failed to fetch player data');
 }
+
+async function getJson<T>(
+  apiUrl: string,
+  token: string,
+  path: string,
+  fallbackMsg: string,
+  params?: Record<string, string>,
+): Promise<T> {
+  const res = await fetch(buildUrl(apiUrl, path, token, params), { cache: 'no-store' });
+  return parseJsonOrThrow<T>(res, fallbackMsg);
+}
+
+async function postJson<T>(
+  apiUrl: string,
+  token: string,
+  path: string,
+  body: unknown,
+  fallbackMsg: string,
+): Promise<T> {
+  const res = await fetch(buildUrl(apiUrl, path, token), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return parseJsonOrThrow<T>(res, fallbackMsg);
+}
+
+export const fetchRadar = (apiUrl: string, token: string, sync = false) =>
+  getJson<RadarResponse>(apiUrl, token, '/api/radar', 'Failed to fetch world radar', sync ? { sync: '1' } : undefined);
+
+export const postWaypoint = (
+  apiUrl: string,
+  token: string,
+  payload: { action: 'add' | 'delete'; name: string; dimension?: string; x?: number; y?: number; z?: number; color?: string },
+) => postJson<ActionResponse>(apiUrl, token, '/api/waypoints', payload, 'Failed to save waypoint');
+
+export const fetchLedger = (
+  apiUrl: string,
+  token: string,
+  params?: { player?: string; action?: string; limit?: number },
+) => {
+  const q: Record<string, string> = {};
+  if (params?.player) q.player = params.player;
+  if (params?.action) q.action = params.action;
+  if (params?.limit) q.limit = String(params.limit);
+  return getJson<LedgerResponse>(apiUrl, token, '/api/ledger', 'Failed to fetch Ledger audit log', q);
+};
+
+export const fetchSparkReport = (apiUrl: string, token: string, live = false) =>
+  getJson<SparkReport>(apiUrl, token, '/api/spark', 'Failed to fetch Spark metrics', live ? { live: '1' } : undefined);
+
+export const searchModrinthMods = (apiUrl: string, token: string, query: string) =>
+  getJson<ModSearchResponse>(apiUrl, token, '/api/mods/search', 'Failed to search Modrinth', query ? { q: query } : undefined);
+
+export const postModAction = (
+  apiUrl: string,
+  token: string,
+  op: 'install' | 'toggle' | 'remove',
+  payload: { slug?: string; file?: string },
+) => postJson<ActionResponse>(apiUrl, token, `/api/mods/${op}`, payload, `Failed to ${op} mod`);
+
+export const fetchSchedules = (apiUrl: string, token: string) =>
+  getJson<ScheduleConfig>(apiUrl, token, '/api/schedules', 'Failed to load schedules');
+
+export const postSchedules = (apiUrl: string, token: string, cfg: ScheduleConfig) =>
+  postJson<ActionResponse>(apiUrl, token, '/api/schedules', cfg, 'Failed to save schedules');

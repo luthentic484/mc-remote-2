@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  Eye,
   Link2,
   RefreshCw,
   WifiOff,
@@ -10,32 +11,52 @@ import {
 import type {
   ActionName,
   ActiveConnection,
+  LedgerResponse,
+  ModSearchHit,
   PlayerDetailResponse,
   PlayersOverviewResponse,
+  RadarResponse,
   SavedBridgeMeta,
+  ScheduleConfig,
   ServerSettings,
   ServerState,
   SnapshotInfo,
+  SparkReport,
   TabId,
 } from './types/server';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
+  fetchLedger,
   fetchPlayerDetail,
   fetchPlayersOverview,
+  fetchRadar,
+  fetchSchedules,
   fetchServerSettings,
   fetchServerState,
   fetchSnapshots,
+  fetchSparkReport,
+  postModAction,
   postRestoreSnapshot,
+  postSchedules,
   postServerAction,
   postServerSettings,
+  postWaypoint,
+  searchModrinthMods,
 } from './utils/apiClient';
 import {
   applyDemoAction,
+  applyDemoModOp,
+  applyDemoSchedules,
   applyDemoSettings,
+  applyDemoWaypoint,
   createInitialDemoStore,
+  getDemoLedger,
   getDemoPlayerDetail,
   getDemoPlayersOverview,
+  getDemoRadar,
+  getDemoSparkReport,
   restoreDemoSnapshot,
+  searchDemoMods,
   tickDemoStore,
   type DemoStore,
 } from './utils/demoSimulation';
@@ -91,6 +112,12 @@ export default function App() {
   const [realSettings, setRealSettings] = useState<ServerSettings | null>(null);
   const [realSnapshots, setRealSnapshots] = useState<SnapshotInfo[]>([]);
   const [realPlayersOverview, setRealPlayersOverview] = useState<PlayersOverviewResponse | null>(null);
+  const [realSpark, setRealSpark] = useState<SparkReport | null>(null);
+  const [realRadar, setRealRadar] = useState<RadarResponse | null>(null);
+  const [realLedger, setRealLedger] = useState<LedgerResponse | null>(null);
+  const [realSchedules, setRealSchedules] = useState<ScheduleConfig | null>(null);
+  const [modSearchResults, setModSearchResults] = useState<ModSearchHit[]>([]);
+  const [demoLedgerFilter, setDemoLedgerFilter] = useState({ player: '', action: 'all' });
 
   const [pollError, setPollError] = useState<string | null>(null);
   const [stoppedCleanlyBanner, setStoppedCleanlyBanner] = useState<string | null>(null);
@@ -102,6 +129,12 @@ export default function App() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [loadingSnapshots, setLoadingSnapshots] = useState(false);
   const [loadingPlayersOverview, setLoadingPlayersOverview] = useState(false);
+  const [loadingSpark, setLoadingSpark] = useState(false);
+  const [loadingRadar, setLoadingRadar] = useState(false);
+  const [loadingLedger, setLoadingLedger] = useState(false);
+  const [savingSchedules, setSavingSchedules] = useState(false);
+  const [searchingMods, setSearchingMods] = useState(false);
+  const [modBusy, setModBusy] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [inspectorLoading, setInspectorLoading] = useState(false);
   const [inspectorError, setInspectorError] = useState<string | null>(null);
@@ -155,7 +188,9 @@ export default function App() {
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
-      setDemoStore(createInitialDemoStore());
+      const init = createInitialDemoStore();
+      const role = params.get('demoRole') === 'viewer' ? 'viewer' : 'admin';
+      setDemoStore({ ...init, state: { ...init.state, role } });
       setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
     }
   }, []);
@@ -263,6 +298,76 @@ export default function App() {
     }
   }, [connection, showNotice]);
 
+  const loadSpark = useCallback(
+    async (live = false) => {
+      if (!connection || connection.mode === 'demo') return;
+      setLoadingSpark(true);
+      try {
+        const data = await fetchSparkReport(connection.apiUrl, connection.token, live);
+        setRealSpark(data);
+      } catch (err) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to fetch Spark metrics',
+          '#ef4444',
+        );
+      } finally {
+        setLoadingSpark(false);
+      }
+    },
+    [connection, showNotice],
+  );
+
+  const loadRadar = useCallback(
+    async (syncLive = false) => {
+      if (!connection || connection.mode === 'demo') return;
+      setLoadingRadar(true);
+      try {
+        const data = await fetchRadar(connection.apiUrl, connection.token, syncLive);
+        setRealRadar(data);
+      } catch (err) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to load world radar',
+          '#ef4444',
+        );
+      } finally {
+        setLoadingRadar(false);
+      }
+    },
+    [connection, showNotice],
+  );
+
+  const loadLedger = useCallback(
+    async (player = '', action = 'all') => {
+      if (!connection || connection.mode === 'demo') return;
+      setLoadingLedger(true);
+      try {
+        const data = await fetchLedger(connection.apiUrl, connection.token, { player, action });
+        setRealLedger(data);
+      } catch (err) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to query Ledger audit database',
+          '#ef4444',
+        );
+      } finally {
+        setLoadingLedger(false);
+      }
+    },
+    [connection, showNotice],
+  );
+
+  const loadSchedules = useCallback(async () => {
+    if (!connection || connection.mode === 'demo') return;
+    try {
+      const data = await fetchSchedules(connection.apiUrl, connection.token);
+      setRealSchedules(data);
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : 'Failed to load scheduled tasks',
+        '#ef4444',
+      );
+    }
+  }, [connection, showNotice]);
+
   const handleInspectPlayer = useCallback(
     async (player: { uuid?: string; name?: string; sync?: boolean }) => {
       setInspectorOpen(true);
@@ -294,14 +399,37 @@ export default function App() {
   // Fetch tab-specific data on tab visit when connected to real backend
   useEffect(() => {
     if (!connection || connection.mode !== 'real') return;
-    if (activeTab === 'settings') {
-      loadSettings();
+    const isViewerRole = realState?.role === 'viewer';
+    if (activeTab === 'health') {
+      loadSpark(false);
+    } else if (activeTab === 'settings') {
+      if (!isViewerRole) {
+        loadSettings();
+        loadSchedules();
+      }
     } else if (activeTab === 'backups') {
-      loadSnapshots();
+      if (!isViewerRole) {
+        loadSnapshots();
+      }
     } else if (activeTab === 'players') {
       loadPlayersOverview();
+      loadRadar(false);
+      if (!isViewerRole) {
+        loadLedger('', 'all');
+      }
     }
-  }, [activeTab, connection, loadSettings, loadSnapshots, loadPlayersOverview]);
+  }, [
+    activeTab,
+    connection,
+    realState?.role,
+    loadSettings,
+    loadSchedules,
+    loadSnapshots,
+    loadPlayersOverview,
+    loadRadar,
+    loadLedger,
+    loadSpark,
+  ]);
 
   const handleConnect = (
     conn: ActiveConnection,
@@ -320,6 +448,11 @@ export default function App() {
     setRealSettings(null);
     setRealSnapshots([]);
     setRealPlayersOverview(null);
+    setRealSpark(null);
+    setRealRadar(null);
+    setRealLedger(null);
+    setRealSchedules(null);
+    setModSearchResults([]);
     setInspectorOpen(false);
     setInspectorDetail(null);
     setShowBridgeModal(false);
@@ -354,6 +487,11 @@ export default function App() {
     setRealSettings(null);
     setRealSnapshots([]);
     setRealPlayersOverview(null);
+    setRealSpark(null);
+    setRealRadar(null);
+    setRealLedger(null);
+    setRealSchedules(null);
+    setModSearchResults([]);
     setInspectorOpen(false);
     setInspectorDetail(null);
     setShowBridgeModal(false);
@@ -363,6 +501,11 @@ export default function App() {
 
   const handleAction = async (action: ActionName, cmd?: string) => {
     if (!connection) return;
+    const role = connection.mode === 'demo' ? demoStore.state.role : realState?.role;
+    if (role === 'viewer') {
+      showNotice('Read-Only Friend Mode: admin actions are disabled.', '#ef4444');
+      return;
+    }
 
     if (connection.mode === 'demo') {
       setBusyAction(action);
@@ -475,6 +618,109 @@ export default function App() {
       }
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleSaveWaypoint = async (payload: {
+    action: 'add' | 'delete';
+    name: string;
+    dimension?: string;
+    x?: number;
+    y?: number;
+    z?: number;
+    color?: string;
+  }) => {
+    if (!connection) return;
+    const role = connection.mode === 'demo' ? demoStore.state.role : realState?.role;
+    if (role === 'viewer') {
+      showNotice('Read-Only Friend Mode: waypoint edits are disabled.', '#ef4444');
+      return;
+    }
+    try {
+      if (connection.mode === 'demo') {
+        const { store: nextStore, response } = applyDemoWaypoint(demoStore, payload);
+        setDemoStore(nextStore);
+        showNotice(response.msg, response.col);
+        return;
+      }
+      const res = await postWaypoint(connection.apiUrl, connection.token, payload);
+      showNotice(res.msg, res.col);
+      await loadRadar(false);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Waypoint update failed', '#ef4444');
+    }
+  };
+
+  const handleSearchMods = async (query: string) => {
+    if (!connection) return;
+    setSearchingMods(true);
+    try {
+      if (connection.mode === 'demo') {
+        const res = searchDemoMods(demoStore, query);
+        setModSearchResults(res.results);
+        return;
+      }
+      const res = await searchModrinthMods(connection.apiUrl, connection.token, query);
+      setModSearchResults(res.results ?? []);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Modrinth search failed', '#ef4444');
+    } finally {
+      setSearchingMods(false);
+    }
+  };
+
+  const handleModOp = async (op: 'install' | 'toggle' | 'remove', val: string) => {
+    if (!connection) return;
+    const role = connection.mode === 'demo' ? demoStore.state.role : realState?.role;
+    if (role === 'viewer') {
+      showNotice('Read-Only Friend Mode: mod changes are disabled.', '#ef4444');
+      return;
+    }
+    setModBusy(true);
+    try {
+      if (connection.mode === 'demo') {
+        const { store: nextStore, response } = applyDemoModOp(demoStore, op, val);
+        setDemoStore(nextStore);
+        showNotice(response.msg, response.col);
+        return;
+      }
+      const res = await postModAction(
+        connection.apiUrl,
+        connection.token,
+        op,
+        op === 'install' ? { slug: val } : { file: val },
+      );
+      showNotice(res.msg, res.col);
+      await pollRealState(connection, false);
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Mod operation failed', '#ef4444');
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleSaveSchedules = async (next: ScheduleConfig) => {
+    if (!connection) return;
+    const role = connection.mode === 'demo' ? demoStore.state.role : realState?.role;
+    if (role === 'viewer') {
+      showNotice('Read-Only Friend Mode: schedule updates are disabled.', '#ef4444');
+      return;
+    }
+    setSavingSchedules(true);
+    try {
+      if (connection.mode === 'demo') {
+        const { store: nextStore, response } = applyDemoSchedules(demoStore, next);
+        setDemoStore(nextStore);
+        showNotice(response.msg, response.col);
+        return;
+      }
+      const res = await postSchedules(connection.apiUrl, connection.token, next);
+      showNotice(res.msg, res.col);
+      await loadSchedules();
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Failed to save schedules', '#ef4444');
+    } finally {
+      setSavingSchedules(false);
     }
   };
 
@@ -631,6 +877,53 @@ export default function App() {
               setShowBridgeModal(true);
             }}
           />
+        )}
+
+        {/* Read-Only Friend Mode Banner & Demo Role Toggle */}
+        {activeState?.role === 'viewer' && (
+          <div
+            role="status"
+            className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-4 py-2.5 text-xs sm:text-sm text-sky-900 dark:text-sky-200"
+          >
+            <div className="flex items-center gap-2">
+              <Eye className="h-4 w-4 shrink-0 text-sky-700 dark:text-sky-300" />
+              <span className="font-semibold">
+                Read-Only Friend Mode — View status, TPS, players, inventory &amp; world radar. Admin controls are locked.
+              </span>
+            </div>
+            {connection.mode === 'demo' && (
+              <button
+                type="button"
+                onClick={() =>
+                  setDemoStore((prev) => ({
+                    ...prev,
+                    state: { ...prev.state, role: 'admin' },
+                  }))
+                }
+                className="min-h-[34px] rounded-lg border border-sky-700/30 bg-white dark:bg-[#151b19] px-3 py-1 text-xs font-bold text-sky-800 dark:text-sky-200 hover:bg-sky-100"
+              >
+                Switch to Admin View (Demo)
+              </button>
+            )}
+          </div>
+        )}
+
+        {connection.mode === 'demo' && activeState?.role !== 'viewer' && (
+          <div className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50/70 dark:bg-teal-500/10 px-4 py-2 text-xs text-teal-900 dark:text-teal-200">
+            <span>Interactive Demo Mode — Previewing all Colab + Tier 2 features locally.</span>
+            <button
+              type="button"
+              onClick={() =>
+                setDemoStore((prev) => ({
+                  ...prev,
+                  state: { ...prev.state, role: 'viewer' },
+                }))
+              }
+              className="min-h-[32px] rounded-lg border border-teal-700/25 bg-white dark:bg-[#151b19] px-3 py-1 text-xs font-bold text-teal-800 dark:text-teal-200 hover:bg-teal-100"
+            >
+              Preview Friend Mode
+            </button>
+          </div>
         )}
 
         {/* Offline PWA Banner */}
@@ -794,7 +1087,28 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'health' && <HealthTab state={activeState} />}
+              {activeTab === 'health' && (
+                <HealthTab
+                  state={activeState}
+                  spark={
+                    connection.mode === 'demo' ? getDemoSparkReport(demoStore) : realSpark
+                  }
+                  loadingSpark={connection.mode === 'real' && loadingSpark}
+                  onRefreshSpark={(live) => {
+                    if (connection.mode === 'demo') {
+                      if (live) {
+                        handleAction('spark_report');
+                      } else {
+                        showNotice('Demo Spark metrics refreshed', '#0284c7');
+                      }
+                    } else if (live) {
+                      handleAction('spark_report').then(() => loadSpark(false));
+                    } else {
+                      loadSpark(false);
+                    }
+                  }}
+                />
+              )}
 
               {activeTab === 'players' && (
                 <PlayersTab
@@ -819,11 +1133,45 @@ export default function App() {
                   inspectorDetail={inspectorDetail}
                   onCloseInspector={() => setInspectorOpen(false)}
                   onAction={handleAction}
+                  radar={connection.mode === 'demo' ? getDemoRadar(demoStore) : realRadar}
+                  loadingRadar={connection.mode === 'real' && loadingRadar}
+                  onRefreshRadar={(syncLive) => {
+                    if (connection.mode === 'demo') {
+                      showNotice(
+                        syncLive ? 'Demo radar positions synced' : 'Demo radar refreshed',
+                        '#0284c7',
+                      );
+                    } else {
+                      loadRadar(syncLive);
+                    }
+                  }}
+                  onSaveWaypoint={handleSaveWaypoint}
+                  ledger={
+                    connection.mode === 'demo'
+                      ? getDemoLedger(demoStore, demoLedgerFilter.player, demoLedgerFilter.action)
+                      : realLedger
+                  }
+                  loadingLedger={connection.mode === 'real' && loadingLedger}
+                  onQueryLedger={(player, action) => {
+                    if (connection.mode === 'demo') {
+                      setDemoLedgerFilter({ player, action });
+                    } else {
+                      loadLedger(player, action);
+                    }
+                  }}
                 />
               )}
 
               {activeTab === 'mods' && (
-                <ModsTab state={activeState} onAction={handleAction} />
+                <ModsTab
+                  state={activeState}
+                  onAction={handleAction}
+                  modResults={modSearchResults}
+                  searchingMods={searchingMods}
+                  modBusy={modBusy}
+                  onSearchMods={handleSearchMods}
+                  onModOp={handleModOp}
+                />
               )}
 
               {activeTab === 'settings' && (
@@ -837,10 +1185,18 @@ export default function App() {
                       showNotice('Demo settings synced', '#0284c7');
                     } else {
                       loadSettings();
+                      loadSchedules();
                     }
                   }}
                   onSave={handleSaveSettings}
                   onTestDiscord={() => handleAction('discord_test')}
+                  schedules={
+                    connection.mode === 'demo' ? demoStore.schedules : realSchedules
+                  }
+                  savingSchedules={savingSchedules}
+                  onSaveSchedules={handleSaveSchedules}
+                  viewerUrl={activeState.viewer_url}
+                  isViewer={activeState.role === 'viewer'}
                 />
               )}
 

@@ -7,6 +7,7 @@ export interface ModInfo {
   file: string;
   channel: ModChannel | string;
   mb: number;
+  enabled?: boolean;
 }
 
 export interface LogSummary {
@@ -71,6 +72,8 @@ export interface ServerState {
   newest_top: boolean;
   status_msg: string;
   status_col: string;
+  role?: 'admin' | 'viewer';
+  viewer_url?: string;
   logs: LogSummary;
 }
 
@@ -79,12 +82,15 @@ export type ActionName =
   | 'start'
   | 'restart'
   | 'stop'
+  | 'save_flush'
   | 'backup'
   | 'stop_sync'
   | 'playit'
   | 'toggle_ab'
   | 'toggle_rev'
-  | 'discord_test';
+  | 'discord_test'
+  | 'spark_report'
+  | 'ledger_rollback';
 
 export interface ActionResponse {
   msg: string;
@@ -250,6 +256,7 @@ export interface PlayerDetailResponse {
   ban_reason?: string | null;
   last_seen: string;
   has_nbt: boolean;
+  nbt_error?: string | null;
   gamemode?: string | null;
   health?: number | null;
   food?: number | null;
@@ -262,4 +269,91 @@ export interface PlayerDetailResponse {
   ender_chest: PlayerItem[];
   stats: PlayerStatsData;
   advancements: PlayerAdvancementsData;
+}
+
+export interface RadarPlayer {
+  uuid: string;
+  name: string;
+  bedrock: boolean;
+  online: boolean;
+  dimension: string;
+  x: number;
+  y: number;
+  z: number;
+  health?: number | null;
+}
+
+export interface Waypoint {
+  name: string;
+  dimension: string;
+  x: number;
+  y: number;
+  z: number;
+  color?: string;
+}
+
+export interface RadarResponse {
+  players: RadarPlayer[];
+  waypoints: Waypoint[];
+}
+
+export interface LedgerEvent {
+  id: number;
+  time: string;
+  action: string;
+  player: string;
+  world: string;
+  x: number;
+  y: number;
+  z: number;
+  object: string;
+  old_object: string;
+  rolled_back: boolean;
+}
+
+export interface LedgerResponse {
+  available: boolean;
+  db_path: string;
+  events: LedgerEvent[];
+  note?: string;
+}
+
+export interface ModSearchHit {
+  project_id: string;
+  slug: string;
+  title: string;
+  description: string;
+  downloads: number;
+  icon_url: string;
+  installed: boolean;
+}
+
+export interface ModSearchResponse {
+  results: ModSearchHit[];
+}
+
+export interface ScheduleConfig {
+  auto_restart_hours: number;
+  stop_warning_min: number;
+  weather_clear_min: number;
+  announce_min: number;
+  announce_text: string;
+}
+
+export interface SparkReport {
+  tps_5s: number | null;
+  tps_10s: number | null;
+  tps_1m: number | null;
+  tps_5m: number | null;
+  tps_15m: number | null;
+  mspt_min: number | null;
+  mspt_med: number | null;
+  mspt_p95: number | null;
+  mspt_max: number | null;
+  cpu_process: number | null;
+  cpu_system: number | null;
+  memory_summary: string | null;
+  lines: string[];
+  spark_installed: boolean;
+  server_online: boolean;
 }

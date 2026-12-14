@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Eye,
   HardDriveDownload,
   Link2,
   Moon,
@@ -37,6 +38,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   const bedrockOnline = state.bedrock_state === 'NetherNet Online';
   const playitOnline = state.playit_state === 'Connected';
   const watchdogActive = state.auto_backup || state.status === 'ONLINE';
+  const isViewer = state.role === 'viewer';
 
   const statusDot =
     javaOnline
@@ -121,61 +123,68 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
             {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onAction('start')}
-              disabled={busyAction !== null}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-            >
-              <Play className="h-3.5 w-3.5 shrink-0" />
-              <span>Start</span>
-            </button>
+          {isViewer ? (
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300">
+              <Eye className="h-3.5 w-3.5" />
+              <span>Read-Only Friend Mode</span>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onAction('start')}
+                disabled={busyAction !== null}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5 shrink-0" />
+                <span>Start</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => onAction('restart')}
-              disabled={busyAction !== null}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-            >
-              <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-              <span>Restart</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onAction('restart')}
+                disabled={busyAction !== null}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+              >
+                <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
+                <span>Restart</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => onAction('stop')}
-              disabled={busyAction !== null}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3.5 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-            >
-              <Square className="h-3.5 w-3.5 shrink-0" />
-              <span>Stop</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onAction('stop')}
+                disabled={busyAction !== null}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3.5 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+              >
+                <Square className="h-3.5 w-3.5 shrink-0" />
+                <span>Stop</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => onAction('backup')}
-              disabled={busyAction !== null}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-1.5 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5 shrink-0" />
-              <span>Save</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => onAction('backup')}
+                disabled={busyAction !== null}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-1.5 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5 shrink-0" />
+                <span>Save</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => onAction('stop_sync')}
-              disabled={busyAction !== null}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-3.5 py-1.5 text-xs font-bold text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-            >
-              {busyAction === 'stop_sync' ? (
-                <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
-              ) : (
-                <PowerOff className="h-3.5 w-3.5 shrink-0" />
-              )}
-              <span>Stop &amp; Sync</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => onAction('stop_sync')}
+                disabled={busyAction !== null}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-3.5 py-1.5 text-xs font-bold text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+              >
+                {busyAction === 'stop_sync' ? (
+                  <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
+                ) : (
+                  <PowerOff className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>Stop &amp; Sync</span>
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -198,63 +207,72 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
           {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => onAction('start')}
-            disabled={busyAction !== null}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3 py-2 text-xs font-bold text-white dark:text-[#0b0e0d] active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5 shrink-0" />
-            <span>Start</span>
-          </button>
+        {isViewer ? (
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-800 dark:text-sky-300">
+            <Eye className="h-4 w-4" />
+            <span>Read-Only Friend Mode — Power Controls Hidden</span>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => onAction('start')}
+                disabled={busyAction !== null}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3 py-2 text-xs font-bold text-white dark:text-[#0b0e0d] active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                <Play className="h-3.5 w-3.5 shrink-0" />
+                <span>Start</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onAction('restart')}
-            disabled={busyAction !== null}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-800 dark:text-sky-300 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-            <span>Restart</span>
-          </button>
+              <button
+                type="button"
+                onClick={() => onAction('restart')}
+                disabled={busyAction !== null}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-800 dark:text-sky-300 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
+                <span>Restart</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onAction('stop')}
-            disabled={busyAction !== null}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            <Square className="h-3.5 w-3.5 shrink-0" />
-            <span>Stop</span>
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => onAction('stop')}
+                disabled={busyAction !== null}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                <Square className="h-3.5 w-3.5 shrink-0" />
+                <span>Stop</span>
+              </button>
+            </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onAction('backup')}
-            disabled={busyAction !== null}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 py-2 text-xs font-bold text-teal-800 dark:text-teal-300 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            <Save className="h-3.5 w-3.5 shrink-0" />
-            <span>Save World</span>
-          </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onAction('backup')}
+                disabled={busyAction !== null}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 py-2 text-xs font-bold text-teal-800 dark:text-teal-300 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                <Save className="h-3.5 w-3.5 shrink-0" />
+                <span>Save World</span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => onAction('stop_sync')}
-            disabled={busyAction !== null}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-800 dark:text-rose-300 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            {busyAction === 'stop_sync' ? (
-              <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
-            ) : (
-              <PowerOff className="h-3.5 w-3.5 shrink-0" />
-            )}
-            <span>Stop &amp; Sync</span>
-          </button>
-        </div>
+              <button
+                type="button"
+                onClick={() => onAction('stop_sync')}
+                disabled={busyAction !== null}
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-800 dark:text-rose-300 active:scale-[0.98] transition-all disabled:opacity-50"
+              >
+                {busyAction === 'stop_sync' ? (
+                  <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
+                ) : (
+                  <PowerOff className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>Stop &amp; Sync</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </>
   );

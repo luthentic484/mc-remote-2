@@ -2,13 +2,21 @@ import type {
   ActionName,
   ActionResponse,
   BanEntry,
+  LedgerEvent,
+  LedgerResponse,
+  ModSearchResponse,
   OpEntry,
   PlayerDetailResponse,
   PlayerSummary,
   PlayersOverviewResponse,
+  RadarPlayer,
+  RadarResponse,
+  ScheduleConfig,
   ServerSettings,
   ServerState,
   SnapshotInfo,
+  SparkReport,
+  Waypoint,
   WhitelistEntry,
 } from '../types/server';
 import { sanitizeCommand } from './consoleFormat';
@@ -22,6 +30,9 @@ export interface DemoStore {
   ops: OpEntry[];
   banned: BanEntry[];
   playerProfiles: PlayerDetailResponse[];
+  waypoints: Waypoint[];
+  ledgerEvents: LedgerEvent[];
+  schedules: ScheduleConfig;
   uptimeSeconds: number;
   stoppedCleanly: boolean;
 }
@@ -439,16 +450,16 @@ export function createInitialDemoStore(): DemoStore {
     transport: 'nethernet',
     mods_cnt: 10,
     mods: [
-      { name: 'fabric-api', file: 'fabric-api-0.118.0+26.3.jar', channel: 'RELEASE', mb: 2.14 },
-      { name: 'lithium', file: 'lithium-fabric-mc26.3-0.14.2.jar', channel: 'RELEASE', mb: 0.85 },
-      { name: 'ferritecore', file: 'ferritecore-7.1.1-fabric.jar', channel: 'RELEASE', mb: 0.14 },
-      { name: 'krypton', file: 'krypton-0.2.9.jar', channel: 'RELEASE', mb: 0.42 },
-      { name: 'c2me-fabric', file: 'c2me-fabric-mc26.3-0.3.1.jar', channel: 'BETA', mb: 3.68 },
-      { name: 'geyser-fabric', file: 'Geyser-Fabric-26.3.jar', channel: 'RELEASE', mb: 14.2 },
-      { name: 'floodgate-fabric', file: 'floodgate-fabric-2.2.4.jar', channel: 'RELEASE', mb: 4.15 },
-      { name: 'spark', file: 'spark-1.10.119-fabric.jar', channel: 'RELEASE', mb: 1.92 },
-      { name: 'luckperms', file: 'LuckPerms-Fabric-5.4.145.jar', channel: 'RELEASE', mb: 1.76 },
-      { name: 'nethernet-bridge', file: 'nethernet-experimental-0.9.jar', channel: 'ALPHA', mb: 0.64 },
+      { name: 'fabric-api', file: 'fabric-api-0.118.0+26.3.jar', channel: 'RELEASE', mb: 2.14, enabled: true },
+      { name: 'lithium', file: 'lithium-fabric-mc26.3-0.14.2.jar', channel: 'RELEASE', mb: 0.85, enabled: true },
+      { name: 'ferritecore', file: 'ferritecore-7.1.1-fabric.jar', channel: 'RELEASE', mb: 0.14, enabled: true },
+      { name: 'krypton', file: 'krypton-0.2.9.jar', channel: 'RELEASE', mb: 0.42, enabled: true },
+      { name: 'c2me-fabric', file: 'c2me-fabric-mc26.3-0.3.1.jar', channel: 'BETA', mb: 3.68, enabled: true },
+      { name: 'geyser-fabric', file: 'Geyser-Fabric-26.3.jar', channel: 'RELEASE', mb: 14.2, enabled: true },
+      { name: 'floodgate-fabric', file: 'floodgate-fabric-2.2.4.jar', channel: 'RELEASE', mb: 4.15, enabled: true },
+      { name: 'spark', file: 'spark-1.10.119-fabric.jar', channel: 'RELEASE', mb: 1.92, enabled: true },
+      { name: 'ledger', file: 'ledger-1.3.12-26.3.jar', channel: 'RELEASE', mb: 1.48, enabled: true },
+      { name: 'luckperms', file: 'LuckPerms-Fabric-5.4.145.jar', channel: 'RELEASE', mb: 1.76, enabled: true },
     ],
     hist: {
       tps: [19.8, 19.9, 20.0, 20.0, 19.9, 19.7, 20.0, 20.0, 19.9, 20.0, 20.0, 20.0],
@@ -459,6 +470,8 @@ export function createInitialDemoStore(): DemoStore {
     newest_top: false,
     status_msg: 'Server online! (Demo Mode)',
     status_col: '#34d399',
+    role: 'admin',
+    viewer_url: `${typeof window !== 'undefined' ? window.location.origin + window.location.pathname : 'https://luthentic484.github.io/mc-remote-2/'}?autostart=1&demoRole=viewer`,
     logs: computeLogCounts(INITIAL_LOGS),
   };
 
@@ -487,6 +500,25 @@ export function createInitialDemoStore(): DemoStore {
       },
     ],
     playerProfiles: createDemoProfiles(),
+    waypoints: [
+      { name: 'Spawn Base', dimension: 'overworld', x: 120, y: 68, z: -290, color: '#10b981' },
+      { name: 'Blaze Farm', dimension: 'the_nether', x: -92, y: 54, z: 215, color: '#f59e0b' },
+      { name: 'End Stronghold', dimension: 'overworld', x: -840, y: 38, z: 610, color: '#a855f7' },
+    ],
+    ledgerEvents: [
+      { id: 105, time: '12-14 14:52', action: 'item-remove', player: 'Arnav', world: 'overworld', x: 142, y: 68, z: -310, object: 'Diamond', old_object: '', rolled_back: false },
+      { id: 104, time: '12-14 14:49', action: 'block-place', player: 'Luth', world: 'overworld', x: 144, y: 69, z: -314, object: 'Hopper', old_object: 'Air', rolled_back: false },
+      { id: 103, time: '12-14 14:41', action: 'block-break', player: '.Nav_desu', world: 'the_nether', x: -88, y: 54, z: 219, object: 'Ancient Debris', old_object: 'Ancient Debris', rolled_back: false },
+      { id: 102, time: '12-14 14:35', action: 'entity-kill', player: '.Nav_desu', world: 'the_nether', x: -91, y: 54, z: 216, object: 'Blaze', old_object: '', rolled_back: false },
+      { id: 101, time: '12-10 18:39', action: 'block-break', player: 'Griefer99', world: 'overworld', x: 4, y: 64, z: -12, object: 'Chest', old_object: 'Chest', rolled_back: true },
+    ],
+    schedules: {
+      auto_restart_hours: 6,
+      stop_warning_min: 5,
+      weather_clear_min: 30,
+      announce_min: 60,
+      announce_text: 'Welcome to MC 26.3! Backups run every 15m.',
+    },
     uptimeSeconds,
     stoppedCleanly: false,
   };
@@ -667,6 +699,23 @@ export function applyDemoAction(
     case 'discord_test': {
       appendLog(`[${ts}] [DiscordWebhook/INFO]: Test webhook embed delivered (Demo Mode)`);
       response = { msg: 'Discord test webhook sent (Demo)!', col: '#34d399' };
+      break;
+    }
+    case 'save_flush': {
+      appendLog(`[${ts}] [Server thread/INFO]: Saved the game`);
+      response = { msg: 'World flushed to SSD (save-all flush complete).', col: '#34d399' };
+      break;
+    }
+    case 'spark_report': {
+      appendLog(`[${ts}] [spark/INFO]: TPS from last 5s, 10s, 1m, 5m, 15m: ${nextState.tps}, ${nextState.tps}, 20.0, 20.0, 19.95`);
+      appendLog(`[${ts}] [spark/INFO]: MSPT: min: 1.4, med: ${nextState.mspt}, 95%ile: 8.6, max: 14.2`);
+      response = { msg: `Spark check: TPS ${nextState.tps} | MSPT med ${nextState.mspt}ms`, col: '#34d399' };
+      break;
+    }
+    case 'ledger_rollback': {
+      const rbTarget = sanitizeCommand(rawCmd ?? '') || 'player:Griefer99 time:1h';
+      appendLog(`[${ts}] [Ledger/INFO]: Rolled back ${rbTarget}`);
+      response = { msg: `Sent: ledger rollback ${rbTarget}`, col: '#fbbf24' };
       break;
     }
     case 'cmd': {
@@ -928,5 +977,140 @@ export function getDemoPlayerDetail(
     whitelisted: wl,
     banned: Boolean(ban),
     ban_reason: ban?.reason ?? null,
+  };
+}
+
+export function getDemoRadar(store: DemoStore): RadarResponse {
+  const onlineSet = new Set(store.state.players.map((p) => p.toLowerCase()));
+  const players: RadarPlayer[] = store.playerProfiles
+    .filter((p) => Array.isArray(p.pos) && p.pos.length >= 3)
+    .map((p) => ({
+      uuid: p.uuid,
+      name: p.name,
+      bedrock: p.bedrock,
+      online: onlineSet.has(p.name.toLowerCase()),
+      dimension: p.dimension ?? 'overworld',
+      x: p.pos![0],
+      y: p.pos![1],
+      z: p.pos![2],
+      health: p.health,
+    }));
+  return { players, waypoints: [...store.waypoints] };
+}
+
+export function applyDemoWaypoint(
+  store: DemoStore,
+  req: { action: 'add' | 'delete'; name: string; dimension?: string; x?: number; y?: number; z?: number; color?: string },
+): { store: DemoStore; response: ActionResponse } {
+  const name = req.name.trim();
+  if (!name) throw new Error('Waypoint name is required.');
+  if (req.action === 'delete') {
+    const waypoints = store.waypoints.filter((w) => w.name.toLowerCase() !== name.toLowerCase());
+    return { store: { ...store, waypoints }, response: { msg: `Removed waypoint '${name}'.`, col: '#fbbf24' } };
+  }
+  const wp: Waypoint = {
+    name,
+    dimension: (req.dimension ?? 'overworld').replace(/^minecraft:/, ''),
+    x: Number((req.x ?? 0).toFixed(1)),
+    y: Number((req.y ?? 64).toFixed(1)),
+    z: Number((req.z ?? 0).toFixed(1)),
+    color: req.color ?? '#f59e0b',
+  };
+  const waypoints = [...store.waypoints.filter((w) => w.name.toLowerCase() !== name.toLowerCase()), wp];
+  return { store: { ...store, waypoints }, response: { msg: `Saved waypoint '${name}'.`, col: '#34d399' } };
+}
+
+export function getDemoLedger(store: DemoStore, playerQ = '', actionQ = 'all'): LedgerResponse {
+  const pq = playerQ.trim().toLowerCase();
+  const aq = actionQ.trim().toLowerCase();
+  const events = store.ledgerEvents.filter(
+    (e) => (!pq || e.player.toLowerCase().includes(pq)) && (!aq || aq === 'all' || e.action.toLowerCase().includes(aq)),
+  );
+  return { available: true, db_path: 'world/ledger.sqlite (Demo)', events };
+}
+
+const DEMO_MODRINTH_CATALOG = [
+  { project_id: 'AANobbMI', slug: 'sodium', title: 'Sodium', description: 'Modern rendering engine and client optimization for Fabric.', downloads: 92400000, icon_url: '' },
+  { project_id: 'gvQqBUqZ', slug: 'lithium', title: 'Lithium', description: 'General-purpose server and game logic optimization mod.', downloads: 48200000, icon_url: '' },
+  { project_id: 'PtjYWJkn', slug: 'simple-voice-chat', title: 'Simple Voice Chat', description: 'Proximity voice chat for Fabric Minecraft servers.', downloads: 36100000, icon_url: '' },
+  { project_id: 'fRiHVvU7', slug: 'ledger', title: 'Ledger', description: 'Block, chest, and entity logging + rollback for Fabric.', downloads: 1240000, icon_url: '' },
+  { project_id: 'l6YH9Als', slug: 'spark', title: 'spark', description: 'Performance profiler, TPS/MSPT monitor & memory inspector.', downloads: 19400000, icon_url: '' },
+  { project_id: 'u6dRKJwZ', slug: 'roughly-enough-items', title: 'Roughly Enough Items (REI)', description: 'Clean recipe and item usage viewer.', downloads: 41000000, icon_url: '' },
+];
+
+export function searchDemoMods(store: DemoStore, query = ''): ModSearchResponse {
+  const q = query.trim().toLowerCase();
+  const installed = new Set(store.state.mods.map((m) => m.name.toLowerCase()));
+  const hits = DEMO_MODRINTH_CATALOG.filter(
+    (m) => !q || m.title.toLowerCase().includes(q) || m.slug.toLowerCase().includes(q) || m.description.toLowerCase().includes(q),
+  ).map((m) => ({ ...m, installed: installed.has(m.slug.toLowerCase()) }));
+  return { results: hits };
+}
+
+export function applyDemoModOp(
+  store: DemoStore,
+  op: 'install' | 'toggle' | 'remove',
+  val: string,
+): { store: DemoStore; response: ActionResponse } {
+  let mods = [...store.state.mods];
+  let response: ActionResponse = { msg: 'Mod updated (Demo)', col: '#34d399' };
+  if (op === 'install') {
+    const clean = val.trim().toLowerCase();
+    const fn = `${clean}-mc26.3-1.0.0.jar`;
+    if (!mods.some((m) => m.name.toLowerCase() === clean)) {
+      mods.push({ name: clean, file: fn, channel: 'RELEASE', mb: 1.45, enabled: true });
+    }
+    response = { msg: `Installed ${fn} (26.3 Fabric). Restart server to load.`, col: '#34d399' };
+  } else if (op === 'toggle') {
+    if (val.toLowerCase().startsWith('fabric-api')) throw new Error('fabric-api cannot be disabled.');
+    mods = mods.map((m) => {
+      if (m.file !== val) return m;
+      const nowEnabled = m.enabled === false;
+      const file = nowEnabled ? val.replace(/\.disabled$/, '') : `${val}.disabled`;
+      response = { msg: `${nowEnabled ? 'Enabled' : 'Disabled'} ${file}.`, col: nowEnabled ? '#34d399' : '#fbbf24' };
+      return { ...m, file, enabled: nowEnabled };
+    });
+  } else if (op === 'remove') {
+    if (val.toLowerCase().startsWith('fabric-api')) throw new Error('fabric-api cannot be removed.');
+    mods = mods.filter((m) => m.file !== val);
+    response = { msg: `Removed ${val}.`, col: '#fbbf24' };
+  }
+  return {
+    store: { ...store, state: { ...store.state, mods, mods_cnt: mods.length } },
+    response,
+  };
+}
+
+export function getDemoSparkReport(store: DemoStore): SparkReport {
+  return {
+    tps_5s: store.state.tps ?? 20.0,
+    tps_10s: store.state.tps ?? 20.0,
+    tps_1m: 20.0,
+    tps_5m: 19.98,
+    tps_15m: 19.95,
+    mspt_min: 1.4,
+    mspt_med: store.state.mspt ?? 4.2,
+    mspt_p95: 8.6,
+    mspt_max: 14.2,
+    cpu_process: store.state.cpu ?? 38.4,
+    cpu_system: 54.2,
+    memory_summary: `Heap ${store.state.java_rss} (${store.state.vm_pct}% of ${store.state.vm_total} GB VM)`,
+    lines: [
+      `[spark] TPS from last 5s, 10s, 1m, 5m, 15m: ${store.state.tps ?? 20.0}, 20.0, 20.0, 19.98, 19.95`,
+      `[spark] MSPT: min: 1.4, med: ${store.state.mspt ?? 4.2}, 95%ile: 8.6, max: 14.2`,
+      `[spark] CPU usage: ${store.state.cpu ?? 38.4}% (process), 54.2% (system)`,
+    ],
+    spark_installed: true,
+    server_online: store.state.status !== 'OFFLINE',
+  };
+}
+
+export function applyDemoSchedules(
+  store: DemoStore,
+  next: ScheduleConfig,
+): { store: DemoStore; response: ActionResponse } {
+  return {
+    store: { ...store, schedules: next },
+    response: { msg: 'Scheduled automation saved (Demo)!', col: '#34d399' },
   };
 }

@@ -399,81 +399,99 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           )}
         </div>
 
-        {/* Command Input Bar */}
-        <form
-          onSubmit={submitCommand}
-          className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-3.5 bg-white dark:bg-[#151b19]"
-        >
-          <div className="relative flex-1 min-w-[200px]">
-            <span
-              aria-hidden="true"
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-teal-700 dark:text-teal-400 select-none"
-            >
-              &gt;
+        {/* Command Input & Quick Commands */}
+        {state.role === 'viewer' ? (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3.5 bg-white dark:bg-[#151b19]">
+            <span className="text-xs font-semibold text-sky-800 dark:text-sky-300">
+              Read-Only Friend Mode — Console logs are visible, but command execution is admin-only.
             </span>
-            <input
-              type="text"
-              aria-label="Server console command"
-              value={cmdInput}
-              onChange={(e) => setCmdInput(e.target.value)}
-              onKeyDown={handleCmdKeyDown}
-              placeholder="Send server command (leading / stripped, ↑↓ history)..."
-              className="w-full min-h-[46px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-8 pr-3.5 py-2.5 text-sm font-mono text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-            <button
-              type="submit"
-              className="min-h-[46px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-5 py-2.5 text-sm font-bold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.98] transition-all whitespace-nowrap"
-            >
-              <Send className="h-4 w-4" />
-              <span>Send</span>
-            </button>
             <button
               type="button"
               onClick={onRefresh}
-              className="min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-4 py-2.5 text-sm font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors whitespace-nowrap"
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-4 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors whitespace-nowrap"
             >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh Logs</span>
             </button>
           </div>
-        </form>
-
-        {/* Quick Command Row (40px tap targets for phone comfort) */}
-        <div className="flex flex-wrap items-center gap-2 px-3.5 pb-4 pt-1 bg-white dark:bg-[#151b19]">
-          {SERVER_QUICK_CMDS.map((cmd) => (
-            <button
-              key={cmd}
-              type="button"
-              onClick={() => onAction('cmd', cmd)}
-              className="min-h-[38px] rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-1.5 text-xs font-mono font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.97] transition-all whitespace-nowrap"
+        ) : (
+          <>
+            <form
+              onSubmit={submitCommand}
+              className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-3.5 bg-white dark:bg-[#151b19]"
             >
-              {cmd}
-            </button>
-          ))}
+              <div className="relative flex-1 min-w-[200px]">
+                <span
+                  aria-hidden="true"
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-teal-700 dark:text-teal-400 select-none"
+                >
+                  &gt;
+                </span>
+                <input
+                  type="text"
+                  aria-label="Server console command"
+                  value={cmdInput}
+                  onChange={(e) => setCmdInput(e.target.value)}
+                  onKeyDown={handleCmdKeyDown}
+                  placeholder="Send server command (leading / stripped, ↑↓ history)..."
+                  className="w-full min-h-[46px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-8 pr-3.5 py-2.5 text-sm font-mono text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                />
+              </div>
 
-          {BEDROCK_QUICK_CMDS.map((cmd) => (
-            <button
-              key={cmd}
-              type="button"
-              onClick={() => onAction('cmd', cmd)}
-              className="min-h-[38px] rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 py-1.5 text-xs font-mono font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.97] transition-all whitespace-nowrap"
-            >
-              {cmd}
-            </button>
-          ))}
+              <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <button
+                  type="submit"
+                  className="min-h-[46px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-5 py-2.5 text-sm font-bold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.98] transition-all whitespace-nowrap"
+                >
+                  <Send className="h-4 w-4" />
+                  <span>Send</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRefresh}
+                  className="min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-4 py-2.5 text-sm font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors whitespace-nowrap"
+                >
+                  <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </form>
 
-          <button
-            type="button"
-            onClick={() => onAction('playit')}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] active:scale-[0.97] transition-all whitespace-nowrap"
-          >
-            <RotateCw className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
-            <span>Playit</span>
-          </button>
-        </div>
+            {/* Quick Command Row (40px tap targets for phone comfort) */}
+            <div className="flex flex-wrap items-center gap-2 px-3.5 pb-4 pt-1 bg-white dark:bg-[#151b19]">
+              {SERVER_QUICK_CMDS.map((cmd) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  onClick={() => onAction('cmd', cmd)}
+                  className="min-h-[38px] rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-1.5 text-xs font-mono font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.97] transition-all whitespace-nowrap"
+                >
+                  {cmd}
+                </button>
+              ))}
+
+              {BEDROCK_QUICK_CMDS.map((cmd) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  onClick={() => onAction('cmd', cmd)}
+                  className="min-h-[38px] rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 py-1.5 text-xs font-mono font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.97] transition-all whitespace-nowrap"
+                >
+                  {cmd}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                onClick={() => onAction('playit')}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] active:scale-[0.97] transition-all whitespace-nowrap"
+              >
+                <RotateCw className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
+                <span>Playit</span>
+              </button>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );

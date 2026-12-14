@@ -8,6 +8,13 @@ import {
   restoreDemoSnapshot,
   getDemoPlayersOverview,
   getDemoPlayerDetail,
+  getDemoRadar,
+  applyDemoWaypoint,
+  getDemoLedger,
+  searchDemoMods,
+  applyDemoModOp,
+  getDemoSparkReport,
+  applyDemoSchedules,
 } from './demoSimulation';
 import { formatDimension, formatMcId, formatPlaytime, getItemBadge } from './playerFormat';
 
@@ -106,4 +113,31 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
   assert.equal(formatMcId('minecraft:netherite_sword'), 'Netherite Sword');
   assert.equal(formatDimension('minecraft:the_nether'), 'The Nether');
   assert.equal(getItemBadge('minecraft:elytra').short, 'ELY');
+});
+
+test('Tier 2 demo helpers support radar waypoints, ledger, mod manager, spark, and schedules', () => {
+  let store = createInitialDemoStore();
+  const rad1 = getDemoRadar(store);
+  assert.ok(rad1.players.length >= 3);
+  store = applyDemoWaypoint(store, { action: 'add', name: 'Nether Hub', dimension: 'the_nether', x: 10, y: 120, z: -15 }).store;
+  assert.equal(getDemoRadar(store).waypoints.some((w) => w.name === 'Nether Hub'), true);
+
+  const led = getDemoLedger(store, 'Arnav', 'item');
+  assert.equal(led.available, true);
+  assert.ok(led.events.length >= 1);
+
+  const modSearch = searchDemoMods(store, 'sodium');
+  assert.equal(modSearch.results[0].slug, 'sodium');
+  store = applyDemoModOp(store, 'install', 'sodium').store;
+  assert.equal(store.state.mods.some((m) => m.name === 'sodium'), true);
+  const sodiumFile = store.state.mods.find((m) => m.name === 'sodium')!.file;
+  store = applyDemoModOp(store, 'toggle', sodiumFile).store;
+  assert.equal(store.state.mods.find((m) => m.name === 'sodium')!.enabled, false);
+
+  const sp = getDemoSparkReport(store);
+  assert.equal(sp.spark_installed, true);
+  assert.ok(sp.mspt_med !== null);
+
+  store = applyDemoSchedules(store, { ...store.schedules, weather_clear_min: 15 }).store;
+  assert.equal(store.schedules.weather_clear_min, 15);
 });

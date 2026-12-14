@@ -17,6 +17,7 @@ import { formatDimension, formatMcId, formatPlaytime, getItemBadge } from '../ut
 
 interface PlayerInspectorModalProps {
   open: boolean;
+  inline?: boolean;
   loading: boolean;
   error: string | null;
   detail: PlayerDetailResponse | null;
@@ -107,6 +108,7 @@ const StatBox: React.FC<StatBoxProps> = ({ label, value, sub }) => (
 
 export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   open,
+  inline = false,
   loading,
   error,
   detail,
@@ -119,20 +121,20 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   const [selectedItem, setSelectedItem] = useState<PlayerItem | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     setSelectedItem(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, inline, onClose]);
 
   useEffect(() => {
     setSelectedItem(null);
   }, [detail?.uuid]);
 
-  if (!open) return null;
+  if (!inline && !open) return null;
 
   const invMap = new Map<number, PlayerItem>();
   for (const it of detail?.inventory ?? []) {
@@ -176,17 +178,16 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
       ? Math.round((detail.advancements.completed / detail.advancements.total) * 100)
       : 0;
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="player-inspector-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
-      onClick={onClose}
-    >
+  const innerCard = (
       <div
-        className="w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className={
+          inline
+            ? 'w-full flex flex-col bg-white dark:bg-[#151b19]'
+            : 'w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] shadow-2xl overflow-hidden'
+        }
+        onClick={(e) => {
+          if (!inline) e.stopPropagation();
+        }}
       >
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-3">
@@ -196,7 +197,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                 id="player-inspector-title"
                 className="text-lg font-bold font-mono text-[#141816] dark:text-[#eef2f0] truncate"
               >
-                {detail?.name ?? 'Loading player...'}
+                {detail?.name ?? (loading ? 'Loading player...' : 'Select a player to inspect inventory')}
               </h2>
               {detail && (
                 <>
@@ -254,19 +255,26 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                 <span>{detail.online && serverOnline ? 'Sync Live' : 'Refresh'}</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close inspector"
-              className="h-9 w-9 flex items-center justify-center rounded-xl text-[#7a847e] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320] transition-colors"
-            >
-              <X className="h-4.5 w-4.5" />
-            </button>
+            {!inline && (
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close inspector"
+                className="h-9 w-9 flex items-center justify-center rounded-xl text-[#7a847e] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320] transition-colors"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            )}
           </div>
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+        <div className={inline ? 'p-4 sm:p-5 space-y-5' : 'flex-1 overflow-y-auto p-4 sm:p-6 space-y-5'}>
+          {!loading && !detail && !error && (
+            <div className="py-8 text-center text-xs text-[#525c57] dark:text-[#94a39c]">
+              Pick any player above or enter a username to view their armor, 9×4 inventory, 27-slot Ender Chest, stats, and advancements (works offline too).
+            </div>
+          )}
           {loading && !detail && (
             <div className="py-12 text-center text-sm text-[#525c57] dark:text-[#94a39c]">
               Reading playerdata NBT, stats, and advancements...
@@ -430,7 +438,9 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                 <div className="space-y-4">
                   {!detail.has_nbt && (
                     <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-                      No saved <code>playerdata/{detail.uuid}.dat</code> found yet (or <code>nbtlib</code> is unavailable). Stats from JSON files are still shown under Statistics.
+                      {detail.nbt_error
+                        ? `Could not parse playerdata/${detail.uuid}.dat: ${detail.nbt_error}`
+                        : `No saved playerdata/${detail.uuid}.dat found yet (or nbtlib is unavailable). Stats from JSON files are still shown under Statistics.`}
                     </div>
                   )}
 
@@ -625,6 +635,19 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
           )}
         </div>
       </div>
+  );
+
+  if (inline) return innerCard;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="player-inspector-title"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
+      onClick={onClose}
+    >
+      {innerCard}
     </div>
   );
 };

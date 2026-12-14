@@ -1,6 +1,6 @@
 import React from 'react';
-import { Activity, Cpu, HardDrive, MemoryStick } from 'lucide-react';
-import type { ServerState } from '../types/server';
+import { Activity, Cpu, Flame, HardDrive, MemoryStick, RefreshCw } from 'lucide-react';
+import type { ServerState, SparkReport } from '../types/server';
 import {
   formatMetric,
   getMsptColorClass,
@@ -10,6 +10,9 @@ import {
 
 interface HealthTabProps {
   state: ServerState;
+  spark?: SparkReport | null;
+  loadingSpark?: boolean;
+  onRefreshSpark?: (live: boolean) => void;
 }
 
 interface SparklineCardProps {
@@ -122,7 +125,13 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
   );
 };
 
-export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
+export const HealthTab: React.FC<HealthTabProps> = ({
+  state,
+  spark,
+  loadingSpark = false,
+  onRefreshSpark,
+}) => {
+  const isViewer = state.role === 'viewer';
   const ramTone = getRamBarTone(state.vm_pct);
 
   return (
@@ -294,6 +303,142 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
               {state.uptime}
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Spark Lag Detective */}
+      <section
+        aria-label="Spark Lag Detective"
+        className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
+      >
+        <div className="p-4 sm:p-5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300">
+              <Flame className="h-4 w-4" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+                Spark Lag Detective
+              </h2>
+              <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                Detailed TPS, tick duration percentiles, CPU load, and memory breakdown
+              </p>
+            </div>
+          </div>
+
+          {onRefreshSpark && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onRefreshSpark(false)}
+                disabled={loadingSpark}
+                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingSpark ? 'animate-spin' : ''}`} />
+                <span>Refresh Cached</span>
+              </button>
+              {!isViewer && (
+                <button
+                  type="button"
+                  onClick={() => onRefreshSpark(true)}
+                  disabled={loadingSpark || state.status !== 'ONLINE'}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] transition-colors disabled:opacity-50"
+                >
+                  <Flame className={`h-3.5 w-3.5 ${loadingSpark ? 'animate-pulse' : ''}`} />
+                  <span>Run Live Spark Scan</span>
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-4">
+          {spark ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {[
+                  ['TPS 5s', spark.tps_5s],
+                  ['TPS 10s', spark.tps_10s],
+                  ['TPS 1m', spark.tps_1m],
+                  ['TPS 5m', spark.tps_5m],
+                  ['TPS 15m', spark.tps_15m],
+                ].map(([label, val]) => (
+                  <div
+                    key={label as string}
+                    className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-3"
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                      {label}
+                    </div>
+                    <div
+                      className={`mt-1 text-lg font-extrabold font-mono tabular-nums ${getTpsColorClass(
+                        typeof val === 'number' ? val : null,
+                      )}`}
+                    >
+                      {formatMetric(typeof val === 'number' ? val : null, 1)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {[
+                  ['MSPT Min', spark.mspt_min],
+                  ['MSPT Med', spark.mspt_med],
+                  ['MSPT 95%', spark.mspt_p95],
+                  ['MSPT Max', spark.mspt_max],
+                ].map(([label, val]) => (
+                  <div
+                    key={label as string}
+                    className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-3"
+                  >
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                      {label}
+                    </div>
+                    <div
+                      className={`mt-1 text-base font-bold font-mono tabular-nums ${getMsptColorClass(
+                        typeof val === 'number' ? val : null,
+                      )}`}
+                    >
+                      {typeof val === 'number' ? `${val.toFixed(1)} ms` : '--'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {(spark.cpu_process !== null || spark.cpu_system !== null || spark.memory_summary) && (
+                <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#525c57] dark:text-[#94a39c]">
+                  {spark.cpu_process !== null && (
+                    <span className="rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] px-2.5 py-1">
+                      Process CPU: <strong className="text-[#141816] dark:text-white">{spark.cpu_process}%</strong>
+                    </span>
+                  )}
+                  {spark.cpu_system !== null && (
+                    <span className="rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] px-2.5 py-1">
+                      System CPU: <strong className="text-[#141816] dark:text-white">{spark.cpu_system}%</strong>
+                    </span>
+                  )}
+                  {spark.memory_summary && (
+                    <span className="rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] px-2.5 py-1">
+                      Heap: <strong className="text-[#141816] dark:text-white">{spark.memory_summary}</strong>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {spark.lines && spark.lines.length > 0 && (
+                <pre className="max-h-40 overflow-y-auto rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#141816] text-[#d6e2dc] p-3 text-[11px] font-mono leading-relaxed whitespace-pre-wrap">
+                  {spark.lines.join('\n')}
+                </pre>
+              )}
+            </>
+          ) : (
+            <div className="rounded-xl border border-dashed border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#111614] py-8 text-center text-sm text-[#525c57] dark:text-[#94a39c]">
+              {loadingSpark
+                ? 'Reading Spark telemetry...'
+                : 'No Spark telemetry captured yet. Click Refresh Cached or Run Live Spark Scan.'}
+            </div>
+          )}
         </div>
       </section>
     </div>
