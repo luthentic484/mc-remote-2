@@ -434,9 +434,9 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 
   return (
     <div className="min-h-[100dvh] w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] flex items-center justify-center p-4 sm:p-6 overflow-x-hidden">
-      <div className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <div className="mc-anim-fade-up w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Left: Strictly Gated Admin Login Card */}
-        <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 sm:p-7 shadow-sm flex flex-col justify-between">
+        <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 sm:p-7 shadow-sm flex flex-col justify-between transition-all duration-200">
           <div>
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3.5">
@@ -515,7 +515,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                   setError(null);
                   setOfflineNotice(null);
                 }}
-                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-semibold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
                   bridgeTab === 'gist'
                     ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
                     : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
@@ -531,7 +531,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                   setError(null);
                   setOfflineNotice(null);
                 }}
-                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-semibold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
                   bridgeTab === 'direct'
                     ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
                     : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
@@ -834,7 +834,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       key={t.id}
                       type="button"
                       onClick={() => setArchiveTab(t.id)}
-                      className={`rounded-lg py-1.5 text-[11px] font-bold transition-colors ${
+                      className={`rounded-lg py-1.5 text-[11px] font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
                         archiveTab === t.id
                           ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
                           : 'text-[#525c57] dark:text-[#94a39c]'
@@ -846,7 +846,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 </div>
 
                 {archiveTab === 'overview' && (
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3.5 text-xs space-y-2">
+                  <div key="arch-overview" className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3.5 text-xs space-y-2">
                     <div className="flex items-center justify-between">
                       <span className="text-[#525c57] dark:text-[#94a39c]">Playit / Bedrock Bridge</span>
                       <span className="font-mono font-semibold text-[#141816] dark:text-[#eef2f0]">
@@ -875,7 +875,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 )}
 
                 {archiveTab === 'logs' && (
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#0b0f0e] p-3 h-[160px] overflow-y-auto font-mono text-[11px] leading-relaxed text-[#cfd8d3] space-y-0.5">
+                  <div key="arch-logs" className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#0b0f0e] p-3 h-[160px] overflow-y-auto font-mono text-[11px] leading-relaxed text-[#cfd8d3] space-y-0.5">
                     {snapLogs.length === 0 ? (
                       <div className="text-[#7a847e]">No recorded console lines in this snapshot.</div>
                     ) : (
@@ -889,7 +889,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 )}
 
                 {archiveTab === 'players' && (
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3 max-h-[160px] overflow-y-auto space-y-1.5">
+                  <div key="arch-players" className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3 max-h-[160px] overflow-y-auto space-y-1.5">
                     {snapPlayers.length > 0 ? (
                       snapPlayers.map((kp) => (
                         <div

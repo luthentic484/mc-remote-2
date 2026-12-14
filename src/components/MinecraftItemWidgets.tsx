@@ -415,7 +415,7 @@ export const NestedContainerPanel: React.FC<NestedContainerPanelProps> = ({
   const qTrim = itemSearch.trim();
 
   return (
-    <div className="mc-gui-panel rounded-sm p-3 sm:p-3.5 space-y-2.5 text-[#303030]">
+    <div className="mc-anim-pop mc-gui-panel rounded-sm p-3 sm:p-3.5 space-y-2.5 text-[#303030]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold text-[#2b2b2b]">
           <PackageOpen className="h-4 w-4 text-[#5b21b6]" />

@@ -39,6 +39,7 @@ import {
   type LogFilter,
 } from '../utils/consoleFormat';
 import { ConsoleChatFeed } from './ConsoleChatFeed';
+import { detectSwipeAxisLock, evaluateSheetDismiss, type SwipeAxisLock } from '../utils/swipeGestures';
 
 interface ConsoleTabProps {
   state: ServerState;
@@ -80,9 +81,20 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const [wordWrap, setWordWrap] = useState(true);
   const [showLineNums, setShowLineNums] = useState(true);
   const [copiedLogs, setCopiedLogs] = useState(false);
+  const [fsDragY, setFsDragY] = useState(0);
+  const fsDragRef = useRef<{
+    startX: number;
+    startY: number;
+    lastY: number;
+    lastTime: number;
+    velY: number;
+    lock: SwipeAxisLock;
+  } | null>(null);
 
   const expanded = controlledExpanded ?? localExpanded;
   const setExpanded = (next: boolean) => {
+    setFsDragY(0);
+    fsDragRef.current = null;
     setLocalExpanded(next);
     onExpandedChange?.(next);
   };
@@ -251,22 +263,25 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const renderViewportContent = () => {
     if (chatMode) {
       return (
-        <ConsoleChatFeed
-          messages={chatMessages}
-          onlinePlayers={state.players}
-          searchQuery={logSearch}
-          scrollRef={logScrollRef}
-          onScroll={handleScroll}
-        />
+        <div key="chat-view" className="h-full mc-anim-fade-up">
+          <ConsoleChatFeed
+            messages={chatMessages}
+            onlinePlayers={state.players}
+            searchQuery={logSearch}
+            scrollRef={logScrollRef}
+            onScroll={handleScroll}
+          />
+        </div>
       );
     }
 
     return (
       <div
+        key="terminal-view"
         ref={logScrollRef}
         onScroll={handleScroll}
         data-testid="console-log-viewport"
-        className={`terminal-scroll h-full overflow-y-auto ${
+        className={`mc-anim-fade-up terminal-scroll h-full overflow-y-auto ${
           wordWrap ? '' : 'overflow-x-auto'
         } px-2.5 sm:px-3.5 py-2 font-mono text-[11.5px] sm:text-[13px] leading-relaxed space-y-0.5`}
       >
@@ -315,7 +330,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           <button
             type="button"
             onClick={jumpToTop}
-            className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a]"
+            className="mc-anim-pop absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a] active:scale-95 transition-transform"
           >
             <ArrowUp className="h-3.5 w-3.5" />
             <span>Top (Newest)</span>
@@ -330,7 +345,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         <button
           type="button"
           onClick={jumpToBottom}
-          className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a]"
+          className="mc-anim-pop absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a] active:scale-95 transition-transform"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           <span>{chatMode ? 'New Messages' : 'Latest'}</span>
@@ -514,10 +529,78 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Full-screen console"
-        className="fixed inset-0 z-[100] h-[100dvh] w-screen bg-[#0b0e0d] text-[#eef2f0] flex flex-col overflow-hidden"
+        data-swipe-ignore="true"
+        style={
+          fsDragY > 0
+            ? {
+                transform: `translate3d(0, ${fsDragY}px, 0) scale(${Math.max(0.95, 1 - fsDragY / 1600).toFixed(4)})`,
+                opacity: Math.max(0.5, 1 - fsDragY / 420),
+              }
+            : undefined
+        }
+        className={`fixed inset-0 z-[100] h-[100dvh] w-screen bg-[#0b0e0d] text-[#eef2f0] flex flex-col overflow-hidden ${
+          fsDragY > 0
+            ? 'transition-none rounded-t-3xl'
+            : 'mc-anim-fullscreen transition-transform duration-200 mc-spring-transition'
+        }`}
       >
-        {/* Clean Full-Screen Top Bar: Tiny Status + Icon-Only Colored Carousel + Pinned Exit */}
-        <div className="shrink-0 bg-[#111615] border-b border-[#232c28] px-2.5 py-1.5 space-y-1.5">
+        {/* Clean Full-Screen Top Bar (Swipe Down to Minimize on Phone) */}
+        <div
+          onTouchStart={(e) => {
+            if (e.touches.length !== 1) return;
+            const target = e.target as Element | null;
+            if (target?.closest('[data-fs-carousel="true"]')) return;
+            const t = e.touches[0];
+            fsDragRef.current = {
+              startX: t.clientX,
+              startY: t.clientY,
+              lastY: t.clientY,
+              lastTime: performance.now(),
+              velY: 0,
+              lock: 'pending',
+            };
+          }}
+          onTouchMove={(e) => {
+            const st = fsDragRef.current;
+            if (!st || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            const dx = t.clientX - st.startX;
+            const dy = t.clientY - st.startY;
+            if (st.lock === 'pending') {
+              if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+              st.lock = detectSwipeAxisLock(dy, dx, 8);
+            }
+            if (st.lock !== 'horizontal') return;
+            const now = performance.now();
+            const dt = Math.max(8, now - st.lastTime);
+            st.velY = (t.clientY - st.lastY) / dt;
+            st.lastY = t.clientY;
+            st.lastTime = now;
+            if (dy > 0) setFsDragY(Math.round(dy));
+          }}
+          onTouchEnd={() => {
+            const st = fsDragRef.current;
+            fsDragRef.current = null;
+            if (!st) {
+              setFsDragY(0);
+              return;
+            }
+            const res = evaluateSheetDismiss(st.lastY - st.startY, st.velY, 85);
+            setFsDragY(0);
+            if (st.lock === 'horizontal' && res.dismiss) {
+              setExpanded(false);
+            }
+          }}
+          onTouchCancel={() => {
+            fsDragRef.current = null;
+            setFsDragY(0);
+          }}
+          className="shrink-0 bg-[#111615] border-b border-[#232c28] px-2.5 pt-1 pb-1.5 space-y-1.5 touch-pan-x"
+        >
+          <div
+            aria-hidden="true"
+            className="sm:hidden mx-auto h-1 w-9 rounded-full bg-[#2f3b36]"
+          />
           <div className="flex items-center gap-2">
             {/* Compact Status Readout */}
             <div
@@ -533,6 +616,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             {/* Sideways Scrollable Color-Coded Icon-Only Carousel */}
             <div
               role="toolbar"
+              data-fs-carousel="true"
               aria-label="Fullscreen console tools"
               className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
             >
@@ -687,7 +771,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           </div>
 
           {fsSearchOpen && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="mc-anim-pop flex flex-wrap items-center gap-1.5 pt-0.5">
               <div className="relative flex-1 min-w-[140px]">
                 <Search className="h-3.5 w-3.5 text-[#7a857f] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -727,7 +811,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         {/* Pinned Bottom Dock */}
         <div className="shrink-0 bg-[#111615] border-t border-[#232c28] p-2.5 sm:p-3 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2">
           {!chatMode && fsQuickOpen && state.role !== 'viewer' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            <div className="mc-anim-pop flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {[...SERVER_QUICK_CMDS, ...BEDROCK_QUICK_CMDS].map((cmd) => (
                 <button
                   key={cmd}

@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  detectSwipeAxisLock,
+  evaluateSheetDismiss,
+  shouldIgnoreSwipeTarget,
+  type SwipeAxisLock,
+} from '../utils/swipeGestures';
 import {
   Award,
   Backpack,
@@ -84,6 +90,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   onAction,
 }) => {
   const [view, setView] = useState<InspectorView>('inventory');
+  const [viewDir, setViewDir] = useState<'next' | 'prev' | 'none'>('none');
   const [selectedItem, setSelectedItem] = useState<PlayerItem | null>(null);
   const [hoveredItem, setHoveredItem] = useState<PlayerItem | null>(null);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
@@ -92,6 +99,29 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   const [containerStack, setContainerStack] = useState<PlayerItem[]>([]);
   const [itemSearch, setItemSearch] = useState('');
   const [headErr, setHeadErr] = useState(false);
+  const [modalDragY, setModalDragY] = useState(0);
+  const sheetDragRef = useRef<{
+    startX: number;
+    startY: number;
+    lastY: number;
+    lastTime: number;
+    velY: number;
+    lock: SwipeAxisLock;
+  } | null>(null);
+  const bodySwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lock: SwipeAxisLock;
+  } | null>(null);
+
+  const changeView = (next: InspectorView) => {
+    const order: InspectorView[] = ['inventory', 'stats', 'advancements'];
+    const fi = order.indexOf(view);
+    const ti = order.indexOf(next);
+    setViewDir(ti > fi ? 'next' : ti < fi ? 'prev' : 'none');
+    setView(next);
+  };
 
   useEffect(() => {
     if (!open || inline) return;
@@ -224,17 +254,78 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
 
   const innerCard = (
     <div
+      style={!inline && modalDragY > 0 ? { transform: `translate3d(0, ${modalDragY}px, 0)` } : undefined}
       className={
         inline
           ? 'w-full flex flex-col bg-white dark:bg-[#151b19]'
-          : 'w-full sm:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] shadow-2xl overflow-hidden'
+          : `w-full sm:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] shadow-2xl overflow-hidden ${
+              modalDragY > 0
+                ? 'transition-none'
+                : 'mc-anim-modal transition-transform duration-200 mc-spring-transition'
+            }`
       }
       onClick={(e) => {
         if (!inline) e.stopPropagation();
       }}
     >
-      {/* Header */}
-      <div className="px-4 sm:px-6 py-4 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-3">
+      {/* Header (Swipe down on mobile sheet to close) */}
+      <div
+        onTouchStart={(e) => {
+          if (inline || e.touches.length !== 1) return;
+          const t = e.touches[0];
+          sheetDragRef.current = {
+            startX: t.clientX,
+            startY: t.clientY,
+            lastY: t.clientY,
+            lastTime: performance.now(),
+            velY: 0,
+            lock: 'pending',
+          };
+        }}
+        onTouchMove={(e) => {
+          const st = sheetDragRef.current;
+          if (!st || inline || e.touches.length !== 1) return;
+          const t = e.touches[0];
+          const dx = t.clientX - st.startX;
+          const dy = t.clientY - st.startY;
+          if (st.lock === 'pending') {
+            if (Math.abs(dy) < 8 && Math.abs(dx) < 8) return;
+            st.lock = detectSwipeAxisLock(dy, dx, 8);
+          }
+          if (st.lock !== 'horizontal') return;
+          const now = performance.now();
+          const dt = Math.max(8, now - st.lastTime);
+          st.velY = (t.clientY - st.lastY) / dt;
+          st.lastY = t.clientY;
+          st.lastTime = now;
+          if (dy > 0) setModalDragY(Math.round(dy));
+        }}
+        onTouchEnd={() => {
+          const st = sheetDragRef.current;
+          sheetDragRef.current = null;
+          if (!st || inline) {
+            setModalDragY(0);
+            return;
+          }
+          const res = evaluateSheetDismiss(st.lastY - st.startY, st.velY, 90);
+          setModalDragY(0);
+          if (st.lock === 'horizontal' && res.dismiss) {
+            onClose();
+          }
+        }}
+        onTouchCancel={() => {
+          sheetDragRef.current = null;
+          setModalDragY(0);
+        }}
+        className="px-4 sm:px-6 pt-2.5 pb-4 sm:py-4 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-col gap-2"
+      >
+        {!inline && (
+          <span
+            aria-hidden="true"
+            className="sm:hidden mx-auto h-1 w-10 rounded-full bg-[#d6dad2] dark:bg-[#2a3530]"
+          />
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           {detail && (
             <div className="h-11 w-11 shrink-0 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#191f1d] flex items-center justify-center overflow-hidden">
@@ -324,16 +415,52 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Close inspector"
-              className="h-9 w-9 flex items-center justify-center rounded-xl text-[#7a847e] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320] transition-colors"
+              className="h-9 w-9 flex items-center justify-center rounded-xl text-[#7a847e] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320] active:scale-95 transition-all"
             >
               <X className="h-4.5 w-4.5" />
             </button>
           )}
         </div>
+        </div>
       </div>
 
       {/* Body */}
-      <div className={inline ? 'p-4 sm:p-5 space-y-5' : 'flex-1 overflow-y-auto p-4 sm:p-6 space-y-5'}>
+      <div
+        onTouchStart={(e) => {
+          if (inline || e.touches.length !== 1 || shouldIgnoreSwipeTarget(e.target)) return;
+          bodySwipeRef.current = {
+            startX: e.touches[0].clientX,
+            startY: e.touches[0].clientY,
+            lastX: e.touches[0].clientX,
+            lock: 'pending',
+          };
+        }}
+        onTouchMove={(e) => {
+          const st = bodySwipeRef.current;
+          if (!st || inline || e.touches.length !== 1) return;
+          const t = e.touches[0];
+          const dx = t.clientX - st.startX;
+          const dy = t.clientY - st.startY;
+          if (st.lock === 'pending') {
+            st.lock = detectSwipeAxisLock(dx, dy, 12);
+          }
+          st.lastX = t.clientX;
+        }}
+        onTouchEnd={() => {
+          const st = bodySwipeRef.current;
+          bodySwipeRef.current = null;
+          if (!st || inline || st.lock !== 'horizontal') return;
+          const dx = st.lastX - st.startX;
+          const order: InspectorView[] = ['inventory', 'stats', 'advancements'];
+          const idx = order.indexOf(view);
+          if (dx < -54 && idx < order.length - 1) changeView(order[idx + 1]);
+          else if (dx > 54 && idx > 0) changeView(order[idx - 1]);
+        }}
+        onTouchCancel={() => {
+          bodySwipeRef.current = null;
+        }}
+        className={inline ? 'p-4 sm:p-5 space-y-5' : 'flex-1 overflow-y-auto p-4 sm:p-6 space-y-5'}
+      >
         {!loading && !detail && !error && (
           <div className="py-8 text-center text-xs text-[#525c57] dark:text-[#94a39c]">
             Pick any player above or enter a username to view classic Minecraft inventory sprites, enchantments, deep Shulker/Bundle trees, stats, and advancements.
@@ -497,8 +624,8 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setView(tab.id)}
-                    className={`flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                    onClick={() => changeView(tab.id)}
+                    className={`flex-1 min-h-[36px] inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold active:scale-95 transition-all duration-150 mc-spring-transition ${
                       active
                         ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
                         : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-[#eef2f0]'
@@ -513,7 +640,12 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
 
             {/* INVENTORY VIEW */}
             {view === 'inventory' && (
-              <div className="space-y-4">
+              <div
+                key="view-inventory"
+                className={`space-y-4 ${
+                  viewDir === 'next' ? 'mc-anim-tab-next' : viewDir === 'prev' ? 'mc-anim-tab-prev' : 'mc-anim-fade-up'
+                }`}
+              >
                 {/* Item Search + F3+H Tooltips Toggle + Nested Containers Tree Pills */}
                 <div className="space-y-2">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -766,7 +898,12 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
 
             {/* STATS VIEW */}
             {view === 'stats' && (
-              <div className="space-y-4">
+              <div
+                key="view-stats"
+                className={`space-y-4 ${
+                  viewDir === 'next' ? 'mc-anim-tab-next' : viewDir === 'prev' ? 'mc-anim-tab-prev' : 'mc-anim-fade-up'
+                }`}
+              >
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   <StatBox label="Playtime" value={formatPlaytime(detail.stats.playtime_sec)} />
                   <StatBox
@@ -837,7 +974,16 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
             )}
 
             {/* ADVANCEMENTS VIEW */}
-            {view === 'advancements' && <PlayerAdvancementsView advancements={detail.advancements} />}
+            {view === 'advancements' && (
+              <div
+                key="view-advancements"
+                className={
+                  viewDir === 'next' ? 'mc-anim-tab-next' : viewDir === 'prev' ? 'mc-anim-tab-prev' : 'mc-anim-fade-up'
+                }
+              >
+                <PlayerAdvancementsView advancements={detail.advancements} />
+              </div>
+            )}
           </>
         )}
       </div>
@@ -851,7 +997,13 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="player-inspector-title"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
+      data-swipe-ignore="true"
+      style={
+        modalDragY > 0
+          ? { backgroundColor: `rgba(0, 0, 0, ${Math.max(0.15, 0.55 - modalDragY / 600).toFixed(3)})` }
+          : undefined
+      }
+      className="mc-anim-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4"
       onClick={onClose}
     >
       {innerCard}

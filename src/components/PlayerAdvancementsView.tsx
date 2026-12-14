@@ -114,7 +114,7 @@ export const PlayerAdvancementsView: React.FC<PlayerAdvancementsViewProps> = ({ 
         </div>
         <div className="mt-2.5 h-2.5 rounded-full bg-[#e2e5df] dark:bg-[#232c28] overflow-hidden">
           <div
-            className="h-full bg-teal-600 dark:bg-teal-400 rounded-full transition-all"
+            className="h-full bg-teal-600 dark:bg-teal-400 rounded-full transition-all duration-500 mc-spring-transition"
             style={{ width: `${overallPct}%` }}
           />
         </div>
@@ -125,7 +125,7 @@ export const PlayerAdvancementsView: React.FC<PlayerAdvancementsViewProps> = ({ 
         <button
           type="button"
           onClick={() => setCategory('all')}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold active:scale-95 transition-all duration-150 mc-spring-transition ${
             category === 'all'
               ? 'border-teal-500 bg-teal-600 text-white'
               : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#111614] text-[#525c57] dark:text-[#94a39c] hover:border-teal-400'

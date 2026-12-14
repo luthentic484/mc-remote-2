@@ -116,7 +116,7 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
               return (
                 <div
                   key={msg.id}
-                  className={`flex flex-col items-end ${grouped ? 'mt-0.5' : 'mt-2'}`}
+                  className={`mc-anim-pop flex flex-col items-end ${grouped ? 'mt-0.5' : 'mt-2'}`}
                 >
                   {!grouped && (
                     <span className="text-[10px] font-semibold text-teal-300/90 mb-0.5 px-1">
@@ -140,7 +140,7 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
             return (
               <div
                 key={msg.id}
-                className={`flex items-end gap-2 max-w-[88%] sm:max-w-[74%] ${
+                className={`mc-anim-pop flex items-end gap-2 max-w-[88%] sm:max-w-[74%] ${
                   grouped ? 'mt-0.5' : 'mt-2'
                 }`}
               >

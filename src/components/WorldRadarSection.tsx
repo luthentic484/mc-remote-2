@@ -737,7 +737,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                   key={dt.id}
                   type="button"
                   onClick={() => setDimension(dt.id)}
-                  className={`min-h-[30px] rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                  className={`min-h-[30px] rounded-lg px-2.5 py-1 text-[11px] font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
                     dimension === dt.id
                       ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
                       : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
@@ -827,6 +827,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       {/* True 1:1 Anvil .mca Satellite World Map */}
       <div
         ref={wrapRef}
+        data-swipe-ignore="true"
         className="relative w-full h-[400px] sm:h-[520px] rounded-2xl border border-[#e2e5df] dark:border-[#232c28] bg-[#080e0c] overflow-hidden shadow-xs"
       >
         <canvas
@@ -885,7 +886,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             disabled={halfSpan <= MIN_SPAN}
             aria-label="Zoom in"
             title="Zoom In (to 1:1 block & chunk detail)"
-            className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-white hover:bg-[#141816] disabled:opacity-40"
+            className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-white hover:bg-[#141816] active:scale-90 transition-all duration-150 disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
           </button>
@@ -895,7 +896,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             disabled={halfSpan >= MAX_SPAN}
             aria-label="Zoom out"
             title="Zoom Out (world view)"
-            className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-white hover:bg-[#141816] disabled:opacity-40"
+            className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-white hover:bg-[#141816] active:scale-90 transition-all duration-150 disabled:opacity-40"
           >
             <Minus className="h-4 w-4" />
           </button>
@@ -904,7 +905,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             onClick={fitAllInDimension}
             aria-label="Fit all players"
             title="Fit all players & waypoints"
-            className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-teal-300 hover:bg-[#141816]"
+            className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-teal-300 hover:bg-[#141816] active:scale-90 transition-all duration-150"
           >
             <Maximize2 className="h-4 w-4" />
           </button>

@@ -95,7 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   return (
     <aside
       aria-label="Desktop navigation sidebar"
-      className={`hidden min-[841px]:flex h-full shrink-0 flex-col bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] overflow-hidden transition-[width] duration-200 select-none ${
+      className={`hidden min-[841px]:flex h-full shrink-0 flex-col bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] overflow-hidden transition-[width] duration-300 mc-spring-transition select-none ${
         collapsed ? 'w-[74px]' : 'w-[244px]'
       }`}
     >
@@ -214,7 +214,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               title={collapsed ? item.label : undefined}
               aria-label={item.label}
               aria-current={active ? 'page' : undefined}
-              className={`min-h-[42px] flex items-center rounded-xl text-sm transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+              className={`min-h-[42px] flex items-center rounded-xl text-sm active:scale-[0.97] transition-all duration-150 mc-spring-transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                 collapsed ? 'w-11 h-11 mx-auto justify-center px-0' : 'w-full gap-3 px-3.5 py-2.5'
               } ${
                 active

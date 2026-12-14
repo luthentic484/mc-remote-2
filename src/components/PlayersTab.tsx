@@ -88,6 +88,14 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   onQueryLedger,
 }) => {
   const [subView, setSubView] = useState<'players' | 'radar' | 'ledger'>('players');
+  const [subViewDir, setSubViewDir] = useState<'next' | 'prev' | 'none'>('none');
+  const changeSubView = (next: 'players' | 'radar' | 'ledger') => {
+    const order: ('players' | 'radar' | 'ledger')[] = ['players', 'radar', 'ledger'];
+    const fromIdx = order.indexOf(subView);
+    const toIdx = order.indexOf(next);
+    setSubViewDir(toIdx > fromIdx ? 'next' : toIdx < fromIdx ? 'prev' : 'none');
+    setSubView(next);
+  };
   const [target, setTarget] = useState('');
   const [inspectInput, setInspectInput] = useState('');
   const [wlMode, setWlMode] = useState<'java' | 'bedrock'>('java');
@@ -198,10 +206,10 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2">
         <button
           type="button"
-          onClick={() => setSubView('players')}
-          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
+          onClick={() => changeSubView('players')}
+          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
             subView === 'players'
-              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
               : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
           }`}
         >
@@ -212,12 +220,12 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
         <button
           type="button"
           onClick={() => {
-            setSubView('radar');
+            changeSubView('radar');
             onRefreshRadar?.(!isOffline && !isViewer, true);
           }}
-          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
+          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
             subView === 'radar'
-              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
               : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
           }`}
         >
@@ -228,10 +236,10 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
         {!isViewer && (
           <button
             type="button"
-            onClick={() => setSubView('ledger')}
-            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
+            onClick={() => changeSubView('ledger')}
+            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
               subView === 'ledger'
-                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
                 : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
             }`}
           >
@@ -242,32 +250,63 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
       </div>
 
       {subView === 'radar' && onRefreshRadar && onSaveWaypoint && (
-        <WorldRadarSection
-          radar={radar}
-          loading={loadingRadar}
-          serverOnline={!isOffline}
-          isViewer={isViewer}
-          mapMode={mapMode}
-          onFetchMapTile={onFetchMapTile}
-          onRefresh={onRefreshRadar}
-          onSaveWaypoint={onSaveWaypoint}
-          onAction={onAction}
-        />
+        <div
+          key="sub-radar"
+          className={
+            subViewDir === 'next'
+              ? 'mc-anim-tab-next'
+              : subViewDir === 'prev'
+                ? 'mc-anim-tab-prev'
+                : 'mc-anim-fade-up'
+          }
+        >
+          <WorldRadarSection
+            radar={radar}
+            loading={loadingRadar}
+            serverOnline={!isOffline}
+            isViewer={isViewer}
+            mapMode={mapMode}
+            onFetchMapTile={onFetchMapTile}
+            onRefresh={onRefreshRadar}
+            onSaveWaypoint={onSaveWaypoint}
+            onAction={onAction}
+          />
+        </div>
       )}
 
       {subView === 'ledger' && onQueryLedger && (
-        <LedgerAuditSection
-          ledger={ledger}
-          loading={loadingLedger}
-          serverOnline={!isOffline}
-          isViewer={isViewer}
-          onQuery={onQueryLedger}
-          onAction={onAction}
-        />
+        <div
+          key="sub-ledger"
+          className={
+            subViewDir === 'next'
+              ? 'mc-anim-tab-next'
+              : subViewDir === 'prev'
+                ? 'mc-anim-tab-prev'
+                : 'mc-anim-fade-up'
+          }
+        >
+          <LedgerAuditSection
+            ledger={ledger}
+            loading={loadingLedger}
+            serverOnline={!isOffline}
+            isViewer={isViewer}
+            onQuery={onQueryLedger}
+            onAction={onAction}
+          />
+        </div>
       )}
 
       {subView === 'players' && (
-        <>
+        <div
+          key="sub-players"
+          className={`space-y-4 ${
+            subViewDir === 'next'
+              ? 'mc-anim-tab-next'
+              : subViewDir === 'prev'
+                ? 'mc-anim-tab-prev'
+                : ''
+          }`}
+        >
           {/* Online Players Card */}
           <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -649,7 +688,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
         </div>
 
         {/* Directory Body */}
-        <div className="p-4 sm:p-5">
+        <div key={dirTab} className="mc-anim-fade-up p-4 sm:p-5">
           {!overview && loadingOverview ? (
             <div className="py-8 text-center text-xs text-[#7a847e]">
               Loading server player lists from Colab...
@@ -902,7 +941,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           await runCmd(cmd);
         }}
       />
-        </>
+        </div>
       )}
     </div>
   );

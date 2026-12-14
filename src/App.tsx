@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Eye,
   History,
   Link2,
@@ -71,6 +73,15 @@ import {
 } from './utils/demoSimulation';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { getCachedMapTile, putCachedMapTile } from './utils/mapTileCache';
+import {
+  TAB_LABELS,
+  detectSwipeAxisLock,
+  evaluateDrawerGesture,
+  evaluateTabSwipe,
+  getAdjacentTab,
+  getTabTransitionDirection,
+  shouldIgnoreSwipeTarget,
+} from './utils/swipeGestures';
 import { useTheme } from './hooks/useTheme';
 import { ConnectBridgeCard } from './components/ConnectBridgeCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -114,6 +125,25 @@ export default function App() {
   const [verifyingHash, setVerifyingHash] = useState(false);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('console');
+  const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [drawerEdgeDragPx, setDrawerEdgeDragPx] = useState<number | null>(null);
+  const [tabSwipeDrag, setTabSwipeDrag] = useState<{
+    offsetX: number;
+    dir: 'prev' | 'next' | null;
+    progress: number;
+  } | null>(null);
+  const viewportSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastTime: number;
+    velX: number;
+    isLeftEdge: boolean;
+    kind: 'pending' | 'tab' | 'drawer-edge' | 'vertical';
+  } | null>(null);
+  const toastDragRef = useRef<{ startX: number; lastX: number } | null>(null);
+  const [toastOffsetX, setToastOffsetX] = useState(0);
 
   // Demo state store
   const [demoStore, setDemoStore] = useState<DemoStore>(() => createInitialDemoStore());
@@ -155,6 +185,18 @@ export default function App() {
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
   const [relinking, setRelinking] = useState(false);
   const [consoleExpanded, setConsoleExpanded] = useState(false);
+
+  const selectTab = useCallback((next: TabId) => {
+    setActiveTab((prev) => {
+      if (prev !== next) {
+        setTabDir(getTabTransitionDirection(prev, next));
+      }
+      return next;
+    });
+    if (next !== 'console') {
+      setConsoleExpanded(false);
+    }
+  }, []);
 
   const cachedSnapshotRef = useRef<CachedServerSnapshot | null>(loadCachedSnapshot());
   const [cachedSnapshotState, setCachedSnapshotState] = useState<CachedServerSnapshot | null>(
@@ -1124,10 +1166,7 @@ export default function App() {
       {activeState && (
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={(tab) => {
-            if (tab !== 'console') setConsoleExpanded(false);
-            setActiveTab(tab);
-          }}
+          onSelectTab={selectTab}
           state={activeState}
           mode={connection.mode}
           theme={theme}
@@ -1142,9 +1181,117 @@ export default function App() {
         />
       )}
 
-      {/* Main Content Shell */}
+      {/* Main Content Shell (with Phone Left-Edge Drawer Pull + Horizontal Tab Swipe) */}
       <div
-        className={`flex-1 min-w-0 flex flex-col ${
+        onTouchStart={(e) => {
+          if (
+            typeof window === 'undefined' ||
+            window.innerWidth >= 841 ||
+            e.touches.length !== 1 ||
+            mobileDrawerOpen ||
+            consoleExpanded ||
+            inspectorOpen ||
+            showBridgeModal ||
+            !activeState
+          ) {
+            return;
+          }
+          const t = e.touches[0];
+          const targetEl = e.target instanceof Element ? e.target : null;
+          if (targetEl?.closest('[role="dialog"]')) {
+            return;
+          }
+          const isLeftEdge = t.clientX <= 26;
+          if (!isLeftEdge && shouldIgnoreSwipeTarget(e.target)) {
+            return;
+          }
+          viewportSwipeRef.current = {
+            startX: t.clientX,
+            startY: t.clientY,
+            lastX: t.clientX,
+            lastTime: performance.now(),
+            velX: 0,
+            isLeftEdge,
+            kind: 'pending',
+          };
+        }}
+        onTouchMove={(e) => {
+          const st = viewportSwipeRef.current;
+          if (!st || e.touches.length !== 1) return;
+          const t = e.touches[0];
+          const dx = t.clientX - st.startX;
+          const dy = t.clientY - st.startY;
+          if (st.kind === 'pending') {
+            const lock = detectSwipeAxisLock(dx, dy, 10);
+            if (lock === 'pending') return;
+            if (lock === 'vertical') {
+              st.kind = 'vertical';
+              return;
+            }
+            st.kind = st.isLeftEdge && dx > 0 ? 'drawer-edge' : 'tab';
+          }
+          if (st.kind === 'vertical') return;
+          const now = performance.now();
+          const dt = Math.max(8, now - st.lastTime);
+          st.velX = (t.clientX - st.lastX) / dt;
+          st.lastX = t.clientX;
+          st.lastTime = now;
+
+          if (st.kind === 'drawer-edge') {
+            setDrawerEdgeDragPx(Math.max(0, Math.min(340, dx)));
+            return;
+          }
+
+          const res = evaluateTabSwipe({
+            deltaX: dx,
+            velocityX: st.velX,
+            viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 390,
+            canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
+            canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
+          });
+          setTabSwipeDrag({
+            offsetX: res.offsetX,
+            dir: dx > 0 ? 'prev' : dx < 0 ? 'next' : null,
+            progress: res.progress,
+          });
+        }}
+        onTouchEnd={() => {
+          const st = viewportSwipeRef.current;
+          viewportSwipeRef.current = null;
+          if (!st) return;
+          const dx = st.lastX - st.startX;
+          if (st.kind === 'drawer-edge') {
+            const res = evaluateDrawerGesture({
+              mode: 'opening',
+              deltaX: dx,
+              velocityX: st.velX,
+              drawerWidth: 310,
+            });
+            setDrawerEdgeDragPx(null);
+            if (res.commit) setMobileDrawerOpen(true);
+            return;
+          }
+          if (st.kind === 'tab') {
+            const res = evaluateTabSwipe({
+              deltaX: dx,
+              velocityX: st.velX,
+              viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 390,
+              canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
+              canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
+            });
+            setTabSwipeDrag(null);
+            if (res.snap) {
+              const nextTab = getAdjacentTab(activeTab, res.snap);
+              if (nextTab) selectTab(nextTab);
+            }
+          }
+        }}
+        onTouchCancel={() => {
+          viewportSwipeRef.current = null;
+          setDrawerEdgeDragPx(null);
+          setTabSwipeDrag(null);
+        }}
+        className={`flex-1 min-w-0 flex flex-col touch-pan-y ${
           activeTab === 'console' && activeState
             ? 'h-full overflow-hidden'
             : 'min-[841px]:h-full min-[841px]:overflow-hidden'
@@ -1159,19 +1306,44 @@ export default function App() {
             busyAction={busyAction}
             onAction={handleAction}
             activeTab={activeTab}
-            onSelectTab={(tab) => {
-              if (tab !== 'console') setConsoleExpanded(false);
-              setActiveTab(tab);
-            }}
+            onSelectTab={selectTab}
             hasGist={Boolean(connection.gistId || savedMeta?.gistId)}
             relinking={relinking}
             onRelink={handleRelink}
+            drawerOpen={mobileDrawerOpen}
+            onDrawerOpenChange={setMobileDrawerOpen}
+            edgeDragPx={drawerEdgeDragPx}
             onOpenBridge={() => {
               setBridgeError(null);
               setShowBridgeModal(true);
             }}
           />
         )}
+
+        {/* Phone Horizontal Swipe Peek Pill Indicator */}
+        {tabSwipeDrag && tabSwipeDrag.dir && tabSwipeDrag.progress > 0.14 && (() => {
+          const targetTab = getAdjacentTab(activeTab, tabSwipeDrag.dir);
+          if (!targetTab) return null;
+          const isPrev = tabSwipeDrag.dir === 'prev';
+          const ready = tabSwipeDrag.progress >= 1;
+          return (
+            <div
+              aria-hidden="true"
+              className={`min-[841px]:hidden pointer-events-none fixed top-1/2 -translate-y-1/2 z-40 inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-bold shadow-lg backdrop-blur-md transition-all duration-150 ${
+                isPrev ? 'left-2.5' : 'right-2.5'
+              } ${
+                ready
+                  ? 'border-teal-400 bg-teal-600 text-white scale-105'
+                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white/90 dark:bg-[#151b19]/90 text-[#141816] dark:text-[#eef2f0]'
+              }`}
+              style={{ opacity: Math.min(1, 0.35 + tabSwipeDrag.progress * 0.65) }}
+            >
+              {isPrev && <ChevronLeft className="h-3.5 w-3.5" />}
+              <span>{TAB_LABELS[targetTab]}</span>
+              {!isPrev && <ChevronRight className="h-3.5 w-3.5" />}
+            </div>
+          );
+        })()}
 
         {/* Outdated Colab Backend Warning (missing MC 26.3 satellite tiles, players/, & Tier 2 endpoints) */}
         {connection.mode === 'real' && activeState && (activeState.api_version ?? 0) < 3 && (
@@ -1357,13 +1529,48 @@ export default function App() {
           </div>
         )}
 
-        {/* Action Feedback Toast (floating cleanly above dock/nav) */}
+        {/* Action Feedback Toast (floating cleanly above dock/nav, swipe to dismiss on phone) */}
         {toast && (
           <div
             role="status"
+            data-swipe-ignore="true"
+            onTouchStart={(e) => {
+              if (e.touches.length !== 1) return;
+              toastDragRef.current = { startX: e.touches[0].clientX, lastX: e.touches[0].clientX };
+            }}
+            onTouchMove={(e) => {
+              if (!toastDragRef.current || e.touches.length !== 1) return;
+              const x = e.touches[0].clientX;
+              toastDragRef.current.lastX = x;
+              setToastOffsetX(Math.round(x - toastDragRef.current.startX));
+            }}
+            onTouchEnd={() => {
+              const cur = toastDragRef.current;
+              toastDragRef.current = null;
+              if (cur && Math.abs(cur.lastX - cur.startX) > 72) {
+                setToastOffsetX(0);
+                setToast(null);
+              } else {
+                setToastOffsetX(0);
+              }
+            }}
+            onTouchCancel={() => {
+              toastDragRef.current = null;
+              setToastOffsetX(0);
+            }}
+            style={
+              toastOffsetX !== 0
+                ? {
+                    transform: `translate3d(${toastOffsetX}px, 0, 0)`,
+                    opacity: Math.max(0.2, 1 - Math.abs(toastOffsetX) / 160),
+                  }
+                : undefined
+            }
             className={`fixed right-4 z-[110] max-w-sm flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl ${
-              consoleExpanded ? 'bottom-20' : 'bottom-20 min-[841px]:bottom-5'
-            }`}
+              toastOffsetX !== 0
+                ? 'transition-none'
+                : 'mc-anim-toast transition-transform duration-200 mc-spring-transition'
+            } ${consoleExpanded ? 'bottom-20' : 'bottom-20 min-[841px]:bottom-5'}`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <span
@@ -1391,6 +1598,20 @@ export default function App() {
               : 'flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-24 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto'
           }
         >
+          <div
+            style={
+              tabSwipeDrag
+                ? { transform: `translate3d(${tabSwipeDrag.offsetX}px, 0, 0)` }
+                : undefined
+            }
+            className={`${
+              activeTab === 'console' && activeState ? 'flex-1 min-h-0 flex flex-col' : ''
+            } ${
+              tabSwipeDrag
+                ? 'transition-none will-change-transform'
+                : 'transition-transform duration-200 mc-spring-transition'
+            }`}
+          >
           {!activeState ? (
             <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-10 text-center space-y-3">
               {pollError ? (
@@ -1430,7 +1651,18 @@ export default function App() {
               )}
             </div>
           ) : (
-            <>
+            <div
+              key={activeTab}
+              className={`${
+                activeTab === 'console' ? 'flex-1 min-h-0 flex flex-col' : ''
+              } ${
+                tabDir === 'next'
+                  ? 'mc-anim-tab-next'
+                  : tabDir === 'prev'
+                    ? 'mc-anim-tab-prev'
+                    : 'mc-anim-fade-up'
+              }`}
+            >
               {activeTab === 'console' && (
                 <ConsoleTab
                   state={activeState}
@@ -1597,8 +1829,9 @@ export default function App() {
                   onRestore={handleRestoreSnapshot}
                 />
               )}
-            </>
+            </div>
           )}
+          </div>
         </main>
       </div>
 
@@ -1606,10 +1839,7 @@ export default function App() {
       {activeState && !consoleExpanded && (
         <MobileNav
           activeTab={activeTab}
-          onSelectTab={(tab) => {
-            if (tab !== 'console') setConsoleExpanded(false);
-            setActiveTab(tab);
-          }}
+          onSelectTab={selectTab}
         />
       )}
         </div>

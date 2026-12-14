@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ArchiveRestore,
@@ -26,6 +26,11 @@ import {
 import type { ActionName, ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatMetric, getRamBarTone, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
+import {
+  detectSwipeAxisLock,
+  evaluateDrawerGesture,
+  type SwipeAxisLock,
+} from '../utils/swipeGestures';
 import { ConfirmModal } from './ConfirmModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -42,6 +47,9 @@ interface TopActionBarProps {
   relinking?: boolean;
   onRelink?: () => void;
   onOpenBridge: () => void;
+  drawerOpen?: boolean;
+  onDrawerOpenChange?: (open: boolean) => void;
+  edgeDragPx?: number | null;
 }
 
 const DRAWER_TABS: {
@@ -70,10 +78,60 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   relinking = false,
   onRelink,
   onOpenBridge,
+  drawerOpen,
+  onDrawerOpenChange,
+  edgeDragPx = null,
 }) => {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [internalMenuOpen, setInternalMenuOpen] = useState(false);
+  const mobileMenuOpen = drawerOpen !== undefined ? drawerOpen : internalMenuOpen;
+  const setMobileMenuOpen = (next: boolean) => {
+    onDrawerOpenChange?.(next);
+    if (drawerOpen === undefined) {
+      setInternalMenuOpen(next);
+    }
+  };
   const [pendingConfirm, setPendingConfirm] = useState<'stop' | 'stop_sync' | null>(null);
   const [copiedPort, setCopiedPort] = useState<'java' | 'bedrock' | null>(null);
+  const drawerPanelRef = useRef<HTMLDivElement | null>(null);
+  const drawerSwipeRef = useRef<{
+    startX: number;
+    startY: number;
+    lastX: number;
+    lastTime: number;
+    velX: number;
+    lock: SwipeAxisLock;
+  } | null>(null);
+  const [closeDrag, setCloseDrag] = useState<{ translateX: number; backdropOpacity: number } | null>(
+    null,
+  );
+
+  const drawerWidth = drawerPanelRef.current?.offsetWidth || 310;
+  const isEdgeOpening = edgeDragPx !== null && edgeDragPx > 0 && !mobileMenuOpen;
+  const isDrawerVisible = mobileMenuOpen || isEdgeOpening;
+  const isActivelyDragging = closeDrag !== null || isEdgeOpening;
+
+  const drawerTranslateStyle = closeDrag
+    ? `translate3d(${closeDrag.translateX}px, 0, 0)`
+    : isEdgeOpening
+      ? `translate3d(${Math.round(Math.min(0, -drawerWidth + edgeDragPx))}px, 0, 0)`
+      : mobileMenuOpen
+        ? 'translate3d(0, 0, 0)'
+        : 'translate3d(-105%, 0, 0)';
+
+  const drawerBackdropOpacity = closeDrag
+    ? closeDrag.backdropOpacity
+    : isEdgeOpening
+      ? Math.max(0, Math.min(1, edgeDragPx / drawerWidth))
+      : mobileMenuOpen
+        ? 1
+        : 0;
+
+  useEffect(() => {
+    if (!mobileMenuOpen) {
+      setCloseDrag(null);
+      drawerSwipeRef.current = null;
+    }
+  }, [mobileMenuOpen]);
 
   const javaOnline = state.status === 'ONLINE';
   const javaBooting = state.status === 'BOOTING';
@@ -358,19 +416,93 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
         </div>
       </header>
 
-      {/* Slide-out Phone Drawer Menu (<841px) */}
-      {mobileMenuOpen && (
+      {/* Animated Slide-out Phone Drawer Menu (<841px) with Live Swipe Close */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-hidden={!isDrawerVisible}
+        aria-label="Mobile server control drawer"
+        data-swipe-ignore="true"
+        style={{ backgroundColor: `rgba(0, 0, 0, ${(0.58 * drawerBackdropOpacity).toFixed(3)})` }}
+        className={`fixed inset-0 z-50 min-[841px]:hidden flex backdrop-blur-[2px] ${
+          isActivelyDragging ? '' : 'transition-all duration-300 mc-spring-transition'
+        } ${isDrawerVisible ? 'pointer-events-auto visible opacity-100' : 'pointer-events-none invisible opacity-0'}`}
+        onClick={() => setMobileMenuOpen(false)}
+      >
         <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Mobile server control drawer"
-          className="fixed inset-0 z-50 min-[841px]:hidden bg-black/60 backdrop-blur-xs flex"
-          onClick={() => setMobileMenuOpen(false)}
+          ref={drawerPanelRef}
+          style={{ transform: drawerTranslateStyle }}
+          className={`relative w-[min(86vw,340px)] h-[100dvh] bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] px-3 py-2.5 flex flex-col justify-between gap-2 overflow-hidden shadow-2xl touch-pan-y will-change-transform ${
+            isActivelyDragging ? 'transition-none' : 'transition-transform duration-300 mc-spring-transition'
+          }`}
+          onClick={(e) => e.stopPropagation()}
+          onTouchStart={(e) => {
+            if (!mobileMenuOpen || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            drawerSwipeRef.current = {
+              startX: t.clientX,
+              startY: t.clientY,
+              lastX: t.clientX,
+              lastTime: performance.now(),
+              velX: 0,
+              lock: 'pending',
+            };
+          }}
+          onTouchMove={(e) => {
+            const st = drawerSwipeRef.current;
+            if (!st || e.touches.length !== 1) return;
+            const t = e.touches[0];
+            const dx = t.clientX - st.startX;
+            const dy = t.clientY - st.startY;
+            if (st.lock === 'pending') {
+              const lock = detectSwipeAxisLock(dx, dy, 10);
+              if (lock === 'pending') return;
+              st.lock = lock;
+            }
+            if (st.lock !== 'horizontal') return;
+            const now = performance.now();
+            const dt = Math.max(8, now - st.lastTime);
+            st.velX = (t.clientX - st.lastX) / dt;
+            st.lastX = t.clientX;
+            st.lastTime = now;
+            if (dx < 0) {
+              const res = evaluateDrawerGesture({
+                mode: 'closing',
+                deltaX: dx,
+                velocityX: st.velX,
+                drawerWidth,
+              });
+              setCloseDrag({ translateX: res.translateX, backdropOpacity: res.backdropOpacity });
+            }
+          }}
+          onTouchEnd={() => {
+            const st = drawerSwipeRef.current;
+            drawerSwipeRef.current = null;
+            if (!st || st.lock !== 'horizontal') {
+              setCloseDrag(null);
+              return;
+            }
+            const res = evaluateDrawerGesture({
+              mode: 'closing',
+              deltaX: st.lastX - st.startX,
+              velocityX: st.velX,
+              drawerWidth,
+            });
+            setCloseDrag(null);
+            if (res.commit) {
+              setMobileMenuOpen(false);
+            }
+          }}
+          onTouchCancel={() => {
+            drawerSwipeRef.current = null;
+            setCloseDrag(null);
+          }}
         >
-          <div
-            className="w-[min(86vw,340px)] h-[100dvh] bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] px-3 py-2.5 flex flex-col justify-between gap-2 overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+          {/* Subtle Right-Edge Swipe Handle Indicator */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 h-10 w-1 rounded-full bg-[#d6dad2] dark:bg-[#2a3530] opacity-70"
+          />
             {/* Top: Compact Header + Unified Telemetry + Server Controls */}
             <div className="flex flex-col gap-2.5 min-h-0">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#e2e5df] dark:border-[#232c28]">
@@ -489,7 +621,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('start');
                       }}
                       disabled={busyAction !== null}
-                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] text-xs font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span>Start</span>
@@ -501,7 +633,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('restart');
                       }}
                       disabled={busyAction !== null}
-                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45"
                     >
                       <RotateCw className="h-3.5 w-3.5" />
                       <span>Restart</span>
@@ -515,7 +647,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('stop');
                       }}
                       disabled={busyAction !== null}
-                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[11px] font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[11px] font-bold active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45"
                     >
                       <Power className="h-3.5 w-3.5" />
                       <span>Stop</span>
@@ -527,7 +659,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('backup');
                       }}
                       disabled={busyAction !== null}
-                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[11px] font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[11px] font-bold active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45"
                     >
                       <Save className="h-3.5 w-3.5" />
                       <span>Save</span>
@@ -539,7 +671,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('stop_sync');
                       }}
                       disabled={busyAction !== null}
-                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 text-[11px] font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 text-[11px] font-bold active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45"
                     >
                       <PowerOff className="h-3.5 w-3.5" />
                       <span>Stop+Sync</span>
@@ -569,7 +701,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                             setMobileMenuOpen(false);
                           }}
                           aria-current={isCurrent ? 'page' : undefined}
-                          className={`h-10 flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10.5px] transition-colors ${
+                          className={`h-10 flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10.5px] active:scale-95 transition-all duration-150 mc-spring-transition ${
                             isCurrent
                               ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-bold shadow-xs'
                               : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
@@ -623,9 +755,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 </div>
               </div>
             </div>
-          </div>
         </div>
-      )}
+      </div>
 
       {/* Safety Confirm Dialog for compact mobile Stop / Stop & Sync */}
       <ConfirmModal

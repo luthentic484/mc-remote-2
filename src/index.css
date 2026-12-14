@@ -13,6 +13,13 @@
 
   body {
     overflow-x: hidden;
+    overscroll-behavior-y: contain;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
   }
 
   code, pre, .font-mono {
@@ -115,4 +122,148 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Smooth Spring Motion System (mobile-first GPU transforms) */
+:root {
+  --mc-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes mc-tab-enter-next {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-tab-enter-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mc-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mc-modal-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-sheet-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 56px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mc-fullscreen-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mc-anim-tab-next {
+  animation: mc-tab-enter-next 270ms var(--mc-spring) both;
+}
+
+.mc-anim-tab-prev {
+  animation: mc-tab-enter-prev 270ms var(--mc-spring) both;
+}
+
+.mc-anim-fade-up {
+  animation: mc-fade-up 230ms var(--mc-spring) both;
+}
+
+.mc-anim-backdrop {
+  animation: mc-backdrop-in 210ms ease-out both;
+}
+
+.mc-anim-modal {
+  animation: mc-sheet-enter 270ms var(--mc-spring) both;
+}
+
+@media (min-width: 640px) {
+  .mc-anim-modal {
+    animation: mc-modal-enter 240ms var(--mc-spring) both;
+  }
+}
+
+.mc-anim-fullscreen {
+  animation: mc-fullscreen-in 260ms var(--mc-spring) both;
+}
+
+.mc-anim-toast {
+  animation: mc-toast-in 230ms var(--mc-spring) both;
+}
+
+.mc-anim-pop {
+  animation: mc-pop-in 200ms var(--mc-spring) both;
+}
+
+.mc-spring-transition {
+  transition-timing-function: var(--mc-spring);
 }
