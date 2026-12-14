@@ -289,6 +289,14 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
 
           {detail && (
             <>
+              {!detail.has_nbt && (
+                <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+                  {detail.nbt_error
+                    ? `Could not read players/data/${detail.uuid}.dat: ${detail.nbt_error}`
+                    : `No saved players/data/${detail.uuid}.dat (or playerdata/${detail.uuid}.dat) found yet — join once or click Sync Live while online.`}
+                </div>
+              )}
+
               {/* Vitals & Location */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3">
@@ -436,14 +444,6 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
               {/* INVENTORY VIEW */}
               {view === 'inventory' && (
                 <div className="space-y-4">
-                  {!detail.has_nbt && (
-                    <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
-                      {detail.nbt_error
-                        ? `Could not parse playerdata/${detail.uuid}.dat: ${detail.nbt_error}`
-                        : `No saved playerdata/${detail.uuid}.dat found yet (or nbtlib is unavailable). Stats from JSON files are still shown under Statistics.`}
-                    </div>
-                  )}
-
                   {/* Selected Item Details Bar */}
                   <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] px-3.5 py-2.5 min-h-[52px] flex flex-wrap items-center justify-between gap-2">
                     {selectedItem ? (

@@ -137,12 +137,22 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
     await runCmd(`${prefix} ${op} ${trimmed}`);
   };
 
+  const mergedKnown = useMemo(() => {
+    const liveSet = new Set(state.players.map((n) => n.toLowerCase()));
+    return (overview?.known ?? [])
+      .filter((p) => p.name.toLowerCase() !== 'playitprobe')
+      .map((p) => ({
+        ...p,
+        online: p.online || liveSet.has(p.name.toLowerCase()),
+      }))
+      .sort((a, b) => Number(b.online) - Number(a.online) || b.playtime_sec - a.playtime_sec);
+  }, [overview?.known, state.players]);
+
   const filteredKnown = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = overview?.known ?? [];
-    if (!q) return list;
-    return list.filter((p) => p.name.toLowerCase().includes(q) || p.uuid.toLowerCase().includes(q));
-  }, [overview?.known, search]);
+    if (!q) return mergedKnown;
+    return mergedKnown.filter((p) => p.name.toLowerCase().includes(q) || p.uuid.toLowerCase().includes(q));
+  }, [mergedKnown, search]);
 
   const filteredWhitelist = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -349,10 +359,10 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           </form>
         </div>
 
-        {(overview?.known?.length ?? 0) > 0 && (
+        {mergedKnown.length > 0 && (
           <div className="px-4 sm:px-5 py-2.5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center gap-1.5 bg-[#fafaf8] dark:bg-[#121816]">
             <span className="text-[11px] font-semibold text-[#7a847e] mr-1">Switch:</span>
-            {overview!.known.slice(0, 10).map((kp) => {
+            {mergedKnown.slice(0, 10).map((kp) => {
               const active = inspectorDetail?.uuid.toLowerCase() === kp.uuid.toLowerCase();
               return (
                 <button

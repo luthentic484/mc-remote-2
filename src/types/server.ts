@@ -72,6 +72,7 @@ export interface ServerState {
   newest_top: boolean;
   status_msg: string;
   status_col: string;
+  api_version?: number;
   role?: 'admin' | 'viewer';
   viewer_url?: string;
   logs: LogSummary;

@@ -879,6 +879,21 @@ export default function App() {
           />
         )}
 
+        {/* Outdated Colab Backend Warning (missing MC 26.3 players/ & Tier 2 endpoints) */}
+        {connection.mode === 'real' && activeState && (activeState.api_version ?? 0) < 2 && (
+          <div
+            role="status"
+            className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-4 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+            <span>
+              Your running Google Colab notebook is an older version — upload &amp; re-run the updated{' '}
+              <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.ipynb</code> in Colab to enable Minecraft 26.3{' '}
+              <code className="font-mono">players/data</code> inventory reading, World Radar, Ledger Audit, Spark &amp; Modrinth.
+            </span>
+          </div>
+        )}
+
         {/* Read-Only Friend Mode Banner & Demo Role Toggle */}
         {activeState?.role === 'viewer' && (
           <div
