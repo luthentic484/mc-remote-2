@@ -152,17 +152,34 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
   }, [dimWaypoints, selectedWpName]);
 
   const halfSpanZ = halfSpan * (canvasSize.h / Math.max(1, canvasSize.w));
-  const visibleRegions = useMemo(
-    () =>
-      getVisibleRegions(
-        center.x,
-        center.z,
-        halfSpan,
-        halfSpanZ,
-        dimRegions.length > 0 ? dimRegions : undefined,
-      ),
-    [center.x, center.z, halfSpan, halfSpanZ, dimRegions],
-  );
+  const visibleRegions = useMemo(() => {
+    if (mapMode === 'real' && dimRegions.length === 0) {
+      return [];
+    }
+    return getVisibleRegions(
+      center.x,
+      center.z,
+      halfSpan,
+      halfSpanZ,
+      dimRegions.length > 0 ? dimRegions : undefined,
+    );
+  }, [center.x, center.z, halfSpan, halfSpanZ, dimRegions, mapMode]);
+
+  const readyTileCount = useMemo(() => {
+    let n = 0;
+    for (const { rx, rz } of visibleRegions) {
+      if (tileCacheRef.current.get(`${dimension}/${rx}/${rz}`)?.status === 'ready') n += 1;
+    }
+    return n;
+  }, [visibleRegions, dimension, tileRevTick]);
+
+  const failedTileCount = useMemo(() => {
+    let n = 0;
+    for (const { rx, rz } of visibleRegions) {
+      if (tileCacheRef.current.get(`${dimension}/${rx}/${rz}`)?.status === 'missing') n += 1;
+    }
+    return n;
+  }, [visibleRegions, dimension, tileRevTick]);
 
   const scaleBar = useMemo(
     () => pickMapScaleBar(canvasSize.w, halfSpan),
@@ -793,7 +810,11 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
           </a>
           <button
             type="button"
-            onClick={() => onRefresh(true)}
+            onClick={() => {
+              tileCacheRef.current.clear();
+              setTileRevTick((t) => t + 1);
+              onRefresh(true);
+            }}
             disabled={loading}
             className="min-h-[32px] inline-flex items-center gap-1 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-2.5 py-1 text-[11px] font-bold text-teal-800 dark:text-teal-300 disabled:opacity-50"
           >
@@ -840,7 +861,21 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
               style={{ width: `${Math.max(24, Math.min(120, scaleBar.px))}px` }}
             />
           </div>
+          {visibleRegions.length > 0 && (
+            <div className="rounded-xl bg-[#0b0e0d]/85 backdrop-blur-xs border border-white/15 px-2 py-1 text-[10.5px] font-mono text-emerald-300">
+              {readyTileCount}/{visibleRegions.length} tiles
+            </div>
+          )}
         </div>
+
+        {/* Clear Diagnostics when no .mca tiles are loaded yet on Live Server */}
+        {mapMode === 'real' && (dimRegions.length === 0 || (readyTileCount === 0 && failedTileCount === visibleRegions.length && visibleRegions.length > 0)) && !loading && (
+          <div className="pointer-events-none absolute top-14 left-3 max-w-sm rounded-xl border border-amber-500/40 bg-[#0b0e0d]/90 px-3 py-2 text-[11px] text-amber-200 shadow-lg">
+            {dimRegions.length === 0
+              ? `No explored .mca regions reported for ${formatDimension(dimension)} yet. Upload & run the latest UI_Minecraft_Server_Launcher.ipynb in Colab, then click Sync.`
+              : 'Map tiles returned 404 from Colab — re-upload & restart UI_Minecraft_Server_Launcher.ipynb on Colab, then click Sync.'}
+          </div>
+        )}
 
         {/* Bottom-Right Zoom & Navigation Controls */}
         <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
