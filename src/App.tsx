@@ -36,6 +36,8 @@ import {
   type CachedServerSnapshot,
 } from './utils/offlineSnapshotCache';
 import {
+  buildSnapshotDownloadUrl,
+  checkSnapshotDownload,
   fetchLedger,
   fetchPlayerDetail,
   fetchPlayersOverview,
@@ -53,6 +55,11 @@ import {
   postWaypoint,
   searchModrinthMods,
 } from './utils/apiClient';
+import {
+  buildDemoSnapshotArchive,
+  triggerBlobDownload,
+  triggerBrowserDownload,
+} from './utils/backupDownload';
 import {
   applyDemoAction,
   applyDemoModOp,
@@ -181,6 +188,7 @@ export default function App() {
   const [inspectorError, setInspectorError] = useState<string | null>(null);
   const [inspectorDetail, setInspectorDetail] = useState<PlayerDetailResponse | null>(null);
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
+  const [downloadingSnapshot, setDownloadingSnapshot] = useState<string | null>(null);
   const [relinking, setRelinking] = useState(false);
   const [consoleExpanded, setConsoleExpanded] = useState(false);
 
@@ -833,6 +841,9 @@ export default function App() {
         );
       } else {
         await pollRealState(connection, false);
+        if (action === 'backup' && !actionFailed && activeTab === 'backups') {
+          loadSnapshots();
+        }
         if (
           action === 'cmd' &&
           cmd &&
@@ -1038,6 +1049,45 @@ export default function App() {
       );
     } finally {
       setRestoringSnapshot(false);
+    }
+  };
+
+  const handleDownloadSnapshot = async (name: string) => {
+    if (!connection) return;
+    const role = connection.mode === 'demo' ? demoStore.state.role : realState?.role;
+    if (role === 'viewer') {
+      showNotice('Read-Only Friend Mode: backup downloads are disabled.', '#ef4444');
+      return;
+    }
+
+    setDownloadingSnapshot(name);
+    try {
+      if (connection.mode === 'demo') {
+        const { blob, filename } = await buildDemoSnapshotArchive(demoStore, name);
+        triggerBlobDownload(blob, filename);
+        showNotice(`Downloaded demo world archive (${filename})`, '#10b981');
+        return;
+      }
+
+      if (connection.apiUrl === 'offline://cached') {
+        showNotice(
+          'Viewing offline snapshot — Re-link or connect live bridge to download backups.',
+          '#f59e0b',
+        );
+        return;
+      }
+
+      const meta = await checkSnapshotDownload(connection.apiUrl, connection.token, name);
+      const downloadUrl = buildSnapshotDownloadUrl(connection.apiUrl, connection.token, name);
+      triggerBrowserDownload(downloadUrl, meta.name || name);
+      showNotice(`Downloading ${meta.name || name}...`, '#10b981');
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : 'Failed to download backup',
+        '#ef4444',
+      );
+    } finally {
+      setDownloadingSnapshot(null);
     }
   };
 
@@ -1795,6 +1845,7 @@ export default function App() {
                   snapshots={connection.mode === 'demo' ? demoStore.snapshots : realSnapshots}
                   loading={connection.mode === 'real' && loadingSnapshots}
                   restoring={restoringSnapshot}
+                  downloadingName={downloadingSnapshot}
                   onRefresh={() => {
                     if (connection.mode === 'demo') {
                       showNotice('Snapshot list refreshed', '#0284c7');
@@ -1802,6 +1853,7 @@ export default function App() {
                       loadSnapshots();
                     }
                   }}
+                  onDownload={handleDownloadSnapshot}
                   onRestore={handleRestoreSnapshot}
                 />
               )}

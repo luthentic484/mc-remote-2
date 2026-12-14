@@ -9,6 +9,7 @@ import type {
   ScheduleConfig,
   ServerSettings,
   ServerState,
+  SnapshotDownloadCheck,
   SnapshotsResponse,
   SparkReport,
 } from '../types/server';
@@ -126,6 +127,42 @@ export async function postRestoreSnapshot(
     body: JSON.stringify({ name }),
   });
   return parseJsonOrThrow<ActionResponse>(res, 'Failed to restore snapshot');
+}
+
+export function buildSnapshotDownloadUrl(
+  apiUrl: string,
+  token: string,
+  name: string,
+): string {
+  return buildUrl(apiUrl, '/api/snapshots/download', token, { name });
+}
+
+export async function checkSnapshotDownload(
+  apiUrl: string,
+  token: string,
+  name: string,
+): Promise<SnapshotDownloadCheck> {
+  const res = await fetch(
+    buildUrl(apiUrl, '/api/snapshots/download', token, { name, check: '1' }),
+    { cache: 'no-store' },
+  );
+  if (res.status === 404) {
+    let serverMsg = '';
+    try {
+      const errBody = (await res.json()) as { msg?: string };
+      if (errBody?.msg) serverMsg = errBody.msg;
+    } catch {
+      // Legacy Colab launcher returns plain text "Not found" for missing routes
+    }
+    throw new Error(
+      serverMsg ||
+        'Backup download endpoint unavailable — update & re-run UI_Minecraft_Server_Launcher.ipynb in Colab.',
+    );
+  }
+  return parseJsonOrThrow<SnapshotDownloadCheck>(
+    res,
+    'Failed to prepare backup download',
+  );
 }
 
 export async function fetchPlayersOverview(

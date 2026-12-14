@@ -137,6 +137,12 @@ export interface SnapshotsResponse {
   snapshots: SnapshotInfo[];
 }
 
+export interface SnapshotDownloadCheck {
+  ok: boolean;
+  name: string;
+  size_bytes: number;
+}
+
 export type TabId = 'console' | 'health' | 'players' | 'mods' | 'settings' | 'backups';
 
 export type ConnectionMode = 'real' | 'demo';
