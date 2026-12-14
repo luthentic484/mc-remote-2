@@ -146,7 +146,6 @@ export default function App() {
       setDemoStore(createInitialDemoStore());
       setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const pollRealState = useCallback(async (conn: ActiveConnection, isManual = false) => {

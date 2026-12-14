@@ -1,4 +1,4 @@
-export type LogLevel = 'error' | 'warn' | 'success' | 'chat' | 'info';
+type LogLevel = 'error' | 'warn' | 'success' | 'chat' | 'info';
 export type LogFilter = 'all' | 'error' | 'warn' | 'info';
 
 export function classifyLogLine(line: string): LogLevel {

@@ -28,7 +28,7 @@ interface SidebarProps {
   onOpenBridge: () => void;
 }
 
-export const NAV_ITEMS: {
+const NAV_ITEMS: {
   id: TabId;
   label: string;
   icon: React.ComponentType<{ className?: string }>;

@@ -169,7 +169,7 @@ export function tickDemoStore(store: DemoStore): DemoStore {
   const wave = Math.sin(nextSec / 9);
   const tps = Number((19.88 + wave * 0.12).toFixed(1));
   const mspt = Number((4.6 - wave * 1.1).toFixed(1));
-  const cpu = Number(Math.max(18, Math.min(82, store.state.cpu + wave * 2.4)).toFixed(1));
+  const cpu = Number(Math.max(18, Math.min(82, (store.state.cpu ?? 42.5) + wave * 2.4)).toFixed(1));
   const vmPct = Number(
     Math.max(46, Math.min(62, store.state.vm_pct + Math.cos(nextSec / 14) * 0.3)).toFixed(1),
   );
