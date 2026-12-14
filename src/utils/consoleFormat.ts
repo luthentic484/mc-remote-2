@@ -49,13 +49,30 @@ export function filterLogLines(
   });
 }
 
-export function getTpsColorClass(tps: number): string {
+export function formatMetric(
+  value: number | null | undefined,
+  decimals = 1,
+  suffix = '',
+): string {
+  if (value === null || value === undefined || Number.isNaN(value)) {
+    return '—';
+  }
+  return `${value.toFixed(decimals)}${suffix}`;
+}
+
+export function getTpsColorClass(tps: number | null | undefined): string {
+  if (tps === null || tps === undefined || Number.isNaN(tps)) {
+    return 'text-[#525c57] dark:text-[#94a39c]';
+  }
   if (tps >= 19.0) return 'text-emerald-700 dark:text-emerald-400';
   if (tps >= 17.0) return 'text-amber-700 dark:text-amber-400';
   return 'text-rose-700 dark:text-rose-400';
 }
 
-export function getMsptColorClass(mspt: number): string {
+export function getMsptColorClass(mspt: number | null | undefined): string {
+  if (mspt === null || mspt === undefined || Number.isNaN(mspt)) {
+    return 'text-[#525c57] dark:text-[#94a39c]';
+  }
   if (mspt < 35) return 'text-emerald-700 dark:text-emerald-400';
   if (mspt <= 48) return 'text-amber-700 dark:text-amber-400';
   return 'text-rose-700 dark:text-rose-400';

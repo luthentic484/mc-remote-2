@@ -12,6 +12,14 @@ interface SettingsTabProps {
   onSave: (next: ServerSettings, restart: boolean) => Promise<void>;
 }
 
+type NumericField =
+  | 'max_players'
+  | 'sleep_pct'
+  | 'view_distance'
+  | 'sim_distance'
+  | 'min_ram'
+  | 'max_ram';
+
 const RULE_TOGGLES: { key: keyof ServerSettings; label: string; hint: string }[] = [
   { key: 'allow_flight', label: 'Allow Flight', hint: 'Prevents anti-flight kick with elytra/mods' },
   { key: 'whitelist', label: 'Whitelist', hint: 'Restrict joins to approved Java/Bedrock list' },
@@ -33,10 +41,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 }) => {
   const [draft, setDraft] = useState<ServerSettings | null>(settings);
   const [confirmRestart, setConfirmRestart] = useState(false);
+  const [numInputs, setNumInputs] = useState<Partial<Record<NumericField, string>>>({});
 
   useEffect(() => {
     if (settings) {
       setDraft(settings);
+      setNumInputs({});
     }
   }, [settings]);
 
@@ -70,15 +80,64 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
     setDraft((prev) => (prev ? { ...prev, [key]: val } : prev));
   };
 
+  const getNumInput = (key: NumericField) => numInputs[key] ?? String(draft[key]);
+
+  const handleNumChange = (key: NumericField, raw: string) => {
+    setNumInputs((prev) => ({ ...prev, [key]: raw }));
+  };
+
+  const commitNumField = (key: NumericField, min: number, max: number) => {
+    const raw = numInputs[key];
+    if (raw === undefined) return;
+    const parsed = Number(raw.trim());
+    const valid = Number.isFinite(parsed) && raw.trim() !== '';
+    const clamped = valid ? Math.min(max, Math.max(min, Math.trunc(parsed))) : draft[key];
+    updateField(key, clamped);
+    setNumInputs((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
+  const buildNormalizedDraft = (): ServerSettings => {
+    const clamp = (key: NumericField, min: number, max: number) => {
+      const raw = numInputs[key];
+      if (raw !== undefined && raw.trim() !== '') {
+        const parsed = Number(raw.trim());
+        if (Number.isFinite(parsed)) {
+          return Math.min(max, Math.max(min, Math.trunc(parsed)));
+        }
+      }
+      return Math.min(max, Math.max(min, Math.trunc(draft[key])));
+    };
+    const maxRam = clamp('max_ram', 2, 11);
+    const minRam = Math.min(maxRam, clamp('min_ram', 1, 11));
+    return {
+      ...draft,
+      max_players: clamp('max_players', 1, 100),
+      sleep_pct: clamp('sleep_pct', 0, 100),
+      view_distance: clamp('view_distance', 3, 32),
+      sim_distance: clamp('sim_distance', 3, 32),
+      min_ram: minRam,
+      max_ram: maxRam,
+    };
+  };
+
   const handleSaveAndSyncClick = () => {
+    const next = buildNormalizedDraft();
+    setDraft(next);
+    setNumInputs({});
     if (serverStatus !== 'OFFLINE') {
       setConfirmRestart(true);
     } else {
-      onSave(draft, true);
+      onSave(next, true);
     }
   };
 
-  const ramWarning = draft.max_ram >= 9;
+  const liveMaxRam =
+    numInputs.max_ram !== undefined ? Number(numInputs.max_ram) || draft.max_ram : draft.max_ram;
+  const ramWarning = liveMaxRam >= 9;
 
   const fieldClass =
     'w-full min-h-[46px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2.5 text-sm text-[#141816] dark:text-white focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20';
@@ -203,8 +262,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="number"
                   min={1}
                   max={100}
-                  value={draft.max_players}
-                  onChange={(e) => updateField('max_players', Number(e.target.value) || 1)}
+                  value={getNumInput('max_players')}
+                  onChange={(e) => handleNumChange('max_players', e.target.value)}
+                  onBlur={() => commitNumField('max_players', 1, 100)}
                   className={`${fieldClass} font-mono tabular-nums`}
                 />
               </div>
@@ -218,13 +278,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="number"
                   min={0}
                   max={100}
-                  value={draft.sleep_pct}
-                  onChange={(e) =>
-                    updateField(
-                      'sleep_pct',
-                      Math.min(100, Math.max(0, Number(e.target.value) || 0)),
-                    )
-                  }
+                  value={getNumInput('sleep_pct')}
+                  onChange={(e) => handleNumChange('sleep_pct', e.target.value)}
+                  onBlur={() => commitNumField('sleep_pct', 0, 100)}
                   className={`${fieldClass} font-mono tabular-nums`}
                 />
               </div>
@@ -238,8 +294,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="number"
                   min={3}
                   max={32}
-                  value={draft.view_distance}
-                  onChange={(e) => updateField('view_distance', Number(e.target.value) || 8)}
+                  value={getNumInput('view_distance')}
+                  onChange={(e) => handleNumChange('view_distance', e.target.value)}
+                  onBlur={() => commitNumField('view_distance', 3, 32)}
                   className={`${fieldClass} font-mono tabular-nums`}
                 />
               </div>
@@ -253,8 +310,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="number"
                   min={3}
                   max={32}
-                  value={draft.sim_distance}
-                  onChange={(e) => updateField('sim_distance', Number(e.target.value) || 6)}
+                  value={getNumInput('sim_distance')}
+                  onChange={(e) => handleNumChange('sim_distance', e.target.value)}
+                  onBlur={() => commitNumField('sim_distance', 3, 32)}
                   className={`${fieldClass} font-mono tabular-nums`}
                 />
               </div>
@@ -295,10 +353,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="number"
                   min={1}
                   max={11}
-                  value={draft.min_ram}
-                  onChange={(e) =>
-                    updateField('min_ram', Math.min(11, Math.max(1, Number(e.target.value) || 1)))
-                  }
+                  value={getNumInput('min_ram')}
+                  onChange={(e) => handleNumChange('min_ram', e.target.value)}
+                  onBlur={() => commitNumField('min_ram', 1, 11)}
                   className={`${fieldClass} font-mono tabular-nums`}
                 />
               </div>
@@ -312,10 +369,9 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                   type="number"
                   min={2}
                   max={11}
-                  value={draft.max_ram}
-                  onChange={(e) =>
-                    updateField('max_ram', Math.min(11, Math.max(2, Number(e.target.value) || 2)))
-                  }
+                  value={getNumInput('max_ram')}
+                  onChange={(e) => handleNumChange('max_ram', e.target.value)}
+                  onBlur={() => commitNumField('max_ram', 2, 11)}
                   className={`${fieldClass} font-mono tabular-nums`}
                 />
               </div>
@@ -397,7 +453,12 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
           <div className="p-4 sm:p-5 bg-[#f9faf8] dark:bg-[#111614] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2.5">
             <button
               type="button"
-              onClick={() => onSave(draft, false)}
+              onClick={() => {
+                const next = buildNormalizedDraft();
+                setDraft(next);
+                setNumInputs({});
+                onSave(next, false);
+              }}
               disabled={saving}
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-blue-700/25 dark:border-sky-400/35 bg-blue-50 dark:bg-sky-500/15 px-4 py-2.5 text-sm font-bold text-blue-800 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-sky-500/25 transition-colors disabled:opacity-50 whitespace-nowrap"
             >
@@ -428,7 +489,10 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
         onCancel={() => setConfirmRestart(false)}
         onConfirm={async () => {
           setConfirmRestart(false);
-          await onSave(draft, true);
+          const next = buildNormalizedDraft();
+          setDraft(next);
+          setNumInputs({});
+          await onSave(next, true);
         }}
       />
     </div>

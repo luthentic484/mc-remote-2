@@ -2,6 +2,7 @@ import React from 'react';
 import { Activity, Cpu, HardDrive, MemoryStick } from 'lucide-react';
 import type { ServerState } from '../types/server';
 import {
+  formatMetric,
   getMsptColorClass,
   getRamBarTone,
   getTpsColorClass,
@@ -52,8 +53,9 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
     .join(' ');
   const areaPath = `${linePath} L${points[points.length - 1].x.toFixed(1)},${height} L${points[0].x.toFixed(1)},${height} Z`;
 
-  const minSeen = Math.min(...safeValues).toFixed(1);
-  const maxSeen = Math.max(...safeValues).toFixed(1);
+  const hasSamples = values.length > 0;
+  const minSeen = hasSamples ? Math.min(...safeValues).toFixed(1) : '—';
+  const maxSeen = hasSamples ? Math.max(...safeValues).toFixed(1) : '—';
 
   return (
     <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
@@ -61,9 +63,11 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
         <h3 className="text-sm font-bold text-[#141816] dark:text-[#eef2f0]">{title}</h3>
         <span className="text-base font-mono font-bold tabular-nums text-[#141816] dark:text-white whitespace-nowrap">
           {latestValue}
-          <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c] ml-1">
-            {unit}
-          </span>
+          {latestValue !== '—' && (
+            <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c] ml-1">
+              {unit}
+            </span>
+          )}
         </span>
       </div>
 
@@ -108,10 +112,10 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
 
       <div className="mt-2.5 flex items-center justify-between text-xs font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
         <span>
-          Min: {minSeen} {unit}
+          Min: {minSeen}{hasSamples ? ` ${unit}` : ''}
         </span>
         <span>
-          Max: {maxSeen} {unit}
+          Max: {maxSeen}{hasSamples ? ` ${unit}` : ''}
         </span>
       </div>
     </div>
@@ -140,7 +144,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
                   state.tps,
                 )}`}
               >
-                {state.tps.toFixed(1)}
+                {formatMetric(state.tps, 1)}
               </span>
               <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">TPS</span>
             </div>
@@ -148,7 +152,9 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
           <div className="mt-4 pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-xs font-mono tabular-nums">
             <span className="text-[#525c57] dark:text-[#94a39c]">MSPT</span>
             <span className={`font-semibold ${getMsptColorClass(state.mspt)}`}>
-              {state.mspt.toFixed(1)} ms / 50 ms
+              {state.mspt !== null && state.mspt !== undefined
+                ? `${formatMetric(state.mspt, 1)} ms / 50 ms`
+                : '—'}
             </span>
           </div>
         </div>
@@ -164,7 +170,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
             </div>
             <div className="mt-2 flex items-baseline gap-2.5">
               <span className="text-3xl font-bold font-mono tabular-nums text-[#141816] dark:text-white">
-                {state.cpu.toFixed(1)}%
+                {formatMetric(state.cpu, 1, '%')}
               </span>
               <span className="text-xs font-mono font-semibold text-[#525c57] dark:text-[#94a39c]">
                 {state.cpus} vCPU
@@ -220,7 +226,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
           maxDomain={20.5}
           stroke="#059669"
           fillId="spark-tps"
-          latestValue={state.tps.toFixed(1)}
+          latestValue={formatMetric(state.tps, 1)}
         />
         <SparklineCard
           title="CPU % History"
@@ -230,7 +236,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
           maxDomain={100}
           stroke="#0284c7"
           fillId="spark-cpu"
-          latestValue={state.cpu.toFixed(1)}
+          latestValue={formatMetric(state.cpu, 1)}
         />
         <SparklineCard
           title="VM RAM % History"
@@ -240,7 +246,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({ state }) => {
           maxDomain={100}
           stroke="#0f766e"
           fillId="spark-ram"
-          latestValue={state.vm_pct.toFixed(1)}
+          latestValue={formatMetric(state.vm_pct, 1)}
         />
       </section>
 

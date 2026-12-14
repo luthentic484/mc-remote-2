@@ -31,7 +31,18 @@ export async function fetchServerState(
     cache: 'no-store',
     signal,
   });
-  return parseJsonOrThrow<ServerState>(res, 'Failed to poll server state');
+  const data = await parseJsonOrThrow<ServerState & { cards_html?: string }>(
+    res,
+    'Failed to poll server state',
+  );
+  if (!data || typeof data.status !== 'string' || !data.logs || !Array.isArray(data.logs.lines)) {
+    throw new Error(
+      data?.cards_html
+        ? 'Colab is running the legacy HTML cell. Run the finalized single-cell launcher instead.'
+        : 'Incompatible /api/state response from Colab bridge.',
+    );
+  }
+  return data;
 }
 
 export async function postServerAction(

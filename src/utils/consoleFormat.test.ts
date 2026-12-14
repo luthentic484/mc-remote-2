@@ -6,6 +6,9 @@ import {
   isBedrockPlayer,
   filterLogLines,
   getRamBarTone,
+  formatMetric,
+  getTpsColorClass,
+  getMsptColorClass,
 } from './consoleFormat';
 
 test('classifyLogLine detects error, warn, success, chat, and info lines', () => {
@@ -50,4 +53,13 @@ test('getRamBarTone warns at >=70% and alerts at >=85%', () => {
   assert.equal(getRamBarTone(55).label, 'Healthy Headroom');
   assert.equal(getRamBarTone(72).label, 'Elevated Memory');
   assert.equal(getRamBarTone(88).label, 'Critical OOM Risk');
+});
+
+test('formatMetric and TPS/MSPT classes handle null and undefined telemetry safely', () => {
+  assert.equal(formatMetric(null, 1), '—');
+  assert.equal(formatMetric(undefined, 1, '%'), '—');
+  assert.equal(formatMetric(19.95, 1), '20.0');
+  assert.equal(formatMetric(42.5, 1, '%'), '42.5%');
+  assert.match(getTpsColorClass(null), /text-\[#525c57\]/);
+  assert.match(getMsptColorClass(null), /text-\[#525c57\]/);
 });

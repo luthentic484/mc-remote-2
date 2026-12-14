@@ -36,6 +36,7 @@ import {
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useTheme } from './hooks/useTheme';
 import { ConnectBridgeCard } from './components/ConnectBridgeCard';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { MobileNav } from './components/MobileNav';
 import { TopActionBar } from './components/TopActionBar';
@@ -98,6 +99,8 @@ export default function App() {
 
   const pollingPausedRef = useRef(false);
   const sessionPinRef = useRef<string | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollSeqRef = useRef(0);
 
   const showNotice = useCallback((msg: string, col = '#10b981') => {
     setToast({ msg, col });
@@ -148,19 +151,31 @@ export default function App() {
 
   const pollRealState = useCallback(async (conn: ActiveConnection, isManual = false) => {
     if (conn.mode !== 'real' || pollingPausedRef.current) return;
+    pollAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    pollAbortRef.current = ctrl;
+    const seq = ++pollSeqRef.current;
+
     if (isManual) setRefreshingState(true);
     try {
-      const next = await fetchServerState(conn.apiUrl, conn.token);
+      const next = await fetchServerState(conn.apiUrl, conn.token, ctrl.signal);
+      if (seq !== pollSeqRef.current) return;
       setRealState(next);
       setPollError(null);
     } catch (err) {
+      if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        return;
+      }
+      if (seq !== pollSeqRef.current) return;
       setPollError(
         err instanceof Error
           ? err.message
           : 'Unable to reach Colab bridge. Check tunnel status or Re-link.',
       );
     } finally {
-      if (isManual) setRefreshingState(false);
+      if (isManual && seq === pollSeqRef.current) {
+        setRefreshingState(false);
+      }
     }
   }, []);
 
@@ -183,7 +198,10 @@ export default function App() {
       }
     }, 3000);
 
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      pollAbortRef.current?.abort();
+    };
   }, [connection, pollRealState]);
 
   const loadSettings = useCallback(async () => {
@@ -236,11 +254,14 @@ export default function App() {
     if (sessionPin) {
       sessionPinRef.current = sessionPin;
     }
+    pollAbortRef.current?.abort();
     pollingPausedRef.current = false;
     setStoppedCleanlyBanner(null);
     setPollError(null);
     setBridgeError(null);
     setRealState(null);
+    setRealSettings(null);
+    setRealSnapshots([]);
     setShowBridgeModal(false);
 
     if (metaUpdate) {
@@ -248,9 +269,13 @@ export default function App() {
         gistId: metaUpdate.gistId ?? savedMeta?.gistId ?? '',
         apiUrl: metaUpdate.apiUrl ?? savedMeta?.apiUrl,
         token: metaUpdate.token ?? savedMeta?.token,
-        webAuthnEnabled: metaUpdate.webAuthnEnabled ?? savedMeta?.webAuthnEnabled,
+        webAuthnEnabled:
+          'webAuthnEnabled' in metaUpdate ? metaUpdate.webAuthnEnabled : savedMeta?.webAuthnEnabled,
         webAuthnCredentialId:
-          metaUpdate.webAuthnCredentialId ?? savedMeta?.webAuthnCredentialId,
+          'webAuthnCredentialId' in metaUpdate
+            ? metaUpdate.webAuthnCredentialId
+            : savedMeta?.webAuthnCredentialId,
+        wrappedPin: 'wrappedPin' in metaUpdate ? metaUpdate.wrappedPin : savedMeta?.wrappedPin,
       };
       setSavedMeta(merged);
       saveBridgeMeta(merged);
@@ -260,10 +285,14 @@ export default function App() {
   };
 
   const handleStartDemo = () => {
+    pollAbortRef.current?.abort();
     pollingPausedRef.current = false;
     setStoppedCleanlyBanner(null);
     setPollError(null);
     setBridgeError(null);
+    setRealState(null);
+    setRealSettings(null);
+    setRealSnapshots([]);
     setShowBridgeModal(false);
     setDemoStore(createInitialDemoStore());
     setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
@@ -290,13 +319,36 @@ export default function App() {
 
     setBusyAction(action);
     try {
-      if (action === 'stop_sync') {
-        pollingPausedRef.current = true;
+      if (action === 'start' || action === 'restart') {
+        pollingPausedRef.current = false;
+        setStoppedCleanlyBanner(null);
       }
       const res = await postServerAction(connection.apiUrl, connection.token, action, cmd);
       showNotice(res.msg, res.col);
 
-      if (action === 'stop_sync') {
+      const actionFailed =
+        res.msg.startsWith('Error:') || res.col === '#f87171' || res.col === '#ef4444';
+
+      if (action === 'stop_sync' && !actionFailed) {
+        pollingPausedRef.current = true;
+        pollAbortRef.current?.abort();
+        setPollError(null);
+        setRealState((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'OFFLINE',
+                online: 0,
+                players: [],
+                ping_ms: null,
+                cpu: null,
+                playit_state: 'Offline',
+                bedrock_state: 'Offline',
+                status_msg: res.msg,
+                status_col: res.col,
+              }
+            : prev,
+        );
         setStoppedCleanlyBanner(
           'Stop & Sync triggered — polling paused so Colab can shut down the tunnel cleanly.',
         );
@@ -305,6 +357,23 @@ export default function App() {
       }
     } catch (err) {
       if (action === 'stop_sync') {
+        pollingPausedRef.current = true;
+        pollAbortRef.current?.abort();
+        setPollError(null);
+        setRealState((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'OFFLINE',
+                online: 0,
+                players: [],
+                ping_ms: null,
+                cpu: null,
+                playit_state: 'Offline',
+                bedrock_state: 'Offline',
+              }
+            : prev,
+        );
         setStoppedCleanlyBanner(
           'Stop & Sync sent — Colab tunnel closed as expected.',
         );
@@ -330,8 +399,12 @@ export default function App() {
         return;
       }
       const res = await postServerSettings(connection.apiUrl, connection.token, next, restart);
-      setRealSettings(next);
       showNotice(res.msg, res.col);
+      if (restart) {
+        setRealSettings(next);
+      } else {
+        await loadSettings();
+      }
       await pollRealState(connection, false);
     } catch (err) {
       showNotice(
@@ -406,25 +479,34 @@ export default function App() {
     }
   };
 
-  if (!connection || showBridgeModal) {
-    return (
-      <ConnectBridgeCard
-        savedMeta={savedMeta}
-        initialError={bridgeError}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onConnect={handleConnect}
-        onStartDemo={handleStartDemo}
-        onCancel={connection ? () => setShowBridgeModal(false) : undefined}
-      />
-    );
-  }
-
   const activeState: ServerState | null =
-    connection.mode === 'demo' ? demoStore.state : realState;
+    connection ? (connection.mode === 'demo' ? demoStore.state : realState) : null;
 
   return (
-    <div className="min-h-screen w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] flex relative overflow-x-hidden transition-colors">
+    <ErrorBoundary
+      onResetBridge={() => {
+        setBridgeError(null);
+        setShowBridgeModal(true);
+      }}
+    >
+      {(!connection || showBridgeModal) && (
+        <ConnectBridgeCard
+          savedMeta={savedMeta}
+          initialError={bridgeError}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onConnect={handleConnect}
+          onStartDemo={handleStartDemo}
+          onCancel={connection ? () => setShowBridgeModal(false) : undefined}
+        />
+      )}
+
+      {connection && (
+        <div
+          className={`min-h-screen w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-hidden transition-colors ${
+            showBridgeModal ? 'hidden' : 'flex'
+          }`}
+        >
       {/* Desktop Sidebar */}
       {activeState && (
         <Sidebar
@@ -568,22 +650,40 @@ export default function App() {
         <main className="flex-1 p-3 sm:p-6 max-w-[1400px] w-full mx-auto">
           {!activeState ? (
             <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-10 text-center space-y-3">
-              <RefreshCw className="h-6 w-6 text-teal-700 dark:text-teal-400 animate-spin mx-auto" />
+              {pollError ? (
+                <AlertCircle className="h-6 w-6 text-rose-700 dark:text-rose-400 mx-auto" />
+              ) : (
+                <RefreshCw className="h-6 w-6 text-teal-700 dark:text-teal-400 animate-spin mx-auto" />
+              )}
               <p className="text-sm text-[#525c57] dark:text-[#94a39c]">
-                Connecting to MC 26.3 bridge at{' '}
+                {pollError ? (
+                  <>Could not load telemetry from </>
+                ) : (
+                  <>Connecting to MC 26.3 bridge at </>
+                )}
                 <code className="font-mono font-semibold text-teal-700 dark:text-teal-400">
                   {connection.apiUrl}
                 </code>
-                ...
+                {pollError ? '.' : '...'}
               </p>
               {pollError && (
-                <button
-                  type="button"
-                  onClick={() => setShowBridgeModal(true)}
-                  className="mt-2 min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
-                >
-                  Open Bridge Settings
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                  <button
+                    type="button"
+                    onClick={() => pollRealState(connection, true)}
+                    className="min-h-[44px] inline-flex items-center gap-2 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-4 py-2 text-xs font-bold text-[#141816] dark:text-[#eef2f0]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Retry</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowBridgeModal(true)}
+                    className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
+                  >
+                    <span>Open Bridge Settings</span>
+                  </button>
+                </div>
               )}
             </div>
           ) : (
@@ -654,6 +754,8 @@ export default function App() {
 
       {/* Mobile Bottom Nav */}
       {activeState && <MobileNav activeTab={activeTab} onSelectTab={setActiveTab} />}
-    </div>
+        </div>
+      )}
+    </ErrorBoundary>
   );
 }

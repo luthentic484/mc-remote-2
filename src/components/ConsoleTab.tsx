@@ -13,6 +13,7 @@ import type { ActionName, ServerState } from '../types/server';
 import {
   classifyLogLine,
   filterLogLines,
+  formatMetric,
   getRamBarTone,
   getTpsColorClass,
   isBedrockPlayer,
@@ -185,17 +186,17 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                     state.tps,
                   )}`}
                 >
-                  {state.tps.toFixed(1)}{' '}
+                  {formatMetric(state.tps, 1)}{' '}
                   <span className="text-xs font-sans font-semibold">TPS</span>
                 </span>
                 <span className="text-xs sm:text-sm font-mono font-semibold tabular-nums text-[#141816] dark:text-[#eef2f0]">
-                  CPU {state.cpu.toFixed(1)}%
+                  CPU {formatMetric(state.cpu, 1, '%')}
                 </span>
               </div>
             </div>
             <div className="text-right font-mono tabular-nums text-xs text-[#525c57] dark:text-[#94a39c]">
-              <div>{state.mspt.toFixed(1)} mspt</div>
-              <div>{state.ping_ms.toFixed(1)} ms</div>
+              <div>{formatMetric(state.mspt, 1, ' mspt')}</div>
+              <div>{formatMetric(state.ping_ms, 1, ' ms')}</div>
             </div>
           </div>
 

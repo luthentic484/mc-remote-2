@@ -28,13 +28,13 @@ export interface ServerState {
   online: number;
   max: number;
   players: string[];
-  ping_ms: number;
+  ping_ms: number | null;
   auth: 'Cracked' | 'Official';
   port: number;
   bedrock_port: number;
-  tps: number;
-  mspt: number;
-  cpu: number;
+  tps: number | null;
+  mspt: number | null;
+  cpu: number | null;
   load1: number;
   load5: number;
   cpus: number;
@@ -141,4 +141,5 @@ export interface SavedBridgeMeta {
   token?: string;
   webAuthnEnabled?: boolean;
   webAuthnCredentialId?: string;
+  wrappedPin?: string;
 }

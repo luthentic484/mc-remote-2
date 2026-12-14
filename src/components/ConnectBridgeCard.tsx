@@ -15,11 +15,14 @@ import {
   Terminal,
 } from 'lucide-react';
 import {
+  decryptGistEnvelope,
+  encryptGistEnvelope,
   fetchGistAndDecrypt,
   normalizeApiUrl,
   parseDirectHash,
   sanitizeGistId,
 } from '../utils/cryptoBridge';
+import { fetchServerState } from '../utils/apiClient';
 import type { ActiveConnection, SavedBridgeMeta } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -136,7 +139,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   };
 
   const handleBiometricUnlock = async () => {
-    if (!savedMeta?.apiUrl || !savedMeta?.token || !savedMeta?.webAuthnCredentialId) {
+    if (
+      !savedMeta?.webAuthnCredentialId ||
+      (!savedMeta?.gistId && (!savedMeta?.apiUrl || !savedMeta?.token))
+    ) {
       setError('No saved endpoint found for biometric unlock. Connect once with Gist + PIN first.');
       return;
     }
@@ -155,14 +161,78 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
           timeout: 30000,
         },
       });
-      onConnect({
-        mode: 'real',
-        apiUrl: savedMeta.apiUrl,
-        token: savedMeta.token,
-        gistId: savedMeta.gistId,
-      });
     } catch {
       setError('Biometric verification canceled or blocked in this preview context. Use Master PIN below.');
+      setLoading(false);
+      return;
+    }
+
+    try {
+      if (savedMeta.gistId && savedMeta.wrappedPin) {
+        const pinEnv = await decryptGistEnvelope(
+          savedMeta.wrappedPin,
+          `${savedMeta.webAuthnCredentialId}:${savedMeta.gistId}`,
+        );
+        const unlockedPin = pinEnv.k;
+        try {
+          const { endpoint } = await fetchGistAndDecrypt(savedMeta.gistId, unlockedPin);
+          onConnect(
+            {
+              mode: 'real',
+              apiUrl: endpoint.url,
+              token: endpoint.k,
+              gistId: savedMeta.gistId,
+            },
+            {
+              apiUrl: endpoint.url,
+              token: endpoint.k,
+            },
+            unlockedPin,
+          );
+          return;
+        } catch (gistErr) {
+          if (savedMeta.apiUrl && savedMeta.token) {
+            try {
+              await fetchServerState(savedMeta.apiUrl, savedMeta.token);
+              onConnect(
+                {
+                  mode: 'real',
+                  apiUrl: savedMeta.apiUrl,
+                  token: savedMeta.token,
+                  gistId: savedMeta.gistId,
+                },
+                undefined,
+                unlockedPin,
+              );
+              return;
+            } catch {
+              // Fall through to surface the original Gist error
+            }
+          }
+          throw gistErr;
+        }
+      }
+
+      if (savedMeta.apiUrl && savedMeta.token) {
+        try {
+          await fetchServerState(savedMeta.apiUrl, savedMeta.token);
+        } catch {
+          throw new Error(
+            'Saved Colab tunnel expired. Connect once with Gist + PIN to refresh and store encrypted unlock.',
+          );
+        }
+        onConnect({
+          mode: 'real',
+          apiUrl: savedMeta.apiUrl,
+          token: savedMeta.token,
+          gistId: savedMeta.gistId,
+        });
+        return;
+      }
+
+      throw new Error('Connect once with Gist + PIN to refresh biometric credentials.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Biometric bridge unlock failed.');
     } finally {
       setLoading(false);
     }
@@ -184,11 +254,21 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 
     setLoading(true);
     try {
-      const { gistId, endpoint } = await fetchGistAndDecrypt(sanitizedPreview, pin.trim());
+      const cleanPin = pin.trim();
+      const { gistId, endpoint } = await fetchGistAndDecrypt(sanitizedPreview, cleanPin);
       let credId = savedMeta?.webAuthnCredentialId;
       if (webAuthnEnabled && !credId) {
         credId = await registerWebAuthnCredential();
       }
+      const nextWebAuthnEnabled = webAuthnEnabled && !!credId;
+      const wrappedPin =
+        nextWebAuthnEnabled && credId
+          ? await encryptGistEnvelope(
+              { url: 'https://pin.local', k: cleanPin, ts: Date.now() },
+              `${credId}:${gistId}`,
+            )
+          : undefined;
+
       onConnect(
         {
           mode: 'real',
@@ -200,10 +280,11 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
           gistId,
           apiUrl: endpoint.url,
           token: endpoint.k,
-          webAuthnEnabled: webAuthnEnabled && !!credId,
-          webAuthnCredentialId: credId,
+          webAuthnEnabled: nextWebAuthnEnabled,
+          webAuthnCredentialId: nextWebAuthnEnabled ? credId : undefined,
+          wrappedPin,
         },
-        pin.trim(),
+        cleanPin,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to connect via Gist.');
@@ -295,7 +376,9 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
         </div>
 
         {/* Biometric quick-unlock if already configured */}
-        {savedMeta?.webAuthnEnabled && savedMeta?.webAuthnCredentialId && savedMeta?.apiUrl && (
+        {savedMeta?.webAuthnEnabled &&
+          savedMeta?.webAuthnCredentialId &&
+          (savedMeta?.wrappedPin || savedMeta?.apiUrl) && (
           <div className="mt-5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50/70 dark:bg-teal-500/10 p-3.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
@@ -432,7 +515,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
                       {webAuthnSupport === 'checking'
                         ? 'Checking biometric support...'
-                        : 'Unlock saved bridge locally with biometrics'}
+                        : 'Re-fetch latest Gist & unlock with biometrics'}
                     </p>
                   </div>
                 </div>
