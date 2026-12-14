@@ -204,7 +204,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           }`}
         >
           <Compass className="h-3.5 w-3.5" />
-          <span>World Radar &amp; Waypoints</span>
+          <span>World Map</span>
         </button>
 
         {!isViewer && (
@@ -400,6 +400,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           error={inspectorError}
           detail={inspectorDetail}
           serverOnline={!isOffline}
+          isViewer={isViewer}
           onClose={onCloseInspector}
           onRefresh={(syncLive) => {
             if (inspectorDetail) {

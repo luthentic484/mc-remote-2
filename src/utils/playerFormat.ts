@@ -77,3 +77,108 @@ export function getItemBadge(rawId: string): ItemVisualBadge {
   const letters = (rawId.split(':').pop() ?? 'ITM').slice(0, 3).toUpperCase();
   return { short: letters, accent: '#94a3b8', emoji: '🧱' };
 }
+
+const MC_TEX_BASE = 'https://assets.mcasset.cloud/1.21.4/assets/minecraft/textures';
+const MC_RAW_BASE = 'https://raw.githubusercontent.com/InventivetalentDev/minecraft-assets/1.21.4/assets/minecraft/textures';
+
+const ITEM_TEXTURE_ALIASES: Record<string, string[]> = {
+  crossbow: ['item/crossbow_standby'],
+  compass: ['item/compass_00'],
+  recovery_compass: ['item/recovery_compass_00'],
+  clock: ['item/clock_00'],
+  crafting_table: ['block/crafting_table_front'],
+  furnace: ['block/furnace_front'],
+  blast_furnace: ['block/blast_furnace_front'],
+  smoker: ['block/smoker_front'],
+  barrel: ['block/barrel_side'],
+  grass_block: ['block/grass_block_side'],
+  podzol: ['block/podzol_side'],
+  mycelium: ['block/mycelium_side'],
+  tnt: ['block/tnt_side'],
+  hay_block: ['block/hay_block_side'],
+  cactus: ['block/cactus_side'],
+  dried_kelp_block: ['block/dried_kelp_side'],
+  ancient_debris: ['block/ancient_debris_side'],
+  enchanting_table: ['block/enchanting_table_top'],
+  jukebox: ['block/jukebox_top'],
+  respawn_anchor: ['block/respawn_anchor_top_off'],
+  lodestone: ['block/lodestone_top'],
+  melon: ['block/melon_side'],
+  pumpkin: ['block/pumpkin_side'],
+  carved_pumpkin: ['block/carved_pumpkin'],
+  jack_o_lantern: ['block/jack_o_lantern'],
+};
+
+export function getSpecialItemSvgKey(
+  rawId: string,
+): 'chest' | 'ender_chest' | 'shield' | 'trident' | null {
+  const clean = String(rawId || '').split(':').pop()?.toLowerCase() ?? '';
+  if (clean === 'chest' || clean === 'trapped_chest') return 'chest';
+  if (clean === 'ender_chest') return 'ender_chest';
+  if (clean === 'shield') return 'shield';
+  if (clean === 'trident') return 'trident';
+  return null;
+}
+
+export function getItemTextureCandidates(rawId: string): string[] {
+  const clean = String(rawId || '').split(':').pop()?.toLowerCase().trim() ?? '';
+  if (!clean) return [];
+  const alias = ITEM_TEXTURE_ALIASES[clean] ?? [];
+  const rels = [
+    ...alias,
+    `item/${clean}`,
+    `block/${clean}`,
+    `block/${clean}_front`,
+    `block/${clean}_side`,
+    `block/${clean}_top`,
+  ];
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const rel of rels) {
+    const primary = `${MC_TEX_BASE}/${rel}.png`;
+    if (!seen.has(primary)) {
+      seen.add(primary);
+      urls.push(primary);
+    }
+  }
+  const ghFallback = `${MC_RAW_BASE}/item/${clean}.png`;
+  if (!seen.has(ghFallback)) urls.push(ghFallback);
+  return urls;
+}
+
+export function isContainerItem(item: { id: string; contents?: unknown[] } | null | undefined): boolean {
+  if (!item) return false;
+  if (Array.isArray(item.contents) && item.contents.length > 0) return true;
+  const clean = item.id.toLowerCase();
+  return clean.includes('shulker_box') || clean.includes('bundle');
+}
+
+export function isBundleItem(rawId: string): boolean {
+  return String(rawId || '').toLowerCase().includes('bundle');
+}
+
+export interface SearchableItem {
+  id: string;
+  name: string;
+  enchantments?: string[];
+  contents?: SearchableItem[];
+}
+
+export function itemMatchesSearch(item: SearchableItem | null, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q || !item) return true;
+  if (
+    item.name.toLowerCase().includes(q) ||
+    item.id.toLowerCase().includes(q) ||
+    (item.enchantments ?? []).some((e) => e.toLowerCase().includes(q))
+  ) {
+    return true;
+  }
+  return (item.contents ?? []).some((sub) => itemMatchesSearch(sub, q));
+}
+
+export function getPlayerHeadUrl(name: string, bedrock: boolean): string | null {
+  const clean = name.trim();
+  if (!clean || bedrock) return null;
+  return `https://mc-heads.net/avatar/${encodeURIComponent(clean)}/64`;
+}

@@ -46,8 +46,10 @@ export async function fetchServerState(
   apiUrl: string,
   token: string,
   signal?: AbortSignal,
+  lines?: number,
 ): Promise<ServerState> {
-  const res = await fetch(buildUrl(apiUrl, '/api/state', token), {
+  const params = lines ? { lines: String(lines) } : undefined;
+  const res = await fetch(buildUrl(apiUrl, '/api/state', token, params), {
     cache: 'no-store',
     signal,
   });

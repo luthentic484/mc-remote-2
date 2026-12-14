@@ -5,6 +5,7 @@ import {
   sanitizeCommand,
   isBedrockPlayer,
   filterLogLines,
+  parseLogLineParts,
   getRamBarTone,
   formatMetric,
   getTpsColorClass,
@@ -47,6 +48,14 @@ test('filterLogLines filters by level and search query', () => {
   assert.equal(filterLogLines(lines, '', 'error').length, 1);
   assert.equal(filterLogLines(lines, '', 'warn').length, 1);
   assert.equal(filterLogLines(lines, 'bind', 'all').length, 1);
+  assert.equal(
+    filterLogLines(['[21:00:04] [Server thread/INFO]: <Luth> hello world', lines[1]], '', 'chat').length,
+    1,
+  );
+  const parsed = parseLogLineParts('[21:00:04] [Server thread/INFO]: Luth joined the game');
+  assert.equal(parsed.timestamp, '[21:00:04]');
+  assert.equal(parsed.source, '[Server thread/INFO]');
+  assert.equal(parsed.message, 'Luth joined the game');
 });
 
 test('getRamBarTone warns at >=70% and alerts at >=85%', () => {

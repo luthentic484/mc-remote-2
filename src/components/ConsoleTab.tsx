@@ -1,13 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
+  Check,
+  Copy,
+  Download,
+  Hash,
   Maximize2,
   Minimize2,
+  Pause,
+  Play,
   RefreshCw,
   RotateCw,
   Search,
   Send,
   ShieldCheck,
+  WrapText,
 } from 'lucide-react';
 import type { ActionName, ServerState } from '../types/server';
 import {
@@ -17,6 +24,7 @@ import {
   getRamBarTone,
   getTpsColorClass,
   isBedrockPlayer,
+  parseLogLineParts,
   sanitizeCommand,
   type LogFilter,
 } from '../utils/consoleFormat';
@@ -26,9 +34,12 @@ interface ConsoleTabProps {
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
   onRefresh: () => void;
   refreshing: boolean;
+  logLinesLimit?: number;
+  onChangeLogLinesLimit?: (lines: number) => void;
 }
 
-const SERVER_QUICK_CMDS = ['list', 'tps', 'whitelist list', 'save-all'] as const;
+const LINE_LIMIT_OPTIONS = [150, 300, 600, 1000] as const;
+const SERVER_QUICK_CMDS = ['list', 'tps', 'seed', 'spark tps', 'save-all flush', 'whitelist list'] as const;
 const BEDROCK_QUICK_CMDS = ['geyser version', 'geyser reload', 'floodgate firewall'] as const;
 
 export const ConsoleTab: React.FC<ConsoleTabProps> = ({
@@ -36,6 +47,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   onAction,
   onRefresh,
   refreshing,
+  logLinesLimit = 300,
+  onChangeLogLinesLimit,
 }) => {
   const [cmdInput, setCmdInput] = useState('');
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
@@ -44,6 +57,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const [logSearch, setLogSearch] = useState('');
   const [logFilter, setLogFilter] = useState<LogFilter>('all');
   const [pinnedBottom, setPinnedBottom] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const [wordWrap, setWordWrap] = useState(true);
+  const [showLineNums, setShowLineNums] = useState(true);
+  const [copiedLogs, setCopiedLogs] = useState(false);
 
   const logScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -57,9 +74,29 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
   useEffect(() => {
     const el = logScrollRef.current;
-    if (!el || state.newest_top || !pinnedBottom) return;
+    if (!el || state.newest_top || !autoScroll || !pinnedBottom) return;
     el.scrollTop = el.scrollHeight;
-  }, [filteredLines, state.newest_top, pinnedBottom, expanded]);
+  }, [filteredLines, state.newest_top, autoScroll, pinnedBottom, expanded]);
+
+  const handleCopyLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(filteredLines.join('\n'));
+      setCopiedLogs(true);
+      setTimeout(() => setCopiedLogs(false), 1800);
+    } catch {
+      // ignore clipboard denial
+    }
+  };
+
+  const handleDownloadLogs = () => {
+    const blob = new Blob([filteredLines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mc-console-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const handleScroll = () => {
     const el = logScrollRef.current;
@@ -290,6 +327,85 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
             <button
               type="button"
+              onClick={() => setAutoScroll((v) => !v)}
+              aria-pressed={autoScroll}
+              title="Toggle automatic scroll-to-latest"
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                autoScroll
+                  ? 'border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+              }`}
+            >
+              {autoScroll ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+              <span>{autoScroll ? 'Live Tail' : 'Paused'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setWordWrap((v) => !v)}
+              aria-pressed={wordWrap}
+              title="Toggle line wrapping"
+              className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                wordWrap
+                  ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+              }`}
+            >
+              <WrapText className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Wrap</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLineNums((v) => !v)}
+              aria-pressed={showLineNums}
+              title="Toggle line numbers"
+              className={`min-h-[38px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                showLineNums
+                  ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+              }`}
+            >
+              <Hash className="h-3.5 w-3.5" />
+            </button>
+
+            {onChangeLogLinesLimit && (
+              <select
+                aria-label="Console history lines"
+                value={logLinesLimit}
+                onChange={(e) => onChangeLogLinesLimit(Number(e.target.value))}
+                className="min-h-[38px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2.5 py-1.5 text-xs font-mono font-semibold text-[#141816] dark:text-[#eef2f0] cursor-pointer"
+              >
+                {LINE_LIMIT_OPTIONS.map((cnt) => (
+                  <option key={cnt} value={cnt}>
+                    {cnt} lines
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={handleCopyLogs}
+              title="Copy visible console lines"
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-600/50 transition-colors whitespace-nowrap"
+            >
+              {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{copiedLogs ? 'Copied' : 'Copy'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadLogs}
+              title="Download visible console as .log"
+              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-600/50 transition-colors whitespace-nowrap"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">.log</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setExpanded((v) => !v)}
               aria-expanded={expanded}
               className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-600/50 transition-colors whitespace-nowrap"
@@ -317,8 +433,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-4 sm:flex items-center gap-0.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-1 border border-[#d6dad2] dark:border-[#232c28]">
-              {(['all', 'error', 'warn', 'info'] as const).map((lvl) => (
+            <div className="grid grid-cols-5 sm:flex items-center gap-0.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-1 border border-[#d6dad2] dark:border-[#232c28]">
+              {(['all', 'error', 'warn', 'chat', 'info'] as const).map((lvl) => (
                 <button
                   key={lvl}
                   type="button"
@@ -343,20 +459,40 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             onScroll={handleScroll}
             data-testid="console-log-viewport"
             style={{
-              height: expanded ? 'calc(100vh - 260px)' : '350px',
-              minHeight: '250px',
+              height: expanded ? 'calc(100vh - 220px)' : '440px',
+              minHeight: '300px',
             }}
-            className="terminal-scroll overflow-y-auto px-4 py-3.5 font-mono text-xs sm:text-[13px] leading-relaxed space-y-1.5 transition-[height] duration-200"
+            className={`terminal-scroll overflow-y-auto ${wordWrap ? '' : 'overflow-x-auto'} px-3 py-2.5 font-mono text-xs sm:text-[13px] leading-relaxed space-y-0.5 transition-[height] duration-200`}
           >
             {filteredLines.length > 0 ? (
-              filteredLines.map((line, i) => (
-                <div
-                  key={`${i}-${line.slice(0, 24)}`}
-                  className={`break-words whitespace-pre-wrap ${getLineColor(line)}`}
-                >
-                  {line}
-                </div>
-              ))
+              filteredLines.map((line, i) => {
+                const parts = parseLogLineParts(line);
+                return (
+                  <div
+                    key={`${i}-${line.slice(0, 24)}`}
+                    className={`flex items-start gap-2 rounded px-1.5 py-0.5 hover:bg-white/[0.04] ${
+                      wordWrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'
+                    } ${getLineColor(line)}`}
+                  >
+                    {showLineNums && (
+                      <span className="w-8 shrink-0 text-right text-[11px] text-[#526059] select-none tabular-nums">
+                        {i + 1}
+                      </span>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      {parts.timestamp ? (
+                        <>
+                          <span className="text-[#6b7d75] mr-1.5">{parts.timestamp}</span>
+                          <span className="text-[#8da096] mr-1.5">{parts.source}</span>
+                          <span>{parts.message}</span>
+                        </>
+                      ) : (
+                        line
+                      )}
+                    </div>
+                  </div>
+                );
+              })
             ) : (
               <div className="py-12 text-center text-[#94a39c] font-sans text-sm">
                 No log lines match the current filter.
@@ -379,7 +515,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         {/* Log Stats Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-t border-b border-[#e2e5df] dark:border-[#232c28] px-4 py-2 text-xs font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
           <div>
-            {state.logs?.total ?? rawLines.length} lines |{' '}
+            Showing {filteredLines.length} of {rawLines.length} fetched ({state.logs?.total ?? rawLines.length} total in latest.log) |{' '}
             <span className="font-semibold text-rose-700 dark:text-rose-400">
               Errors: {state.logs?.err ?? 0}
             </span>{' '}

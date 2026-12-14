@@ -1,5 +1,19 @@
 type LogLevel = 'error' | 'warn' | 'success' | 'chat' | 'info';
-export type LogFilter = 'all' | 'error' | 'warn' | 'info';
+export type LogFilter = 'all' | 'error' | 'warn' | 'chat' | 'info';
+
+export interface ParsedLogLine {
+  timestamp: string;
+  source: string;
+  message: string;
+}
+
+export function parseLogLineParts(line: string): ParsedLogLine {
+  const m = /^(\[\d{2}:\d{2}:\d{2}\])\s+(\[[^\]]+\]):?\s*(.*)$/.exec(line);
+  if (m) {
+    return { timestamp: m[1], source: m[2], message: m[3] };
+  }
+  return { timestamp: '', source: '', message: line };
+}
 
 export function classifyLogLine(line: string): LogLevel {
   if (/ERROR\]|Exception|FATAL/.test(line)) {
@@ -15,7 +29,7 @@ export function classifyLogLine(line: string): LogLevel {
   ) {
     return 'success';
   }
-  if (/\[CHAT\]|System chat:/.test(line)) {
+  if (/\[CHAT\]|System chat:|<\S+>/.test(line)) {
     return 'chat';
   }
   return 'info';
@@ -40,6 +54,9 @@ export function filterLogLines(
       const level = classifyLogLine(line);
       if (filter === 'error' && level !== 'error') return false;
       if (filter === 'warn' && level !== 'warn') return false;
+      if (filter === 'chat' && level !== 'chat' && !/joined the game|left the game/.test(line)) {
+        return false;
+      }
       if (filter === 'info' && (level === 'error' || level === 'warn')) return false;
     }
     if (q && !line.toLowerCase().includes(q)) {

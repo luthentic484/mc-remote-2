@@ -209,6 +209,8 @@ export interface PlayerItem {
   count: number;
   enchantments?: string[];
   damage?: number;
+  max_damage?: number;
+  contents?: PlayerItem[];
 }
 
 export interface PlayerArmor {
@@ -282,6 +284,7 @@ export interface RadarPlayer {
   y: number;
   z: number;
   health?: number | null;
+  last_seen?: string;
 }
 
 export interface Waypoint {
@@ -294,6 +297,7 @@ export interface Waypoint {
 }
 
 export interface RadarResponse {
+  seed?: string;
   players: RadarPlayer[];
   waypoints: Waypoint[];
 }

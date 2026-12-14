@@ -16,7 +16,17 @@ import {
   getDemoSparkReport,
   applyDemoSchedules,
 } from './demoSimulation';
-import { formatDimension, formatMcId, formatPlaytime, getItemBadge } from './playerFormat';
+import {
+  formatDimension,
+  formatMcId,
+  formatPlaytime,
+  getItemBadge,
+  getItemTextureCandidates,
+  getPlayerHeadUrl,
+  getSpecialItemSvgKey,
+  isContainerItem,
+  itemMatchesSearch,
+} from './playerFormat';
 
 test('demoSimulation starts ONLINE with Java and Bedrock players and ticks metrics', () => {
   const initial = createInitialDemoStore();
@@ -113,6 +123,20 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
   assert.equal(formatMcId('minecraft:netherite_sword'), 'Netherite Sword');
   assert.equal(formatDimension('minecraft:the_nether'), 'The Nether');
   assert.equal(getItemBadge('minecraft:elytra').short, 'ELY');
+  assert.equal(getSpecialItemSvgKey('minecraft:ender_chest'), 'ender_chest');
+  assert.ok(getItemTextureCandidates('minecraft:crossbow')[0].includes('crossbow_standby.png'));
+  assert.ok(getItemTextureCandidates('minecraft:red_shulker_box').some((u) => u.includes('/block/red_shulker_box.png')));
+  assert.equal(getPlayerHeadUrl('Luth', false)?.includes('mc-heads.net/avatar/Luth'), true);
+  assert.equal(getPlayerHeadUrl('.Nav_desu', true), null);
+
+  const luth = getDemoPlayerDetail(createInitialDemoStore(), { name: 'Luth' });
+  const shulker = luth.inventory.find((it) => it.id.includes('shulker_box'));
+  const bundle = luth.inventory.find((it) => it.id.includes('bundle'));
+  assert.ok(shulker && isContainerItem(shulker) && (shulker.contents?.length ?? 0) >= 5);
+  assert.ok(bundle && isContainerItem(bundle) && (bundle.contents?.length ?? 0) >= 3);
+  assert.equal(itemMatchesSearch(shulker!, 'Tunnel Silk'), true);
+  assert.equal(itemMatchesSearch(bundle!, 'Amethyst'), true);
+  assert.equal(itemMatchesSearch(bundle!, 'Bedrock'), false);
 });
 
 test('Tier 2 demo helpers support radar waypoints, ledger, mod manager, spark, and schedules', () => {

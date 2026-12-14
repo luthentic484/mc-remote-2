@@ -125,12 +125,67 @@ function createDemoProfiles(): PlayerDetailResponse[] {
         { slot: 9, id: 'minecraft:diamond', name: 'Diamond', count: 34 },
         { slot: 10, id: 'minecraft:netherite_ingot', name: 'Netherite Ingot', count: 6 },
         { slot: 11, id: 'minecraft:torch', name: 'Torch', count: 64 },
-        { slot: 18, id: 'minecraft:shulker_box', name: 'Redstone Kit', count: 1 },
+        {
+          slot: 12,
+          id: 'minecraft:cyan_bundle',
+          name: 'Explorer Bundle',
+          count: 1,
+          contents: [
+            { slot: 0, id: 'minecraft:ender_pearl', name: 'Ender Pearl', count: 16 },
+            { slot: 1, id: 'minecraft:golden_carrot', name: 'Golden Carrot', count: 24 },
+            { slot: 2, id: 'minecraft:redstone', name: 'Redstone', count: 16 },
+            { slot: 3, id: 'minecraft:amethyst_shard', name: 'Amethyst Shard', count: 8 },
+          ],
+        },
+        {
+          slot: 18,
+          id: 'minecraft:red_shulker_box',
+          name: 'Redstone Kit',
+          count: 1,
+          contents: [
+            { slot: 0, id: 'minecraft:redstone_block', name: 'Redstone Block', count: 64 },
+            { slot: 1, id: 'minecraft:observer', name: 'Observer', count: 32 },
+            { slot: 2, id: 'minecraft:sticky_piston', name: 'Sticky Piston', count: 48 },
+            { slot: 3, id: 'minecraft:repeater', name: 'Repeater', count: 32 },
+            { slot: 4, id: 'minecraft:comparator', name: 'Comparator', count: 24 },
+            { slot: 5, id: 'minecraft:hopper', name: 'Hopper', count: 40 },
+            {
+              slot: 13,
+              id: 'minecraft:netherite_pickaxe',
+              name: 'Tunnel Silk',
+              count: 1,
+              enchantments: ['Efficiency 5', 'Silk Touch 1', 'Unbreaking 3', 'Mending 1'],
+              damage: 18,
+            },
+          ],
+        },
         { slot: 27, id: 'minecraft:arrow', name: 'Arrow', count: 1 },
       ],
       ender_chest: [
         { slot: 0, id: 'minecraft:netherite_chestplate', name: 'Netherite Chestplate', count: 1, enchantments: ['Protection 4', 'Mending 1'] },
-        { slot: 1, id: 'minecraft:shulker_box', name: 'Beacon & Valuables', count: 1 },
+        {
+          slot: 1,
+          id: 'minecraft:purple_shulker_box',
+          name: 'Beacon & Valuables',
+          count: 1,
+          contents: [
+            { slot: 0, id: 'minecraft:beacon', name: 'Beacon', count: 2 },
+            { slot: 1, id: 'minecraft:netherite_ingot', name: 'Netherite Ingot', count: 14 },
+            { slot: 2, id: 'minecraft:diamond', name: 'Diamond', count: 64 },
+            { slot: 3, id: 'minecraft:enchanted_golden_apple', name: 'Enchanted Golden Apple', count: 6 },
+            { slot: 4, id: 'minecraft:totem_of_undying', name: 'Totem of Undying', count: 3 },
+            {
+              slot: 9,
+              id: 'minecraft:bundle',
+              name: 'Trim Templates',
+              count: 1,
+              contents: [
+                { slot: 0, id: 'minecraft:netherite_upgrade_smithing_template', name: 'Netherite Upgrade', count: 4 },
+                { slot: 1, id: 'minecraft:silence_armor_trim_smithing_template', name: 'Silence Armor Trim', count: 2 },
+              ],
+            },
+          ],
+        },
         { slot: 2, id: 'minecraft:enchanted_golden_apple', name: 'Enchanted Golden Apple', count: 4 },
         { slot: 9, id: 'minecraft:diamond_block', name: 'Diamond Block', count: 12 },
       ],
@@ -337,16 +392,30 @@ function createDemoProfiles(): PlayerDetailResponse[] {
 }
 
 const INITIAL_LOGS: string[] = [
-  '[21:02:11] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.16.10',
-  '[21:02:13] [main/INFO]: Loading 11 mods: fabric-api, lithium, ferritecore, krypton, c2me, geyser-fabric, floodgate-fabric, luckperms, spark, bluemap, carpet',
+  '[21:02:11] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.20.1',
+  '[21:02:12] [main/INFO]: Mixing net.minecraft.server from lithium, ferritecore, c2me-fabric',
+  '[21:02:13] [main/INFO]: Loading 10 mods: fabric-api, lithium, ferritecore, krypton, c2me, geyser-fabric, floodgate-fabric, spark, ledger, skinrestorer',
+  '[21:02:15] [Server thread/INFO]: Starting minecraft server version 26.3',
+  '[21:02:16] [Server thread/INFO]: Loading properties (online-mode=false, view-distance=10, simulation-distance=8)',
+  '[21:02:17] [Server thread/INFO]: Seed: [-3691007458655063350]',
   '[21:02:18] [Server thread/INFO]: Preparing level "world"',
+  '[21:02:20] [Server thread/INFO]: Preparing start region for dimension minecraft:overworld',
   '[21:02:23] [Server thread/INFO]: Done (4.821s)! For help, type "help"',
   '[21:02:24] [Geyser-Fabric/INFO]: Registered with the external signaling service (NetherNet Online)',
   '[21:02:25] [Playit/INFO]: Tunnel active: 2 endpoints bound (Java 25565, Bedrock 19132)',
+  '[21:02:27] [Ledger/INFO]: Ledger SQLite database initialized at world/ledger.sqlite',
+  '[21:03:02] [Server thread/INFO]: Gamerule keepInventory set to false',
+  '[21:03:02] [Server thread/INFO]: Gamerule playersSleepingPercentage set to 25',
+  '[21:04:09] [User Authenticator/INFO]: UUID of player Luth is 11111111-1111-1111-1111-111111111111',
   '[21:04:09] [Server thread/INFO]: Luth joined the game',
+  '[21:05:18] [Server thread/INFO]: [CHAT] <Luth> logging in near spawn base (-312z)',
+  '[21:06:41] [Geyser-Fabric/INFO]: Floodgate player logged in as .Nav_desu (00000000-0000-0000-0009-01f123456789)',
   '[21:06:41] [Server thread/INFO]: .Nav_desu joined the game',
+  '[21:07:22] [Server thread/INFO]: [CHAT] <.Nav_desu> heading to the nether blaze farm!',
   '[21:09:12] [Server thread/INFO]: [CHAT] <Luth> base chunk loader looks super smooth at 20 tps',
   '[21:11:30] [Server thread/WARN]: Can\'t keep up! Is the server overloaded? Running 2041ms or 40 ticks behind',
+  '[21:12:45] [Server thread/INFO]: [spark] TPS from last 5s, 10s, 1m, 5m, 15m: *20.0, 20.0, 19.98, 19.95, 19.92',
+  '[21:12:45] [Server thread/INFO]: [spark] Tick durations (min/med/95%ile/max ms): min: 3.8, median: 5.9, 95%ile: 11.4, max: 19.2',
   '[21:15:00] [AutoBackup/INFO]: Saved the game (world_2026-12-13_21-15-00.tar.gz synced to Google Drive)',
 ];
 
@@ -994,8 +1063,9 @@ export function getDemoRadar(store: DemoStore): RadarResponse {
       y: p.pos![1],
       z: p.pos![2],
       health: p.health,
+      last_seen: p.last_seen,
     }));
-  return { players, waypoints: [...store.waypoints] };
+  return { seed: '-3691007458655063350', players, waypoints: [...store.waypoints] };
 }
 
 export function applyDemoWaypoint(

@@ -118,6 +118,8 @@ export default function App() {
   const [realSchedules, setRealSchedules] = useState<ScheduleConfig | null>(null);
   const [modSearchResults, setModSearchResults] = useState<ModSearchHit[]>([]);
   const [demoLedgerFilter, setDemoLedgerFilter] = useState({ player: '', action: 'all' });
+  const [consoleLinesLimit, setConsoleLinesLimit] = useState<number>(300);
+  const consoleLinesRef = useRef<number>(300);
 
   const [pollError, setPollError] = useState<string | null>(null);
   const [stoppedCleanlyBanner, setStoppedCleanlyBanner] = useState<string | null>(null);
@@ -204,7 +206,7 @@ export default function App() {
 
     if (isManual) setRefreshingState(true);
     try {
-      const next = await fetchServerState(conn.apiUrl, conn.token, ctrl.signal);
+      const next = await fetchServerState(conn.apiUrl, conn.token, ctrl.signal, consoleLinesRef.current);
       if (seq !== pollSeqRef.current) return;
       setRealState(next);
       setPollError(null);
@@ -1099,6 +1101,16 @@ export default function App() {
                     }
                   }}
                   refreshing={refreshingState}
+                  logLinesLimit={consoleLinesLimit}
+                  onChangeLogLinesLimit={(n) => {
+                    consoleLinesRef.current = n;
+                    setConsoleLinesLimit(n);
+                    if (connection.mode === 'real') {
+                      pollRealState(connection, true);
+                    } else {
+                      showNotice(`Console tail depth set to ${n} lines`, '#0284c7');
+                    }
+                  }}
                 />
               )}
 
