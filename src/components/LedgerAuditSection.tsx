@@ -8,7 +8,7 @@ interface LedgerAuditSectionProps {
   loading: boolean;
   serverOnline: boolean;
   isViewer: boolean;
-  onQuery: (player: string, action: string) => void;
+  onQuery: (player: string, action: string, playersOnly: boolean) => void;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
 }
 
@@ -30,6 +30,7 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
 }) => {
   const [playerFilter, setPlayerFilter] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
+  const [playersOnly, setPlayersOnly] = useState(false);
   const [rollbackSpec, setRollbackSpec] = useState('');
   const [confirmRollback, setConfirmRollback] = useState(false);
 
@@ -56,22 +57,40 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
           </div>
         </div>
 
-        <button
-          type="button"
-          disabled={loading}
-          onClick={() => onQuery(playerFilter.trim(), actionFilter)}
-          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Query Log</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => {
+              const next = !playersOnly;
+              setPlayersOnly(next);
+              onQuery(playerFilter.trim(), actionFilter, next);
+            }}
+            className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+              playersOnly
+                ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+            }`}
+          >
+            {playersOnly ? 'Players Only ✓' : 'Include Env'}
+          </button>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => onQuery(playerFilter.trim(), actionFilter, playersOnly)}
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Query Log</span>
+          </button>
+        </div>
       </div>
 
       <div className="p-4 sm:p-5 space-y-4">
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            onQuery(playerFilter.trim(), actionFilter);
+            onQuery(playerFilter.trim(), actionFilter, playersOnly);
           }}
           className="flex flex-col sm:flex-row gap-2"
         >
@@ -91,7 +110,7 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
             onChange={(e) => {
               const next = e.target.value;
               setActionFilter(next);
-              onQuery(playerFilter.trim(), next);
+              onQuery(playerFilter.trim(), next, playersOnly);
             }}
             aria-label="Filter action type"
             className="min-h-[40px] rounded-xl bg-[#f9faf8] dark:bg-[#111614] border border-[#d6dad2] dark:border-[#2a3530] px-3 py-2 text-xs text-[#141816] dark:text-[#eef2f0]"
@@ -126,7 +145,9 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
           </div>
         ) : (
           <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-            {ledger.events.map((ev) => (
+            {ledger.events.map((ev) => {
+              const isEnv = ev.is_player === false || ev.player.startsWith('@');
+              return (
               <div
                 key={ev.id}
                 className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
@@ -138,9 +159,18 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-[11px] text-[#7a847e]">{ev.time}</span>
-                    <span className="font-bold font-mono text-[#141816] dark:text-[#eef2f0]">
+                    <span
+                      className={`font-bold font-mono ${
+                        isEnv ? 'text-amber-700 dark:text-amber-300' : 'text-[#141816] dark:text-[#eef2f0]'
+                      }`}
+                    >
                       {ev.player}
                     </span>
+                    {isEnv && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300 font-mono text-[10px]">
+                        Env
+                      </span>
+                    )}
                     <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300 font-mono text-[10px]">
                       {ev.action}
                     </span>
@@ -158,7 +188,7 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
                   </div>
                 </div>
 
-                {!ev.rolled_back && (
+                {!ev.rolled_back && !isEnv && (
                   <button
                     type="button"
                     disabled={!serverOnline}
@@ -173,7 +203,8 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
                   </button>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
 

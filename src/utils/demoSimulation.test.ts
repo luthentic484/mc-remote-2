@@ -242,6 +242,13 @@ test('Tier 2 demo helpers support world map regions, waypoints, ledger, mod mana
   const led = getDemoLedger(store, 'Arnav', 'item');
   assert.equal(led.available, true);
   assert.ok(led.events.length >= 1);
+  const ledAll = getDemoLedger(store, '', 'entity-kill', false);
+  assert.ok(ledAll.events.some((e) => e.player === '@Lava' && e.is_player === false));
+  const ledPlayersOnly = getDemoLedger(store, '', 'entity-kill', true);
+  assert.equal(ledPlayersOnly.events.some((e) => e.player === '@Lava'), false);
+
+  store = applyDemoAction(store, 'cmd', 'fwhitelist add .XboxBuddy').store;
+  assert.equal(store.whitelistBedrock.includes('.XboxBuddy'), true);
 
   const modSearch = searchDemoMods(store, 'sodium');
   assert.equal(modSearch.results[0].slug, 'sodium');

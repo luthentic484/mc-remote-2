@@ -191,12 +191,13 @@ export const postWaypoint = (
 export const fetchLedger = (
   apiUrl: string,
   token: string,
-  params?: { player?: string; action?: string; limit?: number },
+  params?: { player?: string; action?: string; limit?: number; playersOnly?: boolean },
 ) => {
   const q: Record<string, string> = {};
   if (params?.player) q.player = params.player;
   if (params?.action) q.action = params.action;
   if (params?.limit) q.limit = String(params.limit);
+  if (params?.playersOnly) q.only_players = '1';
   return getJson<LedgerResponse>(apiUrl, token, '/api/ledger', 'Failed to fetch Ledger audit log', q);
 };
 

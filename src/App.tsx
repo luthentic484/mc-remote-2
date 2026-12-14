@@ -125,7 +125,7 @@ export default function App() {
   const [realLedger, setRealLedger] = useState<LedgerResponse | null>(null);
   const [realSchedules, setRealSchedules] = useState<ScheduleConfig | null>(null);
   const [modSearchResults, setModSearchResults] = useState<ModSearchHit[]>([]);
-  const [demoLedgerFilter, setDemoLedgerFilter] = useState({ player: '', action: 'all' });
+  const [demoLedgerFilter, setDemoLedgerFilter] = useState({ player: '', action: 'all', playersOnly: false });
   const [consoleLinesLimit, setConsoleLinesLimit] = useState<number>(300);
   const consoleLinesRef = useRef<number>(300);
 
@@ -446,13 +446,17 @@ export default function App() {
   );
 
   const loadLedger = useCallback(
-    async (player = '', action = 'all') => {
+    async (player = '', action = 'all', playersOnly = false) => {
       if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
       setLoadingLedger(true);
       try {
-        const data = await fetchLedger(connection.apiUrl, connection.token, { player, action });
+        const data = await fetchLedger(connection.apiUrl, connection.token, {
+          player,
+          action,
+          playersOnly,
+        });
         setRealLedger(data);
-        if (!player && action === 'all') {
+        if (!player && action === 'all' && !playersOnly) {
           persistSnapshotPatch({ ledger: data }, connection.apiUrl);
         }
       } catch (err) {
@@ -1434,15 +1438,20 @@ export default function App() {
                   onSaveWaypoint={handleSaveWaypoint}
                   ledger={
                     connection.mode === 'demo'
-                      ? getDemoLedger(demoStore, demoLedgerFilter.player, demoLedgerFilter.action)
+                      ? getDemoLedger(
+                          demoStore,
+                          demoLedgerFilter.player,
+                          demoLedgerFilter.action,
+                          demoLedgerFilter.playersOnly,
+                        )
                       : realLedger
                   }
                   loadingLedger={connection.mode === 'real' && loadingLedger}
-                  onQueryLedger={(player, action) => {
+                  onQueryLedger={(player, action, playersOnly = false) => {
                     if (connection.mode === 'demo') {
-                      setDemoLedgerFilter({ player, action });
+                      setDemoLedgerFilter({ player, action, playersOnly });
                     } else {
-                      loadLedger(player, action);
+                      loadLedger(player, action, playersOnly);
                     }
                   }}
                 />

@@ -643,11 +643,12 @@ export function createInitialDemoStore(): DemoStore {
       { name: 'End Stronghold', dimension: 'overworld', x: -840, y: 38, z: 610, color: '#a855f7' },
     ],
     ledgerEvents: [
-      { id: 105, time: '12-14 14:52', action: 'item-remove', player: 'Arnav', world: 'overworld', x: 142, y: 68, z: -310, object: 'Diamond', old_object: '', rolled_back: false },
-      { id: 104, time: '12-14 14:49', action: 'block-place', player: 'Luth', world: 'overworld', x: 144, y: 69, z: -314, object: 'Hopper', old_object: 'Air', rolled_back: false },
-      { id: 103, time: '12-14 14:41', action: 'block-break', player: '.Nav_desu', world: 'the_nether', x: -88, y: 54, z: 219, object: 'Ancient Debris', old_object: 'Ancient Debris', rolled_back: false },
-      { id: 102, time: '12-14 14:35', action: 'entity-kill', player: '.Nav_desu', world: 'the_nether', x: -91, y: 54, z: 216, object: 'Blaze', old_object: '', rolled_back: false },
-      { id: 101, time: '12-10 18:39', action: 'block-break', player: 'Griefer99', world: 'overworld', x: 4, y: 64, z: -12, object: 'Chest', old_object: 'Chest', rolled_back: true },
+      { id: 106, time: '12-14 14:55', action: 'entity-kill', player: '@Lava', is_player: false, world: 'overworld', x: 257, y: -55, z: 265, object: 'Sulfur Cube', old_object: '', rolled_back: false },
+      { id: 105, time: '12-14 14:52', action: 'item-remove', player: 'Arnav', is_player: true, world: 'overworld', x: 142, y: 68, z: -310, object: 'Diamond', old_object: '', rolled_back: false },
+      { id: 104, time: '12-14 14:49', action: 'block-place', player: 'Luth', is_player: true, world: 'overworld', x: 144, y: 69, z: -314, object: 'Hopper', old_object: 'Air', rolled_back: false },
+      { id: 103, time: '12-14 14:41', action: 'block-break', player: '.Nav_desu', is_player: true, world: 'the_nether', x: -88, y: 54, z: 219, object: 'Ancient Debris', old_object: 'Ancient Debris', rolled_back: false },
+      { id: 102, time: '12-14 14:35', action: 'entity-kill', player: '.Nav_desu', is_player: true, world: 'the_nether', x: -91, y: 54, z: 216, object: 'Blaze', old_object: '', rolled_back: false },
+      { id: 101, time: '12-10 18:39', action: 'block-break', player: 'Griefer99', is_player: true, world: 'overworld', x: 4, y: 64, z: -12, object: 'Chest', old_object: 'Chest', rolled_back: true },
     ],
     schedules: {
       auto_restart_hours: 6,
@@ -894,13 +895,14 @@ export function applyDemoAction(
         }
       } else if (root === 'fwhitelist') {
         const sub = (parts[1] ?? '').toLowerCase();
-        const target = parts[2];
-        if (sub === 'add' && target) {
-          if (!wlBedrock.includes(target)) wlBedrock.push(target);
-          appendLog(`[${ts}] [Floodgate/INFO]: Added Bedrock player ${target} to Floodgate whitelist`);
-        } else if (sub === 'remove' && target) {
-          wlBedrock = wlBedrock.filter((p) => p !== target);
-          appendLog(`[${ts}] [Floodgate/INFO]: Removed Bedrock player ${target} from Floodgate whitelist`);
+        const rawT = parts.slice(2).join(' ').replace(/^["']|["']$/g, '').trim();
+        const dotted = rawT ? `.${rawT.replace(/^\.+/, '')}` : '';
+        if (sub === 'add' && dotted) {
+          if (!wlBedrock.includes(dotted)) wlBedrock.push(dotted);
+          appendLog(`[${ts}] [Floodgate/INFO]: Added Bedrock player ${dotted} to Floodgate whitelist`);
+        } else if (sub === 'remove' && dotted) {
+          wlBedrock = wlBedrock.filter((p) => p.toLowerCase() !== dotted.toLowerCase());
+          appendLog(`[${ts}] [Floodgate/INFO]: Removed Bedrock player ${dotted} from Floodgate whitelist`);
         }
       } else if (root === 'kick' && parts[1]) {
         const target = parts[1];
@@ -1180,11 +1182,19 @@ export function applyDemoWaypoint(
   return { store: { ...store, waypoints }, response: { msg: `Saved waypoint '${name}'.`, col: '#34d399' } };
 }
 
-export function getDemoLedger(store: DemoStore, playerQ = '', actionQ = 'all'): LedgerResponse {
+export function getDemoLedger(
+  store: DemoStore,
+  playerQ = '',
+  actionQ = 'all',
+  playersOnly = false,
+): LedgerResponse {
   const pq = playerQ.trim().toLowerCase();
   const aq = actionQ.trim().toLowerCase();
   const events = store.ledgerEvents.filter(
-    (e) => (!pq || e.player.toLowerCase().includes(pq)) && (!aq || aq === 'all' || e.action.toLowerCase().includes(aq)),
+    (e) =>
+      (!playersOnly || (e.is_player !== false && !e.player.startsWith('@'))) &&
+      (!pq || e.player.toLowerCase().includes(pq)) &&
+      (!aq || aq === 'all' || e.action.toLowerCase().includes(aq)),
   );
   return { available: true, db_path: 'world/ledger.sqlite (Demo)', events };
 }

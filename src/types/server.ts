@@ -316,6 +316,7 @@ export interface LedgerEvent {
   time: string;
   action: string;
   player: string;
+  is_player?: boolean;
   world: string;
   x: number;
   y: number;
