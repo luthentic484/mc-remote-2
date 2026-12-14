@@ -841,7 +841,7 @@ export default function App() {
 
       {connection && (
         <div
-          className={`min-h-screen w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-hidden transition-colors ${
+          className={`min-h-[100dvh] min-[841px]:h-[100dvh] min-[841px]:overflow-hidden w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-clip transition-colors ${
             showBridgeModal ? 'hidden' : 'flex'
           }`}
         >
@@ -865,7 +865,7 @@ export default function App() {
       )}
 
       {/* Main Content Shell */}
-      <div className="relative z-10 flex-1 min-w-0 flex flex-col pb-20 min-[841px]:pb-6">
+      <div className="relative z-10 flex-1 min-w-0 flex flex-col min-[841px]:h-full min-[841px]:overflow-hidden">
         {activeState && (
           <TopActionBar
             state={activeState}
@@ -874,6 +874,9 @@ export default function App() {
             onToggleTheme={toggleTheme}
             busyAction={busyAction}
             onAction={handleAction}
+            hasGist={Boolean(connection.gistId || savedMeta?.gistId)}
+            relinking={relinking}
+            onRelink={handleRelink}
             onOpenBridge={() => {
               setBridgeError(null);
               setShowBridgeModal(true);
@@ -1047,7 +1050,7 @@ export default function App() {
         )}
 
         {/* Main Viewport */}
-        <main className="flex-1 p-3 sm:p-6 max-w-[1400px] w-full mx-auto">
+        <main className="min-[841px]:flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-24 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto">
           {!activeState ? (
             <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-10 text-center space-y-3">
               {pollError ? (

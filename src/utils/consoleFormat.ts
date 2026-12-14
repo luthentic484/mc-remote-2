@@ -120,3 +120,39 @@ export function getRamBarTone(vmPct: number): {
     label: 'Healthy Headroom',
   };
 }
+
+export const COMMON_CONSOLE_COMMANDS = [
+  'list',
+  'tps',
+  'seed',
+  'say ',
+  'tp ',
+  'gamemode survival ',
+  'gamemode creative ',
+  'time set day',
+  'weather clear',
+  'save-all flush',
+  'whitelist add ',
+  'whitelist list',
+  'fwhitelist add ',
+  'op ',
+  'kick ',
+  'spark tps',
+  'geyser version',
+  'geyser reload',
+] as const;
+
+/** Return prefix/substring matches when typing a console command (handles optional leading `/`). */
+export function getCommandSuggestions(input: string, maxResults = 6): string[] {
+  const cleaned = sanitizeCommand(input).toLowerCase();
+  if (!cleaned) return [];
+  const starts: string[] = [];
+  const contains: string[] = [];
+  for (const cmd of COMMON_CONSOLE_COMMANDS) {
+    const low = cmd.toLowerCase();
+    if (low === cleaned) continue;
+    if (low.startsWith(cleaned)) starts.push(cmd);
+    else if (low.includes(cleaned)) contains.push(cmd);
+  }
+  return [...starts, ...contains].slice(0, maxResults);
+}

@@ -31,9 +31,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) 
   return (
     <nav
       aria-label="Mobile server navigation"
-      className="min-[841px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-t border-[#e2e5df] dark:border-[#232c28] px-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-2px_12px_rgba(0,0,0,0.06)]"
+      className="min-[841px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-t border-[#e2e5df] dark:border-[#232c28] px-1.5 pt-0.5 pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-[0_-4px_16px_rgba(0,0,0,0.08)]"
     >
-      <div className="grid grid-cols-6 items-center h-[60px]">
+      <div className="grid grid-cols-6 items-center h-[58px]">
         {MOBILE_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;

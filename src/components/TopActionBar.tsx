@@ -1,18 +1,27 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Check,
+  Copy,
   Eye,
   HardDriveDownload,
   Link2,
+  Menu,
   Moon,
   Play,
+  Power,
   PowerOff,
+  RefreshCw,
   RotateCw,
   Save,
   Square,
   Sun,
+  X,
 } from 'lucide-react';
 import type { ActionName, ConnectionMode, ServerState } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
+import { formatMetric } from '../utils/consoleFormat';
+import { ConfirmModal } from './ConfirmModal';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopActionBarProps {
   state: ServerState;
@@ -21,6 +30,9 @@ interface TopActionBarProps {
   onToggleTheme: () => void;
   busyAction: ActionName | null;
   onAction: (action: ActionName) => void;
+  hasGist?: boolean;
+  relinking?: boolean;
+  onRelink?: () => void;
   onOpenBridge: () => void;
 }
 
@@ -31,8 +43,15 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   onToggleTheme,
   busyAction,
   onAction,
+  hasGist = false,
+  relinking = false,
+  onRelink,
   onOpenBridge,
 }) => {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<'stop' | 'stop_sync' | null>(null);
+  const [copiedPort, setCopiedPort] = useState<'java' | 'bedrock' | null>(null);
+
   const javaOnline = state.status === 'ONLINE';
   const javaBooting = state.status === 'BOOTING';
   const bedrockOnline = state.bedrock_state === 'NetherNet Online';
@@ -40,12 +59,28 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   const watchdogActive = state.auto_backup || state.status === 'ONLINE';
   const isViewer = state.role === 'viewer';
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
+
   const statusDot =
     javaOnline
-      ? 'bg-emerald-600 dark:bg-emerald-400'
+      ? 'bg-emerald-500 dark:bg-emerald-400'
       : javaBooting
         ? 'bg-amber-500 dark:bg-amber-400'
-        : 'bg-rose-600 dark:bg-rose-400';
+        : 'bg-rose-500 dark:bg-rose-400';
+
+  const statusText =
+    javaOnline
+      ? 'text-emerald-700 dark:text-emerald-400'
+      : javaBooting
+        ? 'text-amber-700 dark:text-amber-400'
+        : 'text-rose-700 dark:text-rose-400';
 
   const serviceBadge = (label: string, value: string, ok: boolean, warn = false) => {
     const dot = ok
@@ -62,50 +97,162 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
     );
   };
 
+  const handleCopyText = async (text: string, which: 'java' | 'bedrock') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedPort(which);
+      setTimeout(() => setCopiedPort(null), 1500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   return (
     <>
-      {/* Slim Sticky Mobile Header (<841px) + Clean Desktop Top Bar (>=841px) */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-b border-[#e2e5df] dark:border-[#232c28] px-4 sm:px-6 h-13 min-[841px]:h-auto min-[841px]:py-3 flex items-center justify-between gap-4">
-        {/* Mobile Brand + Live Status */}
-        <div className="flex min-[841px]:hidden items-center justify-between w-full gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${statusDot}`} />
-            <span className="text-sm font-bold text-[#141816] dark:text-[#eef2f0] whitespace-nowrap">
-              MC 26.3
-            </span>
-            <span className="text-xs font-mono font-semibold text-[#525c57] dark:text-[#94a39c] whitespace-nowrap">
-              {state.status} · {state.online}/{state.max}
-            </span>
-            {mode === 'demo' && (
-              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400">
-                Demo
-              </span>
+      {/* Permanent Sticky Top Header (Phone compact symbol menu + Desktop toolbar) */}
+      <header className="sticky top-0 z-30 shrink-0 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-b border-[#e2e5df] dark:border-[#232c28]">
+        {/* Mobile Permanent Header (<841px): Menu + Status + Compact Power Symbols */}
+        <div className="flex min-[841px]:hidden flex-col">
+          <div className="px-2.5 h-[50px] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open server menu"
+                title="Open server menu"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0] active:scale-95 transition-transform"
+              >
+                <Menu className="h-4.5 w-4.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="flex items-center gap-1.5 min-w-0 text-left"
+                title="Tap for server info & bridge tools"
+              >
+                <span className="relative flex h-2.5 w-2.5 shrink-0">
+                  {state.status !== 'OFFLINE' && (
+                    <span
+                      className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${statusDot}`}
+                    />
+                  )}
+                  <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusDot}`} />
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <div className="flex items-center gap-1">
+                    <span className={`text-[11px] font-extrabold tracking-wide ${statusText}`}>
+                      {state.status}
+                    </span>
+                    <span className="text-[11px] font-mono font-semibold text-[#141816] dark:text-[#eef2f0]">
+                      {state.online}/{state.max}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-[#525c57] dark:text-[#94a39c] truncate">
+                    {formatMetric(state.tps, 1)} TPS · {state.vm_pct.toFixed(0)}% RAM
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {isViewer ? (
+              <div className="inline-flex items-center gap-1 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 shrink-0">
+                <Eye className="h-3.5 w-3.5" />
+                <span>View</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Quick server controls">
+                {/* Start: Green Triangle */}
+                <button
+                  type="button"
+                  onClick={() => onAction('start')}
+                  disabled={busyAction !== null}
+                  aria-label="Start server"
+                  title="Start Server"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#052e16] shadow-xs active:scale-95 transition-all disabled:opacity-45"
+                >
+                  <Play className="h-4 w-4 fill-current translate-x-[0.5px]" />
+                </button>
+
+                {/* Restart: Sky Arrow */}
+                <button
+                  type="button"
+                  onClick={() => onAction('restart')}
+                  disabled={busyAction !== null}
+                  aria-label="Restart server"
+                  title="Restart Server"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 active:scale-95 transition-all disabled:opacity-45"
+                >
+                  <RotateCw className={`h-4 w-4 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
+                </button>
+
+                {/* Stop: Classic O| Power Symbol */}
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm('stop')}
+                  disabled={busyAction !== null}
+                  aria-label="Stop server"
+                  title="Stop Server (Power Off)"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 active:scale-95 transition-all disabled:opacity-45"
+                >
+                  <Power className="h-4 w-4" />
+                </button>
+
+                {/* Save World */}
+                <button
+                  type="button"
+                  onClick={() => onAction('backup')}
+                  disabled={busyAction !== null}
+                  aria-label="Save and backup world"
+                  title="Save & Backup World"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-500/40 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 active:scale-95 transition-all disabled:opacity-45"
+                >
+                  <Save className="h-4 w-4" />
+                </button>
+
+                {/* Stop & Sync to Drive */}
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm('stop_sync')}
+                  disabled={busyAction !== null}
+                  aria-label="Stop server and sync world"
+                  title="Stop & Sync World to Drive"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 active:scale-95 transition-all disabled:opacity-45"
+                >
+                  {busyAction === 'stop_sync' ? (
+                    <HardDriveDownload className="h-4 w-4 animate-pulse" />
+                  ) : (
+                    <PowerOff className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]"
-            >
-              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBridge}
-              aria-label="Open Bridge Settings"
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
-            >
-              <Link2 className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
-              <span>Bridge</span>
-            </button>
+          {/* Slim Sticky Service Strip (Java / Bedrock / Playit at 1 glance) */}
+          <div className="px-3 h-6 border-t border-[#e2e5df]/70 dark:border-[#232c28]/80 bg-[#f9faf8] dark:bg-[#0d1110] flex items-center justify-between gap-2 text-[10px] font-mono text-[#525c57] dark:text-[#94a39c] overflow-x-auto">
+            <div className="flex items-center gap-3 whitespace-nowrap">
+              <span className="inline-flex items-center gap-1">
+                <span className={`h-1.5 w-1.5 rounded-full ${javaOnline ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                J:{state.port}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className={`h-1.5 w-1.5 rounded-full ${bedrockOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                PE:{bedrockOnline ? 'OK' : state.bedrock_state}
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className={`h-1.5 w-1.5 rounded-full ${playitOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                Playit:{playitOnline ? `${state.tunnels}T` : state.playit_state}
+              </span>
+            </div>
+            <span className="shrink-0">
+              {mode === 'demo' ? 'DEMO' : `Sync ${state.last_sync}`}
+            </span>
           </div>
         </div>
 
-        {/* Desktop Unboxed Service Telemetry + Action Buttons */}
-        <div className="hidden min-[841px]:flex flex-wrap items-center justify-between gap-4 w-full">
+        {/* Desktop Service Telemetry + Action Buttons (>=841px) */}
+        <div className="hidden min-[841px]:flex flex-wrap items-center justify-between gap-4 px-5 py-3 w-full">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
             {serviceBadge('Java', javaOnline ? String(state.port) : state.status, javaOnline, javaBooting)}
             {serviceBadge(
@@ -136,7 +283,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 disabled={busyAction !== null}
                 className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
               >
-                <Play className="h-3.5 w-3.5 shrink-0" />
+                <Play className="h-3.5 w-3.5 fill-current shrink-0" />
                 <span>Start</span>
               </button>
 
@@ -188,92 +335,207 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
         </div>
       </header>
 
-      {/* Mobile In-Flow Power & Service Bar (never eats sticky viewport space, huge 44px touch targets) */}
-      <div className="min-[841px]:hidden bg-white dark:bg-[#151b19] border-b border-[#e2e5df] dark:border-[#232c28] px-4 py-3 space-y-3">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
-          {serviceBadge('Java', javaOnline ? String(state.port) : state.status, javaOnline, javaBooting)}
-          {serviceBadge(
-            'Bedrock',
-            bedrockOnline ? 'NetherNet' : state.bedrock_state,
-            bedrockOnline,
-            state.bedrock_state === 'Booting...' || state.bedrock_state === 'No NXS Link',
-          )}
-          {serviceBadge(
-            'Playit',
-            playitOnline ? `${state.tunnels} tunnels` : state.playit_state,
-            playitOnline,
-            state.playit_state === 'Reconnecting' || state.playit_state === 'Starting',
-          )}
-          {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
-        </div>
+      {/* Slide-out Phone Drawer Menu (<841px) */}
+      {mobileMenuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile server control drawer"
+          className="fixed inset-0 z-50 min-[841px]:hidden bg-black/60 backdrop-blur-xs flex"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <div
+            className="w-[min(86vw,340px)] h-full bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] p-4 flex flex-col justify-between gap-4 overflow-y-auto shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#e2e5df] dark:border-[#232c28]">
+                <div>
+                  <div className="text-sm font-bold text-[#141816] dark:text-[#eef2f0]">
+                    MC 26.3 Server Menu
+                  </div>
+                  <div className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                    {mode === 'demo' ? 'Interactive Demo Mode' : 'Fabric · Crossplay Bridge'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Close mobile menu"
+                  className="h-9 w-9 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] text-[#525c57] dark:text-[#94a39c]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
 
-        {isViewer ? (
-          <div className="flex items-center justify-center gap-2 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-800 dark:text-sky-300">
-            <Eye className="h-4 w-4" />
-            <span>Read-Only Friend Mode — Power Controls Hidden</span>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => onAction('start')}
-                disabled={busyAction !== null}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3 py-2 text-xs font-bold text-white dark:text-[#0b0e0d] active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5 shrink-0" />
-                <span>Start</span>
-              </button>
+              {/* Full Telemetry Status Details */}
+              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] p-3 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  {serviceBadge('Java', javaOnline ? String(state.port) : state.status, javaOnline, javaBooting)}
+                  {serviceBadge('Bedrock', bedrockOnline ? 'NetherNet' : state.bedrock_state, bedrockOnline)}
+                  {serviceBadge('Playit', playitOnline ? `${state.tunnels} tunnels` : state.playit_state, playitOnline)}
+                  {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
+                </div>
 
-              <button
-                type="button"
-                onClick={() => onAction('restart')}
-                disabled={busyAction !== null}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-800 dark:text-sky-300 active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-                <span>Restart</span>
-              </button>
+                <div className="pt-2 border-t border-[#e2e5df] dark:border-[#232c28] flex flex-wrap gap-2 text-[11px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(String(state.port), 'java')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-2.5 py-1 text-[#141816] dark:text-[#eef2f0]"
+                  >
+                    {copiedPort === 'java' ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    <span>Java Port: {state.port}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyText(String(state.bedrock_port), 'bedrock')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-2.5 py-1 text-[#141816] dark:text-[#eef2f0]"
+                  >
+                    {copiedPort === 'bedrock' ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                    <span>PE Port: {state.bedrock_port}</span>
+                  </button>
+                </div>
 
-              <button
-                type="button"
-                onClick={() => onAction('stop')}
-                disabled={busyAction !== null}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-800 dark:text-amber-300 active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                <Square className="h-3.5 w-3.5 shrink-0" />
-                <span>Stop</span>
-              </button>
+                <div className="text-[11px] font-mono text-[#525c57] dark:text-[#94a39c] space-y-0.5">
+                  <div>Uptime: {state.uptime} · Auto-Stop: {state.rem_stop}</div>
+                  <div>World: {state.world_mb.toFixed(1)} MB · Last Sync: {state.last_sync}</div>
+                </div>
+              </div>
+
+              {/* Labeled Quick Power Actions */}
+              {!isViewer && (
+                <div className="space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                    Server Controls
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onAction('start');
+                      }}
+                      disabled={busyAction !== null}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] text-xs font-bold"
+                    >
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                      <span>Start</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onAction('restart');
+                      }}
+                      disabled={busyAction !== null}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      <span>Restart</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onAction('stop');
+                      }}
+                      disabled={busyAction !== null}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold"
+                    >
+                      <Power className="h-3.5 w-3.5" />
+                      <span>Stop</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onAction('backup');
+                      }}
+                      disabled={busyAction !== null}
+                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-xs font-bold"
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      <span>Save World</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onAction('stop_sync');
+                    }}
+                    disabled={busyAction !== null}
+                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 text-xs font-bold"
+                  >
+                    <PowerOff className="h-4 w-4" />
+                    <span>Stop Server &amp; Sync to Drive</span>
+                  </button>
+                </div>
+              )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => onAction('backup')}
-                disabled={busyAction !== null}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 py-2 text-xs font-bold text-teal-800 dark:text-teal-300 active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                <Save className="h-3.5 w-3.5 shrink-0" />
-                <span>Save World</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onAction('stop_sync')}
-                disabled={busyAction !== null}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-3 py-2 text-xs font-bold text-rose-800 dark:text-rose-300 active:scale-[0.98] transition-all disabled:opacity-50"
-              >
-                {busyAction === 'stop_sync' ? (
-                  <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
-                ) : (
-                  <PowerOff className="h-3.5 w-3.5 shrink-0" />
+            {/* Footer: Bridge, Relink, Theme, PWA */}
+            <div className="pt-3 border-t border-[#e2e5df] dark:border-[#232c28] space-y-2">
+              <PWAInstallButton compact />
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+                >
+                  {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                  <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+                </button>
+                {onRelink && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onRelink();
+                    }}
+                    disabled={!hasGist || relinking}
+                    className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] disabled:opacity-45"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${relinking ? 'animate-spin' : ''}`} />
+                    <span>Re-link</span>
+                  </button>
                 )}
-                <span>Stop &amp; Sync</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenBridge();
+                  }}
+                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  <span>Bridge</span>
+                </button>
+              </div>
             </div>
-          </>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
+
+      {/* Safety Confirm Dialog for compact mobile Stop / Stop & Sync */}
+      <ConfirmModal
+        open={pendingConfirm !== null}
+        title={pendingConfirm === 'stop_sync' ? 'Stop Server & Sync World?' : 'Power Off Server?'}
+        description={
+          pendingConfirm === 'stop_sync'
+            ? 'This will cleanly stop Minecraft, save chunks, and sync your world backup to Google Drive.'
+            : 'This will cleanly shut down the running Minecraft server.'
+        }
+        confirmLabel={pendingConfirm === 'stop_sync' ? 'Stop & Sync' : 'Stop Server'}
+        tone={pendingConfirm === 'stop_sync' ? 'danger' : 'warning'}
+        busy={busyAction !== null}
+        onCancel={() => setPendingConfirm(null)}
+        onConfirm={() => {
+          const act = pendingConfirm;
+          setPendingConfirm(null);
+          if (act) onAction(act);
+        }}
+      />
     </>
   );
 };

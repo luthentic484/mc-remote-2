@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Activity,
   ArchiveRestore,
   Boxes,
   Link2,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   RefreshCw,
   Sliders,
   Sun,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
+import { formatMetric } from '../utils/consoleFormat';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
@@ -27,6 +30,8 @@ interface SidebarProps {
   onRelink: () => void;
   onOpenBridge: () => void;
 }
+
+const SIDEBAR_COLLAPSED_KEY = 'mc263_sidebar_collapsed_v1';
 
 const NAV_ITEMS: {
   id: TabId;
@@ -53,6 +58,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRelink,
   onOpenBridge,
 }) => {
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  };
+
   const statusDotClass =
     state.status === 'ONLINE'
       ? 'bg-emerald-600 dark:bg-emerald-400'
@@ -68,39 +93,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         : 'text-rose-700 dark:text-rose-400';
 
   return (
-    <aside className="hidden min-[841px]:flex w-[240px] shrink-0 flex-col bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] min-h-screen sticky top-0 max-h-screen">
-      {/* Brand header */}
-      <div className="px-4 pt-5 pb-4 border-b border-[#e2e5df] dark:border-[#232c28]">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]">
-              <Terminal className="h-4.5 w-4.5" />
-            </div>
-            <div className="min-w-0">
-              <div className="text-sm font-bold tracking-tight text-[#141816] dark:text-[#eef2f0] truncate">
-                MC 26.3 Panel
-              </div>
-              <div className="text-[11px] font-medium text-[#525c57] dark:text-[#94a39c] truncate">
-                {mode === 'demo' ? 'Demo Mode' : 'Fabric · Crossplay'}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
-          >
-            {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-          </button>
-        </div>
-
-        {/* Live mini server status card */}
-        <div className="mt-4 rounded-xl bg-[#f4f5f2] dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="relative flex h-2.5 w-2.5 shrink-0">
+    <aside
+      aria-label="Desktop navigation sidebar"
+      className={`hidden min-[841px]:flex h-full shrink-0 flex-col bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] overflow-hidden transition-[width] duration-200 select-none ${
+        collapsed ? 'w-[74px]' : 'w-[244px]'
+      }`}
+    >
+      {/* Brand + Collapse Control */}
+      <div className="px-3 pt-4 pb-3 border-b border-[#e2e5df] dark:border-[#232c28] shrink-0">
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleCollapsed}
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] hover:brightness-110 transition-all"
+            >
+              <PanelLeftOpen className="h-4.5 w-4.5" />
+            </button>
+            <div
+              title={`${state.status} · ${state.online}/${state.max} players · Java ${state.port} · PE ${state.bedrock_port}`}
+              className="w-full flex flex-col items-center justify-center rounded-xl bg-[#f4f5f2] dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] py-1.5"
+            >
+              <span className="relative flex h-2.5 w-2.5">
                 {state.status !== 'OFFLINE' && (
                   <span
                     className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${statusDotClass}`}
@@ -108,22 +124,85 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
                 <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusDotClass}`} />
               </span>
-              <span className={`text-xs font-bold tracking-wide ${statusTextClass}`}>
-                {state.status}
+              <span className="mt-1 text-[10px] font-mono font-bold tabular-nums text-[#141816] dark:text-[#eef2f0]">
+                {state.online}/{state.max}
               </span>
             </div>
-            <span className="text-xs font-mono font-semibold tabular-nums text-[#141816] dark:text-[#eef2f0]">
-              {state.online}/{state.max}
-            </span>
           </div>
-          <div className="mt-1.5 text-[11px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c] truncate">
-            Java {state.port} · PE {state.bedrock_port}
-          </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-1.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]">
+                  <Terminal className="h-4.5 w-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold tracking-tight text-[#141816] dark:text-[#eef2f0] truncate">
+                    MC 26.3 Panel
+                  </div>
+                  <div className="text-[11px] font-medium text-[#525c57] dark:text-[#94a39c] truncate">
+                    {mode === 'demo' ? 'Demo Mode' : 'Fabric · Crossplay'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={onToggleTheme}
+                  title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+                  aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
+                >
+                  {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleCollapsed}
+                  title="Collapse sidebar"
+                  aria-label="Collapse sidebar"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
+                >
+                  <PanelLeftClose className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Live mini server status card */}
+            <div className="mt-3 rounded-xl bg-[#f4f5f2] dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2.5 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
+                    {state.status !== 'OFFLINE' && (
+                      <span
+                        className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${statusDotClass}`}
+                      />
+                    )}
+                    <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusDotClass}`} />
+                  </span>
+                  <span className={`text-xs font-bold tracking-wide ${statusTextClass}`}>
+                    {state.status}
+                  </span>
+                </div>
+                <span className="text-xs font-mono font-semibold tabular-nums text-[#141816] dark:text-[#eef2f0]">
+                  {state.online}/{state.max}
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
+                <span className="truncate">
+                  {state.port} · PE {state.bedrock_port}
+                </span>
+                <span className="shrink-0 font-semibold text-[#141816] dark:text-[#eef2f0]">
+                  {formatMetric(state.tps, 1)} TPS
+                </span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
-      {/* Navigation */}
-      <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+      {/* Navigation (no artificial blank push-gap when window is tall, scrolls smoothly only if short) */}
+      <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
@@ -132,47 +211,106 @@ export const Sidebar: React.FC<SidebarProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectTab(item.id)}
+              title={collapsed ? item.label : undefined}
+              aria-label={item.label}
               aria-current={active ? 'page' : undefined}
-              className={`w-full min-h-[42px] flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+              className={`min-h-[42px] flex items-center rounded-xl text-sm transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                collapsed ? 'w-11 h-11 mx-auto justify-center px-0' : 'w-full gap-3 px-3.5 py-2.5'
+              } ${
                 active
                   ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-semibold border border-teal-700/20 dark:border-teal-400/30'
                   : 'text-[#525c57] dark:text-[#94a39c] font-medium hover:bg-[#f4f5f2] dark:hover:bg-[#151b19] hover:text-[#141816] dark:hover:text-[#eef2f0] border border-transparent'
               }`}
             >
               <Icon
-                className={`h-4 w-4 shrink-0 ${
+                className={`h-4.5 w-4.5 shrink-0 ${
                   active ? 'text-teal-700 dark:text-teal-400' : 'text-[#525c57] dark:text-[#94a39c]'
                 }`}
               />
-              <span>{item.label}</span>
+              {!collapsed && <span>{item.label}</span>}
             </button>
           );
         })}
       </nav>
 
-      {/* Bottom Bridge & PWA controls */}
-      <div className="p-3.5 border-t border-[#e2e5df] dark:border-[#232c28] space-y-2">
-        <PWAInstallButton compact />
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={onRelink}
-            disabled={!hasGist || relinking}
-            title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
-            className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${relinking ? 'animate-spin' : ''}`} />
-            <span>Re-link</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenBridge}
-            className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors whitespace-nowrap"
-          >
-            <Link2 className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
-            <span>Bridge</span>
-          </button>
-        </div>
+      {/* Bottom Summary & Bridge Controls */}
+      <div className="p-2.5 border-t border-[#e2e5df] dark:border-[#232c28] shrink-0 space-y-2">
+        {collapsed ? (
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+              className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
+            >
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={onRelink}
+              disabled={!hasGist || relinking}
+              title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
+              aria-label="Re-link bridge"
+              className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+            >
+              <RefreshCw className={`h-4 w-4 ${relinking ? 'animate-spin' : ''}`} />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenBridge}
+              title="Open Bridge Settings"
+              aria-label="Bridge Settings"
+              className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-teal-700 dark:text-teal-400 hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors"
+            >
+              <Link2 className="h-4 w-4" />
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="rounded-xl bg-[#f4f5f2] dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] px-3 py-2 text-[11px] font-mono tabular-nums space-y-0.5 text-[#525c57] dark:text-[#94a39c]">
+              <div className="flex items-center justify-between">
+                <span>RAM</span>
+                <span className="font-semibold text-[#141816] dark:text-[#eef2f0]">
+                  {state.vm_pct.toFixed(0)}% ({state.vm_used.toFixed(1)}G)
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Uptime</span>
+                <span className="font-semibold text-[#141816] dark:text-[#eef2f0] truncate ml-2">
+                  {state.uptime}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Sync</span>
+                <span className="truncate ml-2">{state.last_sync}</span>
+              </div>
+            </div>
+
+            <PWAInstallButton compact />
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onRelink}
+                disabled={!hasGist || relinking}
+                title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
+                className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${relinking ? 'animate-spin' : ''}`} />
+                <span>Re-link</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenBridge}
+                className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors whitespace-nowrap"
+              >
+                <Link2 className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+                <span>Bridge</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </aside>
   );

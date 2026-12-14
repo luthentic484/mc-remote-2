@@ -10,6 +10,7 @@ import {
   formatMetric,
   getTpsColorClass,
   getMsptColorClass,
+  getCommandSuggestions,
 } from './consoleFormat';
 
 test('classifyLogLine detects error, warn, success, chat, and info lines', () => {
@@ -71,4 +72,13 @@ test('formatMetric and TPS/MSPT classes handle null and undefined telemetry safe
   assert.equal(formatMetric(42.5, 1, '%'), '42.5%');
   assert.match(getTpsColorClass(null), /text-\[#525c57\]/);
   assert.match(getMsptColorClass(null), /text-\[#525c57\]/);
+});
+
+test('getCommandSuggestions returns prefix and substring command matches cleanly', () => {
+  assert.deepEqual(getCommandSuggestions(''), []);
+  const wl = getCommandSuggestions('/whi');
+  assert.equal(wl.includes('whitelist add '), true);
+  assert.equal(wl.includes('whitelist list'), true);
+  const geyser = getCommandSuggestions('geyser');
+  assert.deepEqual(geyser, ['geyser version', 'geyser reload']);
 });
