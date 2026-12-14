@@ -6,7 +6,10 @@ import {
   applyDemoAction,
   applyDemoSettings,
   restoreDemoSnapshot,
+  getDemoPlayersOverview,
+  getDemoPlayerDetail,
 } from './demoSimulation';
+import { formatDimension, formatMcId, formatPlaytime, getItemBadge } from './playerFormat';
 
 test('demoSimulation starts ONLINE with Java and Bedrock players and ticks metrics', () => {
   const initial = createInitialDemoStore();
@@ -53,4 +56,44 @@ test('applyDemoSettings and restoreDemoSnapshot update state properly', () => {
 
   const restored = restoreDemoSnapshot(updated.store, 'world_2026-12-13_20-45-00.tar.gz');
   assert.ok(restored.store.state.logs.lines.some((l) => l.includes('Extracted world_2026-12-13_20-45-00.tar.gz')));
+});
+
+test('getDemoPlayersOverview, getDemoPlayerDetail, op/deop/pardon, and discord_test work cleanly', () => {
+  let store = createInitialDemoStore();
+  const ov1 = getDemoPlayersOverview(store);
+  assert.equal(ov1.known.length, 4);
+  assert.equal(ov1.known[0].name, 'Luth');
+  assert.equal(ov1.known[0].online, true);
+  assert.equal(ov1.ops.length, 1);
+  assert.equal(ov1.banned.length, 1);
+
+  // Offline player inspection works for Arnav
+  const arnav = getDemoPlayerDetail(store, { name: 'Arnav' });
+  assert.equal(arnav.online, false);
+  assert.equal(arnav.has_nbt, true);
+  assert.ok(arnav.inventory.length > 0);
+  assert.ok(arnav.ender_chest.length > 0);
+
+  // OP / De-OP / Pardon mutations sync back to overview & detail
+  store = applyDemoAction(store, 'cmd', 'op Arnav').store;
+  store = applyDemoAction(store, 'cmd', 'pardon Griefer99').store;
+  const ov2 = getDemoPlayersOverview(store);
+  assert.equal(ov2.ops.some((o) => o.name === 'Arnav'), true);
+  assert.equal(ov2.banned.length, 0);
+  assert.equal(getDemoPlayerDetail(store, { name: 'Arnav' }).op_level, 4);
+
+  store = applyDemoAction(store, 'cmd', 'deop Arnav').store;
+  assert.equal(getDemoPlayersOverview(store).ops.some((o) => o.name === 'Arnav'), false);
+
+  // Discord webhook test action
+  const disc = applyDemoAction(store, 'discord_test');
+  assert.match(disc.response.msg, /Discord/i);
+});
+
+test('playerFormat helpers format IDs, dimensions, playtime, and item badges', () => {
+  assert.equal(formatPlaytime(152400), '42h 20m');
+  assert.equal(formatPlaytime(125), '2m');
+  assert.equal(formatMcId('minecraft:netherite_sword'), 'Netherite Sword');
+  assert.equal(formatDimension('minecraft:the_nether'), 'The Nether');
+  assert.equal(getItemBadge('minecraft:elytra').short, 'ELY');
 });

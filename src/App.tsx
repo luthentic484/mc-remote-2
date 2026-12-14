@@ -10,6 +10,8 @@ import {
 import type {
   ActionName,
   ActiveConnection,
+  PlayerDetailResponse,
+  PlayersOverviewResponse,
   SavedBridgeMeta,
   ServerSettings,
   ServerState,
@@ -18,6 +20,8 @@ import type {
 } from './types/server';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
+  fetchPlayerDetail,
+  fetchPlayersOverview,
   fetchServerSettings,
   fetchServerState,
   fetchSnapshots,
@@ -29,6 +33,8 @@ import {
   applyDemoAction,
   applyDemoSettings,
   createInitialDemoStore,
+  getDemoPlayerDetail,
+  getDemoPlayersOverview,
   restoreDemoSnapshot,
   tickDemoStore,
   type DemoStore,
@@ -84,6 +90,7 @@ export default function App() {
   const [realState, setRealState] = useState<ServerState | null>(null);
   const [realSettings, setRealSettings] = useState<ServerSettings | null>(null);
   const [realSnapshots, setRealSnapshots] = useState<SnapshotInfo[]>([]);
+  const [realPlayersOverview, setRealPlayersOverview] = useState<PlayersOverviewResponse | null>(null);
 
   const [pollError, setPollError] = useState<string | null>(null);
   const [stoppedCleanlyBanner, setStoppedCleanlyBanner] = useState<string | null>(null);
@@ -94,6 +101,11 @@ export default function App() {
   const [loadingSettings, setLoadingSettings] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
   const [loadingSnapshots, setLoadingSnapshots] = useState(false);
+  const [loadingPlayersOverview, setLoadingPlayersOverview] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [inspectorDetail, setInspectorDetail] = useState<PlayerDetailResponse | null>(null);
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
   const [relinking, setRelinking] = useState(false);
 
@@ -235,6 +247,50 @@ export default function App() {
     }
   }, [connection, showNotice]);
 
+  const loadPlayersOverview = useCallback(async () => {
+    if (!connection || connection.mode === 'demo') return;
+    setLoadingPlayersOverview(true);
+    try {
+      const data = await fetchPlayersOverview(connection.apiUrl, connection.token);
+      setRealPlayersOverview(data);
+    } catch (err) {
+      showNotice(
+        err instanceof Error ? err.message : 'Failed to load player directory',
+        '#ef4444',
+      );
+    } finally {
+      setLoadingPlayersOverview(false);
+    }
+  }, [connection, showNotice]);
+
+  const handleInspectPlayer = useCallback(
+    async (player: { uuid?: string; name?: string; sync?: boolean }) => {
+      setInspectorOpen(true);
+      setInspectorError(null);
+      if (!connection) return;
+      if (connection.mode === 'demo') {
+        try {
+          setInspectorDetail(getDemoPlayerDetail(demoStore, player));
+        } catch (err) {
+          setInspectorDetail(null);
+          setInspectorError(err instanceof Error ? err.message : 'Player not found');
+        }
+        return;
+      }
+      setInspectorLoading(true);
+      try {
+        const detail = await fetchPlayerDetail(connection.apiUrl, connection.token, player);
+        setInspectorDetail(detail);
+      } catch (err) {
+        setInspectorDetail(null);
+        setInspectorError(err instanceof Error ? err.message : 'Failed to read player data');
+      } finally {
+        setInspectorLoading(false);
+      }
+    },
+    [connection, demoStore],
+  );
+
   // Fetch tab-specific data on tab visit when connected to real backend
   useEffect(() => {
     if (!connection || connection.mode !== 'real') return;
@@ -242,8 +298,10 @@ export default function App() {
       loadSettings();
     } else if (activeTab === 'backups') {
       loadSnapshots();
+    } else if (activeTab === 'players') {
+      loadPlayersOverview();
     }
-  }, [activeTab, connection, loadSettings, loadSnapshots]);
+  }, [activeTab, connection, loadSettings, loadSnapshots, loadPlayersOverview]);
 
   const handleConnect = (
     conn: ActiveConnection,
@@ -261,6 +319,9 @@ export default function App() {
     setRealState(null);
     setRealSettings(null);
     setRealSnapshots([]);
+    setRealPlayersOverview(null);
+    setInspectorOpen(false);
+    setInspectorDetail(null);
     setShowBridgeModal(false);
 
     if (metaUpdate) {
@@ -292,6 +353,9 @@ export default function App() {
     setRealState(null);
     setRealSettings(null);
     setRealSnapshots([]);
+    setRealPlayersOverview(null);
+    setInspectorOpen(false);
+    setInspectorDetail(null);
     setShowBridgeModal(false);
     setDemoStore(createInitialDemoStore());
     setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
@@ -304,6 +368,13 @@ export default function App() {
       setBusyAction(action);
       const { store: nextStore, response } = applyDemoAction(demoStore, action, cmd);
       setDemoStore(nextStore);
+      if (inspectorOpen && inspectorDetail) {
+        try {
+          setInspectorDetail(getDemoPlayerDetail(nextStore, { uuid: inspectorDetail.uuid }));
+        } catch {
+          // ignore if player no longer present
+        }
+      }
       showNotice(response.msg, response.col);
       if (action === 'stop_sync') {
         setStoppedCleanlyBanner(
@@ -353,6 +424,26 @@ export default function App() {
         );
       } else {
         await pollRealState(connection, false);
+        if (
+          action === 'cmd' &&
+          cmd &&
+          /^(whitelist|fwhitelist|op|deop|kick|ban|pardon)\b/i.test(cmd.trim())
+        ) {
+          if (activeTab === 'players') {
+            loadPlayersOverview();
+          }
+          if (inspectorOpen && inspectorDetail) {
+            try {
+              const updated = await fetchPlayerDetail(connection.apiUrl, connection.token, {
+                uuid: inspectorDetail.uuid,
+                name: inspectorDetail.name,
+              });
+              setInspectorDetail(updated);
+            } catch {
+              // ignore transient refresh failure
+            }
+          }
+        }
       }
     } catch (err) {
       if (action === 'stop_sync') {
@@ -706,7 +797,29 @@ export default function App() {
               {activeTab === 'health' && <HealthTab state={activeState} />}
 
               {activeTab === 'players' && (
-                <PlayersTab state={activeState} onAction={handleAction} />
+                <PlayersTab
+                  state={activeState}
+                  overview={
+                    connection.mode === 'demo'
+                      ? getDemoPlayersOverview(demoStore)
+                      : realPlayersOverview
+                  }
+                  loadingOverview={connection.mode === 'real' && loadingPlayersOverview}
+                  onRefreshOverview={() => {
+                    if (connection.mode === 'demo') {
+                      showNotice('Player lists refreshed', '#0284c7');
+                    } else {
+                      loadPlayersOverview();
+                    }
+                  }}
+                  onInspectPlayer={handleInspectPlayer}
+                  inspectorOpen={inspectorOpen}
+                  inspectorLoading={inspectorLoading}
+                  inspectorError={inspectorError}
+                  inspectorDetail={inspectorDetail}
+                  onCloseInspector={() => setInspectorOpen(false)}
+                  onAction={handleAction}
+                />
               )}
 
               {activeTab === 'mods' && (
@@ -727,6 +840,7 @@ export default function App() {
                     }
                   }}
                   onSave={handleSaveSettings}
+                  onTestDiscord={() => handleAction('discord_test')}
                 />
               )}
 

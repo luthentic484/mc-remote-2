@@ -1,9 +1,15 @@
 import type {
   ActionName,
   ActionResponse,
+  BanEntry,
+  OpEntry,
+  PlayerDetailResponse,
+  PlayerSummary,
+  PlayersOverviewResponse,
   ServerSettings,
   ServerState,
   SnapshotInfo,
+  WhitelistEntry,
 } from '../types/server';
 import { sanitizeCommand } from './consoleFormat';
 
@@ -13,8 +19,310 @@ export interface DemoStore {
   snapshots: SnapshotInfo[];
   whitelistJava: string[];
   whitelistBedrock: string[];
+  ops: OpEntry[];
+  banned: BanEntry[];
+  playerProfiles: PlayerDetailResponse[];
   uptimeSeconds: number;
   stoppedCleanly: boolean;
+}
+
+const DEMO_UUIDS: Record<string, string> = {
+  Luth: '11111111-1111-1111-1111-111111111111',
+  '.Nav_desu': '00000000-0000-0000-0009-01f123456789',
+  Arnav: '22222222-2222-2222-2222-222222222222',
+  Griefer99: '33333333-3333-3333-3333-333333333333',
+};
+
+function createDemoProfiles(): PlayerDetailResponse[] {
+  return [
+    {
+      uuid: DEMO_UUIDS.Luth,
+      name: 'Luth',
+      bedrock: false,
+      online: true,
+      whitelisted: true,
+      op_level: 4,
+      banned: false,
+      ban_reason: null,
+      last_seen: '2026-12-14 14:55',
+      has_nbt: true,
+      gamemode: 'survival',
+      health: 20,
+      food: 19,
+      xp_level: 38,
+      xp_progress: 0.68,
+      dimension: 'overworld',
+      pos: [142.5, 68.0, -312.8],
+      armor: {
+        helmet: {
+          slot: 103,
+          id: 'minecraft:netherite_helmet',
+          name: 'Netherite Helmet',
+          count: 1,
+          enchantments: ['Protection 4', 'Respiration 3', 'Mending 1'],
+          damage: 14,
+        },
+        chestplate: {
+          slot: 102,
+          id: 'minecraft:elytra',
+          name: 'Skyrunner Elytra',
+          count: 1,
+          enchantments: ['Unbreaking 3', 'Mending 1'],
+          damage: 32,
+        },
+        leggings: {
+          slot: 101,
+          id: 'minecraft:netherite_leggings',
+          name: 'Netherite Leggings',
+          count: 1,
+          enchantments: ['Protection 4', 'Swift Sneak 3', 'Mending 1'],
+        },
+        boots: {
+          slot: 100,
+          id: 'minecraft:netherite_boots',
+          name: 'Netherite Boots',
+          count: 1,
+          enchantments: ['Protection 4', 'Feather Falling 4', 'Mending 1'],
+        },
+        offhand: {
+          slot: -106,
+          id: 'minecraft:totem_of_undying',
+          name: 'Totem of Undying',
+          count: 1,
+        },
+      },
+      inventory: [
+        {
+          slot: 0,
+          id: 'minecraft:netherite_sword',
+          name: 'Soulbinder',
+          count: 1,
+          enchantments: ['Sharpness 5', 'Looting 3', 'Unbreaking 3', 'Mending 1'],
+          damage: 28,
+        },
+        {
+          slot: 1,
+          id: 'minecraft:netherite_pickaxe',
+          name: 'Fortune Breaker',
+          count: 1,
+          enchantments: ['Efficiency 5', 'Fortune 3', 'Unbreaking 3', 'Mending 1'],
+        },
+        { slot: 2, id: 'minecraft:bow', name: 'Flame Bow', count: 1, enchantments: ['Power 5', 'Infinity 1'] },
+        { slot: 3, id: 'minecraft:firework_rocket', name: 'Firework Rocket', count: 64 },
+        { slot: 4, id: 'minecraft:golden_carrot', name: 'Golden Carrot', count: 52 },
+        { slot: 8, id: 'minecraft:ender_pearl', name: 'Ender Pearl', count: 16 },
+        { slot: 9, id: 'minecraft:diamond', name: 'Diamond', count: 34 },
+        { slot: 10, id: 'minecraft:netherite_ingot', name: 'Netherite Ingot', count: 6 },
+        { slot: 11, id: 'minecraft:torch', name: 'Torch', count: 64 },
+        { slot: 18, id: 'minecraft:shulker_box', name: 'Redstone Kit', count: 1 },
+        { slot: 27, id: 'minecraft:arrow', name: 'Arrow', count: 1 },
+      ],
+      ender_chest: [
+        { slot: 0, id: 'minecraft:netherite_chestplate', name: 'Netherite Chestplate', count: 1, enchantments: ['Protection 4', 'Mending 1'] },
+        { slot: 1, id: 'minecraft:shulker_box', name: 'Beacon & Valuables', count: 1 },
+        { slot: 2, id: 'minecraft:enchanted_golden_apple', name: 'Enchanted Golden Apple', count: 4 },
+        { slot: 9, id: 'minecraft:diamond_block', name: 'Diamond Block', count: 12 },
+      ],
+      stats: {
+        playtime_sec: 152400,
+        deaths: 4,
+        mob_kills: 612,
+        player_kills: 1,
+        blocks_mined: 28410,
+        walk_blocks: 94210,
+        elytra_blocks: 185400,
+        jumps: 8420,
+        damage_dealt: 18420,
+        damage_taken: 2140,
+        time_since_death_sec: 46200,
+        top_mined: [
+          { id: 'minecraft:deepslate', count: 9420 },
+          { id: 'minecraft:stone', count: 6810 },
+          { id: 'minecraft:netherrack', count: 4120 },
+          { id: 'minecraft:diamond_ore', count: 146 },
+        ],
+        top_killed: [
+          { id: 'minecraft:enderman', count: 184 },
+          { id: 'minecraft:zombie', count: 132 },
+          { id: 'minecraft:skeleton', count: 98 },
+        ],
+      },
+      advancements: {
+        completed: 58,
+        total: 122,
+        recent: ['Free the End', 'Hidden in the Depths', 'Sky\'s the Limit', 'Hero of the Village'],
+      },
+    },
+    {
+      uuid: DEMO_UUIDS['.Nav_desu'],
+      name: '.Nav_desu',
+      bedrock: true,
+      online: true,
+      whitelisted: true,
+      op_level: 0,
+      banned: false,
+      ban_reason: null,
+      last_seen: '2026-12-14 14:55',
+      has_nbt: true,
+      gamemode: 'survival',
+      health: 17.5,
+      food: 16,
+      xp_level: 22,
+      xp_progress: 0.35,
+      dimension: 'the_nether',
+      pos: [-88.2, 54.0, 219.6],
+      armor: {
+        helmet: { slot: 103, id: 'minecraft:diamond_helmet', name: 'Diamond Helmet', count: 1, enchantments: ['Protection 3'] },
+        chestplate: { slot: 102, id: 'minecraft:diamond_chestplate', name: 'Diamond Chestplate', count: 1, enchantments: ['Fire Protection 4'] },
+        leggings: { slot: 101, id: 'minecraft:diamond_leggings', name: 'Diamond Leggings', count: 1, enchantments: ['Protection 3'] },
+        boots: { slot: 100, id: 'minecraft:diamond_boots', name: 'Diamond Boots', count: 1, enchantments: ['Feather Falling 4'] },
+        offhand: { slot: -106, id: 'minecraft:shield', name: 'Shield', count: 1, damage: 45 },
+      },
+      inventory: [
+        { slot: 0, id: 'minecraft:diamond_sword', name: 'Diamond Sword', count: 1, enchantments: ['Sharpness 4', 'Fire Aspect 2'] },
+        { slot: 1, id: 'minecraft:diamond_pickaxe', name: 'Diamond Pickaxe', count: 1, enchantments: ['Efficiency 4', 'Unbreaking 3'] },
+        { slot: 2, id: 'minecraft:trident', name: 'Trident', count: 1, enchantments: ['Loyalty 3'] },
+        { slot: 3, id: 'minecraft:cooked_beef', name: 'Cooked Beef', count: 38 },
+        { slot: 4, id: 'minecraft:potion', name: 'Fire Resistance Potion', count: 2 },
+        { slot: 9, id: 'minecraft:redstone', name: 'Redstone Dust', count: 64 },
+        { slot: 10, id: 'minecraft:quartz', name: 'Nether Quartz', count: 49 },
+      ],
+      ender_chest: [
+        { slot: 0, id: 'minecraft:diamond', name: 'Diamond', count: 19 },
+        { slot: 1, id: 'minecraft:enchanted_book', name: 'Enchanted Book', count: 2, enchantments: ['Mending 1'] },
+      ],
+      stats: {
+        playtime_sec: 66900,
+        deaths: 9,
+        mob_kills: 248,
+        player_kills: 0,
+        blocks_mined: 14320,
+        walk_blocks: 61200,
+        elytra_blocks: 0,
+        jumps: 5190,
+        damage_dealt: 8450,
+        damage_taken: 3920,
+        time_since_death_sec: 9800,
+        top_mined: [
+          { id: 'minecraft:netherrack', count: 5210 },
+          { id: 'minecraft:cobbled_deepslate', count: 3120 },
+          { id: 'minecraft:ancient_debris', count: 11 },
+        ],
+        top_killed: [
+          { id: 'minecraft:blaze', count: 67 },
+          { id: 'minecraft:piglin', count: 44 },
+        ],
+      },
+      advancements: {
+        completed: 39,
+        total: 122,
+        recent: ['Into Fire', 'Not Today, Thank You', 'Diamonds!'],
+      },
+    },
+    {
+      uuid: DEMO_UUIDS.Arnav,
+      name: 'Arnav',
+      bedrock: false,
+      online: false,
+      whitelisted: true,
+      op_level: 0,
+      banned: false,
+      ban_reason: null,
+      last_seen: '2026-12-13 22:14',
+      has_nbt: true,
+      gamemode: 'survival',
+      health: 14,
+      food: 18,
+      xp_level: 15,
+      xp_progress: 0.2,
+      dimension: 'overworld',
+      pos: [512.0, 71.0, 96.4],
+      armor: {
+        helmet: { slot: 103, id: 'minecraft:iron_helmet', name: 'Iron Helmet', count: 1 },
+        chestplate: { slot: 102, id: 'minecraft:diamond_chestplate', name: 'Diamond Chestplate', count: 1, enchantments: ['Protection 2'] },
+        leggings: { slot: 101, id: 'minecraft:iron_leggings', name: 'Iron Leggings', count: 1 },
+        boots: { slot: 100, id: 'minecraft:iron_boots', name: 'Iron Boots', count: 1 },
+        offhand: { slot: -106, id: 'minecraft:torch', name: 'Torch', count: 29 },
+      },
+      inventory: [
+        { slot: 0, id: 'minecraft:diamond_sword', name: 'Diamond Sword', count: 1, enchantments: ['Smite 3'] },
+        { slot: 1, id: 'minecraft:iron_pickaxe', name: 'Iron Pickaxe', count: 1 },
+        { slot: 2, id: 'minecraft:bread', name: 'Bread', count: 24 },
+        { slot: 9, id: 'minecraft:emerald', name: 'Emerald', count: 18 },
+        { slot: 10, id: 'minecraft:oak_log', name: 'Oak Log', count: 42 },
+      ],
+      ender_chest: [
+        { slot: 0, id: 'minecraft:golden_apple', name: 'Golden Apple', count: 5 },
+      ],
+      stats: {
+        playtime_sec: 32400,
+        deaths: 6,
+        mob_kills: 112,
+        player_kills: 0,
+        blocks_mined: 7820,
+        walk_blocks: 38400,
+        elytra_blocks: 0,
+        jumps: 2910,
+        damage_dealt: 3640,
+        damage_taken: 1820,
+        time_since_death_sec: 4200,
+        top_mined: [
+          { id: 'minecraft:stone', count: 2910 },
+          { id: 'minecraft:oak_log', count: 640 },
+        ],
+        top_killed: [
+          { id: 'minecraft:creeper', count: 29 },
+          { id: 'minecraft:spider', count: 24 },
+        ],
+      },
+      advancements: {
+        completed: 26,
+        total: 122,
+        recent: ['Local Brewery', 'What a Deal!', 'Monster Hunter'],
+      },
+    },
+    {
+      uuid: DEMO_UUIDS.Griefer99,
+      name: 'Griefer99',
+      bedrock: false,
+      online: false,
+      whitelisted: false,
+      op_level: 0,
+      banned: true,
+      ban_reason: 'Spawn griefing',
+      last_seen: '2026-12-10 18:40',
+      has_nbt: true,
+      gamemode: 'survival',
+      health: 6,
+      food: 11,
+      xp_level: 1,
+      xp_progress: 0.1,
+      dimension: 'overworld',
+      pos: [4.2, 63.0, -11.9],
+      armor: { helmet: null, chestplate: null, leggings: null, boots: null, offhand: null },
+      inventory: [
+        { slot: 0, id: 'minecraft:wooden_sword', name: 'Wooden Sword', count: 1 },
+        { slot: 1, id: 'minecraft:flint_and_steel', name: 'Flint and Steel', count: 1 },
+      ],
+      ender_chest: [],
+      stats: {
+        playtime_sec: 480,
+        deaths: 2,
+        mob_kills: 0,
+        player_kills: 0,
+        blocks_mined: 19,
+        walk_blocks: 620,
+        elytra_blocks: 0,
+        jumps: 84,
+        damage_dealt: 45,
+        damage_taken: 340,
+        time_since_death_sec: 90,
+        top_mined: [{ id: 'minecraft:oak_planks', count: 19 }],
+        top_killed: [],
+      },
+      advancements: { completed: 2, total: 122, recent: ['Stone Age'] },
+    },
+  ];
 }
 
 const INITIAL_LOGS: string[] = [
@@ -155,6 +463,25 @@ export function createInitialDemoStore(): DemoStore {
     snapshots,
     whitelistJava: ['Luth', 'Arnav'],
     whitelistBedrock: ['.Nav_desu'],
+    ops: [
+      {
+        uuid: DEMO_UUIDS.Luth,
+        name: 'Luth',
+        level: 4,
+        bypassesPlayerLimit: true,
+      },
+    ],
+    banned: [
+      {
+        uuid: DEMO_UUIDS.Griefer99,
+        name: 'Griefer99',
+        created: '2026-12-10 18:42:00 +0000',
+        source: 'Panel',
+        expires: 'forever',
+        reason: 'Spawn griefing',
+      },
+    ],
+    playerProfiles: createDemoProfiles(),
     uptimeSeconds,
     stoppedCleanly: false,
   };
@@ -211,6 +538,8 @@ export function applyDemoAction(
   let nextSnapshots = [...store.snapshots];
   let wlJava = [...store.whitelistJava];
   let wlBedrock = [...store.whitelistBedrock];
+  let ops = [...store.ops];
+  let banned = [...store.banned];
   let stoppedCleanly = store.stoppedCleanly;
   let response: ActionResponse = { msg: 'Action executed', col: '#34d399' };
 
@@ -330,6 +659,11 @@ export function applyDemoAction(
       };
       break;
     }
+    case 'discord_test': {
+      appendLog(`[${ts}] [DiscordWebhook/INFO]: Test webhook embed delivered (Demo Mode)`);
+      response = { msg: 'Discord test webhook sent (Demo)!', col: '#34d399' };
+      break;
+    }
     case 'cmd': {
       const clean = sanitizeCommand(rawCmd ?? '');
       if (!clean) {
@@ -385,13 +719,39 @@ export function applyDemoAction(
         appendLog(`[${ts}] [Server thread/INFO]: Kicked ${target}: Kicked by an operator`);
       } else if (root === 'ban' && parts[1]) {
         const target = parts[1];
+        const reason = parts.slice(2).join(' ') || 'Banned by an operator.';
         nextState.players = nextState.players.filter((p) => p !== target);
         nextState.online = nextState.players.length;
-        appendLog(`[${ts}] [Server thread/INFO]: Banned ${target}: Banned by an operator`);
+        if (!banned.some((b) => b.name.toLowerCase() === target.toLowerCase())) {
+          banned.push({
+            uuid: DEMO_UUIDS[target] ?? `99999999-0000-0000-0000-${target.slice(0, 12).padEnd(12, '0')}`,
+            name: target,
+            created: new Date().toISOString().slice(0, 19).replace('T', ' '),
+            source: 'Panel',
+            expires: 'forever',
+            reason,
+          });
+        }
+        appendLog(`[${ts}] [Server thread/INFO]: Banned ${target}: ${reason}`);
+      } else if (root === 'pardon' && parts[1]) {
+        const target = parts[1];
+        banned = banned.filter((b) => b.name.toLowerCase() !== target.toLowerCase());
+        appendLog(`[${ts}] [Server thread/INFO]: Unbanned ${target}`);
       } else if (root === 'op' && parts[1]) {
-        appendLog(`[${ts}] [Server thread/INFO]: Made ${parts[1]} a server operator`);
+        const target = parts[1];
+        if (!ops.some((o) => o.name.toLowerCase() === target.toLowerCase())) {
+          ops.push({
+            uuid: DEMO_UUIDS[target] ?? `88888888-0000-0000-0000-${target.slice(0, 12).padEnd(12, '0')}`,
+            name: target,
+            level: 4,
+            bypassesPlayerLimit: false,
+          });
+        }
+        appendLog(`[${ts}] [Server thread/INFO]: Made ${target} a server operator`);
       } else if (root === 'deop' && parts[1]) {
-        appendLog(`[${ts}] [Server thread/INFO]: Made ${parts[1]} no longer a server operator`);
+        const target = parts[1];
+        ops = ops.filter((o) => o.name.toLowerCase() !== target.toLowerCase());
+        appendLog(`[${ts}] [Server thread/INFO]: Made ${target} no longer a server operator`);
       } else if (root === 'gamemode' && parts[1] && parts[2]) {
         appendLog(`[${ts}] [Server thread/INFO]: Set ${parts[2]}'s game mode to ${parts[1]} Mode`);
       } else if (root === 'geyser') {
@@ -421,6 +781,8 @@ export function applyDemoAction(
       snapshots: nextSnapshots,
       whitelistJava: wlJava,
       whitelistBedrock: wlBedrock,
+      ops,
+      banned,
       stoppedCleanly,
     },
     response,
@@ -495,5 +857,71 @@ export function restoreDemoSnapshot(
       msg: `Restored ${snapshotName} cleanly`,
       col: '#34d399',
     },
+  };
+}
+
+export function getDemoPlayersOverview(store: DemoStore): PlayersOverviewResponse {
+  const onlineSet = new Set(store.state.players.map((p) => p.toLowerCase()));
+  const wlNames = [...store.whitelistJava, ...store.whitelistBedrock];
+  const wlSet = new Set(wlNames.map((n) => n.toLowerCase()));
+  const opMap = new Map(store.ops.map((o) => [o.name.toLowerCase(), o.level]));
+  const banSet = new Set(store.banned.map((b) => b.name.toLowerCase()));
+
+  const known: PlayerSummary[] = store.playerProfiles
+    .map((p) => ({
+      uuid: p.uuid,
+      name: p.name,
+      bedrock: p.bedrock,
+      online: onlineSet.has(p.name.toLowerCase()),
+      op_level: opMap.get(p.name.toLowerCase()) ?? null,
+      whitelisted: wlSet.has(p.name.toLowerCase()),
+      banned: banSet.has(p.name.toLowerCase()),
+      last_seen: p.last_seen,
+      playtime_sec: p.stats.playtime_sec,
+      deaths: p.stats.deaths,
+      mob_kills: p.stats.mob_kills,
+      blocks_mined: p.stats.blocks_mined,
+      has_data: p.has_nbt,
+    }))
+    .sort((a, b) => Number(b.online) - Number(a.online) || b.playtime_sec - a.playtime_sec);
+
+  const whitelist: WhitelistEntry[] = wlNames.map((name) => ({
+    uuid: DEMO_UUIDS[name] ?? `00000000-1111-2222-3333-${name.slice(0, 12).padEnd(12, '0')}`,
+    name,
+  }));
+
+  return {
+    known,
+    whitelist,
+    ops: [...store.ops],
+    banned: [...store.banned],
+    whitelist_enabled: store.settings.whitelist,
+  };
+}
+
+export function getDemoPlayerDetail(
+  store: DemoStore,
+  query: { uuid?: string; name?: string },
+): PlayerDetailResponse {
+  const uq = (query.uuid ?? '').toLowerCase();
+  const nq = (query.name ?? '').toLowerCase();
+  const match = store.playerProfiles.find(
+    (p) => (uq && p.uuid.toLowerCase() === uq) || (nq && p.name.toLowerCase() === nq),
+  );
+  if (!match) {
+    throw new Error('Player data not found in demo world.');
+  }
+  const nl = match.name.toLowerCase();
+  const op = store.ops.find((o) => o.name.toLowerCase() === nl);
+  const ban = store.banned.find((b) => b.name.toLowerCase() === nl);
+  const wl = [...store.whitelistJava, ...store.whitelistBedrock].some((w) => w.toLowerCase() === nl);
+  const isOnline = store.state.players.some((p) => p.toLowerCase() === nl);
+  return {
+    ...match,
+    online: isOnline,
+    op_level: op?.level ?? 0,
+    whitelisted: wl,
+    banned: Boolean(ban),
+    ban_reason: ban?.reason ?? null,
   };
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, RefreshCw, Save, Sliders } from 'lucide-react';
+import { AlertTriangle, Bell, Check, RefreshCw, Save, Sliders } from 'lucide-react';
 import type { IdleMode, ServerSettings, ServerStatus } from '../types/server';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -10,6 +10,7 @@ interface SettingsTabProps {
   serverStatus: ServerStatus;
   onReload: () => void;
   onSave: (next: ServerSettings, restart: boolean) => Promise<void>;
+  onTestDiscord?: () => void;
 }
 
 type NumericField =
@@ -38,6 +39,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
   serverStatus,
   onReload,
   onSave,
+  onTestDiscord,
 }) => {
   const [draft, setDraft] = useState<ServerSettings | null>(settings);
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -160,15 +162,30 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onReload}
-            disabled={loading || saving}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Reload</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {onTestDiscord && (
+              <button
+                type="button"
+                onClick={onTestDiscord}
+                disabled={loading || saving}
+                title="Send a test alert to DISCORD_WEBHOOK_URL configured in Colab"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 px-3.5 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-colors"
+              >
+                <Bell className="h-3.5 w-3.5" />
+                <span>Test Discord</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onReload}
+              disabled={loading || saving}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Reload</span>
+            </button>
+          </div>
         </div>
 
         <div className="divide-y divide-[#e2e5df] dark:divide-[#232c28]">

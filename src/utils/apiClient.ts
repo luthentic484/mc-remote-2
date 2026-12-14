@@ -1,15 +1,23 @@
 import type {
   ActionName,
   ActionResponse,
+  PlayerDetailResponse,
+  PlayersOverviewResponse,
   ServerSettings,
   ServerState,
   SnapshotsResponse,
 } from '../types/server';
 import { normalizeApiUrl } from './cryptoBridge';
 
-function buildUrl(apiUrl: string, path: string, token: string): string {
+function buildUrl(
+  apiUrl: string,
+  path: string,
+  token: string,
+  params?: Record<string, string>,
+): string {
   const base = normalizeApiUrl(apiUrl);
-  return `${base}${path}?k=${encodeURIComponent(token)}`;
+  const qs = new URLSearchParams({ k: token, ...(params ?? {}) });
+  return `${base}${path}?${qs.toString()}`;
 }
 
 async function parseJsonOrThrow<T>(res: Response, fallbackMsg: string): Promise<T> {
@@ -17,7 +25,14 @@ async function parseJsonOrThrow<T>(res: Response, fallbackMsg: string): Promise<
     throw new Error('Unauthorized: invalid API token or expired bridge link.');
   }
   if (!res.ok) {
-    throw new Error(`${fallbackMsg} (HTTP ${res.status})`);
+    let serverMsg = '';
+    try {
+      const errBody = (await res.json()) as { msg?: string };
+      if (errBody?.msg) serverMsg = errBody.msg;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(serverMsg || `${fallbackMsg} (HTTP ${res.status})`);
   }
   return (await res.json()) as T;
 }
@@ -104,4 +119,29 @@ export async function postRestoreSnapshot(
     body: JSON.stringify({ name }),
   });
   return parseJsonOrThrow<ActionResponse>(res, 'Failed to restore snapshot');
+}
+
+export async function fetchPlayersOverview(
+  apiUrl: string,
+  token: string,
+): Promise<PlayersOverviewResponse> {
+  const res = await fetch(buildUrl(apiUrl, '/api/players/overview', token), {
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<PlayersOverviewResponse>(res, 'Failed to fetch player lists');
+}
+
+export async function fetchPlayerDetail(
+  apiUrl: string,
+  token: string,
+  params: { uuid?: string; name?: string; sync?: boolean },
+): Promise<PlayerDetailResponse> {
+  const query: Record<string, string> = {};
+  if (params.uuid) query.uuid = params.uuid;
+  if (params.name) query.name = params.name;
+  if (params.sync) query.sync = '1';
+  const res = await fetch(buildUrl(apiUrl, '/api/player', token, query), {
+    cache: 'no-store',
+  });
+  return parseJsonOrThrow<PlayerDetailResponse>(res, 'Failed to fetch player data');
 }

@@ -83,7 +83,8 @@ export type ActionName =
   | 'stop_sync'
   | 'playit'
   | 'toggle_ab'
-  | 'toggle_rev';
+  | 'toggle_rev'
+  | 'discord_test';
 
 export interface ActionResponse {
   msg: string;
@@ -142,4 +143,118 @@ export interface SavedBridgeMeta {
   webAuthnEnabled?: boolean;
   webAuthnCredentialId?: string;
   wrappedPin?: string;
+}
+
+export interface PlayerSummary {
+  uuid: string;
+  name: string;
+  bedrock: boolean;
+  online: boolean;
+  op_level?: number | null;
+  whitelisted: boolean;
+  banned: boolean;
+  last_seen: string;
+  playtime_sec: number;
+  deaths: number;
+  mob_kills: number;
+  blocks_mined: number;
+  has_data: boolean;
+}
+
+export interface WhitelistEntry {
+  uuid: string;
+  name: string;
+}
+
+export interface OpEntry {
+  uuid: string;
+  name: string;
+  level: number;
+  bypassesPlayerLimit: boolean;
+}
+
+export interface BanEntry {
+  uuid: string;
+  name: string;
+  created: string;
+  source: string;
+  expires: string;
+  reason: string;
+}
+
+export interface PlayersOverviewResponse {
+  known: PlayerSummary[];
+  whitelist: WhitelistEntry[];
+  ops: OpEntry[];
+  banned: BanEntry[];
+  whitelist_enabled: boolean;
+}
+
+export interface PlayerItem {
+  slot: number;
+  id: string;
+  name: string;
+  count: number;
+  enchantments?: string[];
+  damage?: number;
+}
+
+export interface PlayerArmor {
+  helmet: PlayerItem | null;
+  chestplate: PlayerItem | null;
+  leggings: PlayerItem | null;
+  boots: PlayerItem | null;
+  offhand: PlayerItem | null;
+}
+
+export interface PlayerStatEntry {
+  id: string;
+  count: number;
+}
+
+export interface PlayerStatsData {
+  playtime_sec: number;
+  deaths: number;
+  mob_kills: number;
+  player_kills: number;
+  blocks_mined: number;
+  walk_blocks: number;
+  elytra_blocks: number;
+  jumps: number;
+  damage_dealt: number;
+  damage_taken: number;
+  time_since_death_sec: number;
+  top_mined: PlayerStatEntry[];
+  top_killed: PlayerStatEntry[];
+}
+
+export interface PlayerAdvancementsData {
+  completed: number;
+  total: number;
+  recent: string[];
+}
+
+export interface PlayerDetailResponse {
+  uuid: string;
+  name: string;
+  bedrock: boolean;
+  online: boolean;
+  whitelisted: boolean;
+  op_level: number;
+  banned: boolean;
+  ban_reason?: string | null;
+  last_seen: string;
+  has_nbt: boolean;
+  gamemode?: string | null;
+  health?: number | null;
+  food?: number | null;
+  xp_level?: number | null;
+  xp_progress?: number | null;
+  dimension?: string | null;
+  pos?: [number, number, number] | null;
+  inventory: PlayerItem[];
+  armor: PlayerArmor;
+  ender_chest: PlayerItem[];
+  stats: PlayerStatsData;
+  advancements: PlayerAdvancementsData;
 }
