@@ -386,6 +386,11 @@ export function createInitialDemoStore(): DemoStore {
     monsters: true,
     cmd_blocks: false,
     mob_griefing: true,
+    discord_configured: true,
+    discord_source: 'secret',
+    discord_notify_join_leave: true,
+    discord_notify_backups: false,
+    discord_notify_lifecycle: true,
   };
 
   const snapshots: SnapshotInfo[] = [

@@ -113,6 +113,11 @@ export interface ServerSettings {
   monsters: boolean;
   cmd_blocks: boolean;
   mob_griefing: boolean;
+  discord_configured?: boolean;
+  discord_source?: 'secret' | 'form' | 'none';
+  discord_notify_join_leave?: boolean;
+  discord_notify_backups?: boolean;
+  discord_notify_lifecycle?: boolean;
 }
 
 export interface SnapshotInfo {

@@ -49,10 +49,20 @@ test('applyDemoAction handles commands, kick/ban, toggles, backup, and stop_sync
 
 test('applyDemoSettings and restoreDemoSnapshot update state properly', () => {
   const initial = createInitialDemoStore();
-  const nextSettings = { ...initial.settings, max_players: 30, max_ram: 9 };
+  assert.equal(initial.settings.discord_configured, true);
+  assert.equal(initial.settings.discord_source, 'secret');
+  const nextSettings = {
+    ...initial.settings,
+    max_players: 30,
+    max_ram: 9,
+    discord_notify_backups: true,
+    discord_notify_join_leave: false,
+  };
   const updated = applyDemoSettings(initial, nextSettings, true);
   assert.equal(updated.store.state.max, 30);
   assert.equal(updated.store.state.heap, '-Xms4G -Xmx9G');
+  assert.equal(updated.store.settings.discord_notify_backups, true);
+  assert.equal(updated.store.settings.discord_notify_join_leave, false);
 
   const restored = restoreDemoSnapshot(updated.store, 'world_2026-12-13_20-45-00.tar.gz');
   assert.ok(restored.store.state.logs.lines.some((l) => l.includes('Extracted world_2026-12-13_20-45-00.tar.gz')));

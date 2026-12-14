@@ -32,6 +32,32 @@ const RULE_TOGGLES: { key: keyof ServerSettings; label: string; hint: string }[]
   { key: 'mob_griefing', label: 'Mob Griefing', hint: 'Allow creepers/endermen block changes' },
 ];
 
+const DISCORD_TOGGLES: {
+  key: 'discord_notify_lifecycle' | 'discord_notify_join_leave' | 'discord_notify_backups';
+  defaultVal: boolean;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    key: 'discord_notify_lifecycle',
+    defaultVal: true,
+    label: 'Online / Stop / Crash',
+    hint: 'Post embeds when the server comes online, syncs stop, or crashes',
+  },
+  {
+    key: 'discord_notify_join_leave',
+    defaultVal: true,
+    label: 'Player Join & Leave',
+    hint: 'Announce Java & Bedrock player sessions (ignores PlayitProbe)',
+  },
+  {
+    key: 'discord_notify_backups',
+    defaultVal: false,
+    label: 'Backup Synced Alerts',
+    hint: 'Post an embed whenever manual or 15m auto-backups finish uploading',
+  },
+];
+
 export const SettingsTab: React.FC<SettingsTabProps> = ({
   settings,
   loading,
@@ -146,6 +172,44 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
 
   const labelClass =
     'block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5';
+
+  const renderSwitchCard = (
+    key: keyof ServerSettings,
+    label: string,
+    hint: string,
+    checked: boolean,
+  ) => (
+    <button
+      key={String(key)}
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => updateField(key, !checked as ServerSettings[typeof key])}
+      className={`min-h-[60px] text-left flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+        checked
+          ? 'border-teal-700/35 dark:border-teal-400/35 bg-teal-50/60 dark:bg-teal-500/10'
+          : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] hover:border-[#cfd4cb] dark:hover:border-[#323e39]'
+      }`}
+    >
+      <div className="min-w-0">
+        <div className="text-sm font-bold text-[#141816] dark:text-white">{label}</div>
+        <div className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-snug">{hint}</div>
+      </div>
+
+      <span
+        aria-hidden="true"
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+          checked ? 'bg-teal-700 dark:bg-teal-500' : 'bg-[#cfd4cb] dark:bg-[#2a3530]'
+        }`}
+      >
+        <span
+          className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
+            checked ? 'translate-x-5.5' : 'translate-x-1'
+          }`}
+        />
+      </span>
+    </button>
+  );
 
   return (
     <div className="space-y-4">
@@ -420,49 +484,75 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {RULE_TOGGLES.map((rule) => {
-                const checked = Boolean(draft[rule.key]);
-                return (
-                  <button
-                    key={rule.key}
-                    type="button"
-                    role="switch"
-                    aria-checked={checked}
-                    onClick={() =>
-                      updateField(rule.key, !checked as ServerSettings[typeof rule.key])
-                    }
-                    className={`min-h-[60px] text-left flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
-                      checked
-                        ? 'border-teal-700/35 dark:border-teal-400/35 bg-teal-50/60 dark:bg-teal-500/10'
-                        : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] hover:border-[#cfd4cb] dark:hover:border-[#323e39]'
+              {RULE_TOGGLES.map((rule) =>
+                renderSwitchCard(rule.key, rule.label, rule.hint, Boolean(draft[rule.key])),
+              )}
+            </div>
+          </div>
+
+          {/* Section 4: Discord Webhook Alerts */}
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                    4. Discord Webhook Alerts
+                  </h3>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                      draft.discord_configured
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30'
+                        : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30'
                     }`}
                   >
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[#141816] dark:text-white">
-                        {rule.label}
-                      </div>
-                      <div className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-snug">
-                        {rule.hint}
-                      </div>
-                    </div>
+                    {draft.discord_configured
+                      ? `Connected (${draft.discord_source === 'secret' ? 'Colab Secret' : 'Colab Form'})`
+                      : 'Not Configured in Colab'}
+                  </span>
+                </div>
+                <p className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5">
+                  Toggle alert categories live. Webhook URL stays encrypted in Colab Secrets (or form Section 10).
+                </p>
+              </div>
 
-                    <span
-                      aria-hidden="true"
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                        checked
-                          ? 'bg-teal-700 dark:bg-teal-500'
-                          : 'bg-[#cfd4cb] dark:bg-[#2a3530]'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
-                          checked ? 'translate-x-5.5' : 'translate-x-1'
-                        }`}
-                      />
-                    </span>
-                  </button>
-                );
-              })}
+              {onTestDiscord && (
+                <button
+                  type="button"
+                  onClick={onTestDiscord}
+                  disabled={loading || saving}
+                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50 dark:bg-indigo-500/15 px-3.5 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 transition-colors"
+                >
+                  <Bell className="h-3.5 w-3.5" />
+                  <span>Send Test Alert</span>
+                </button>
+              )}
+            </div>
+
+            {!draft.discord_configured && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1">
+                <div className="font-bold">How to connect Discord in 60 seconds (Free):</div>
+                <div>
+                  1. In Discord: Channel Settings → Integrations → Webhooks → New Webhook → Copy URL.
+                </div>
+                <div>
+                  2. In Google Colab: open the left sidebar <strong>Secrets (key icon)</strong> → add{' '}
+                  <code>DISCORD_WEBHOOK_URL</code> and turn on Notebook access (or paste in form Section 10).
+                </div>
+                <div>
+                  3. Re-run the Colab cell once, then click <strong>Send Test Alert</strong> above.
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {DISCORD_TOGGLES.map((item) =>
+                renderSwitchCard(
+                  item.key,
+                  item.label,
+                  item.hint,
+                  draft[item.key] ?? item.defaultVal,
+                ),
+              )}
             </div>
           </div>
 
@@ -480,7 +570,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-blue-700/25 dark:border-sky-400/35 bg-blue-50 dark:bg-sky-500/15 px-4 py-2.5 text-sm font-bold text-blue-800 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-sky-500/25 transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <Check className="h-4 w-4" />
-              <span>Apply Game Rules Live</span>
+              <span>Apply Rules &amp; Alerts Live</span>
             </button>
 
             <button
