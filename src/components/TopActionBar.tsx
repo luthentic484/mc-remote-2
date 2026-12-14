@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Activity,
+  ArchiveRestore,
+  Boxes,
   Check,
   Copy,
   Eye,
@@ -13,13 +16,16 @@ import {
   RefreshCw,
   RotateCw,
   Save,
+  Sliders,
   Square,
   Sun,
+  Terminal,
+  Users,
   X,
 } from 'lucide-react';
-import type { ActionName, ConnectionMode, ServerState } from '../types/server';
+import type { ActionName, ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
-import { formatMetric } from '../utils/consoleFormat';
+import { formatMetric, getRamBarTone, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
 import { ConfirmModal } from './ConfirmModal';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -30,11 +36,26 @@ interface TopActionBarProps {
   onToggleTheme: () => void;
   busyAction: ActionName | null;
   onAction: (action: ActionName) => void;
+  activeTab?: TabId;
+  onSelectTab?: (tab: TabId) => void;
   hasGist?: boolean;
   relinking?: boolean;
   onRelink?: () => void;
   onOpenBridge: () => void;
 }
+
+const DRAWER_TABS: {
+  id: TabId;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'console', label: 'Console', icon: Terminal },
+  { id: 'health', label: 'Health', icon: Activity },
+  { id: 'players', label: 'Players', icon: Users },
+  { id: 'mods', label: 'Mods', icon: Boxes },
+  { id: 'settings', label: 'Settings', icon: Sliders },
+  { id: 'backups', label: 'Backups', icon: ArchiveRestore },
+];
 
 export const TopActionBar: React.FC<TopActionBarProps> = ({
   state,
@@ -43,6 +64,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   onToggleTheme,
   busyAction,
   onAction,
+  activeTab = 'console',
+  onSelectTab,
   hasGist = false,
   relinking = false,
   onRelink,
@@ -402,6 +425,51 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 </div>
               </div>
 
+              {/* Live Memory, Performance & Active Players Card (fills drawer naturally) */}
+              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] p-3 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="font-bold text-[#141816] dark:text-[#eef2f0]">
+                    TPS{' '}
+                    <span className={getTpsColorClass(state.tps)}>
+                      {formatMetric(state.tps, 1)}
+                    </span>
+                  </span>
+                  <span className={getRamBarTone(state.vm_pct).textClass}>
+                    RAM {state.vm_pct.toFixed(0)}% ({state.vm_used.toFixed(1)}/{state.vm_total.toFixed(1)}G)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#e2e5df] dark:bg-[#0b0e0d] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${getRamBarTone(state.vm_pct).barClass}`}
+                    style={{ width: `${Math.min(100, Math.max(3, state.vm_pct))}%` }}
+                  />
+                </div>
+                <div className="pt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mr-0.5">
+                    Online ({state.online}):
+                  </span>
+                  {state.players.length > 0 ? (
+                    state.players.slice(0, 6).map((p) => {
+                      const br = isBedrockPlayer(p);
+                      return (
+                        <span
+                          key={p}
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono font-semibold border ${
+                            br
+                              ? 'border-teal-500/30 bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                              : 'border-sky-500/30 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          }`}
+                        >
+                          {p}
+                        </span>
+                      );
+                    })
+                  ) : (
+                    <span className="text-[11px] text-[#7a847e]">No players online</span>
+                  )}
+                </div>
+              </div>
+
               {/* Labeled Quick Power Actions */}
               {!isViewer && (
                 <div className="space-y-2">
@@ -474,43 +542,78 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               )}
             </div>
 
-            {/* Footer: Bridge, Relink, Theme, PWA */}
-            <div className="pt-3 border-t border-[#e2e5df] dark:border-[#232c28] space-y-2">
-              <PWAInstallButton compact />
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
-                >
-                  {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
-                  <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
-                </button>
-                {onRelink && (
+            {/* Footer: 3x2 Page Navigation Grid + Separated Bridge, Relink, Theme, PWA */}
+            <div className="space-y-3 pt-2 border-t border-[#e2e5df] dark:border-[#232c28]">
+              {onSelectTab && (
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1.5">
+                    Navigate
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {DRAWER_TABS.map((tab) => {
+                      const Icon = tab.icon;
+                      const isCurrent = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectTab(tab.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          aria-current={isCurrent ? 'page' : undefined}
+                          className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] transition-colors ${
+                            isCurrent
+                              ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-bold shadow-xs'
+                              : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
+                          }`}
+                        >
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate max-w-full">{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2.5 border-t border-[#e2e5df] dark:border-[#232c28] space-y-2">
+                <PWAInstallButton compact />
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+                  >
+                    {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                    <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
+                  </button>
+                  {onRelink && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onRelink();
+                      }}
+                      disabled={!hasGist || relinking}
+                      className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] disabled:opacity-45"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${relinking ? 'animate-spin' : ''}`} />
+                      <span>Re-link</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setMobileMenuOpen(false);
-                      onRelink();
+                      onOpenBridge();
                     }}
-                    disabled={!hasGist || relinking}
-                    className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] disabled:opacity-45"
+                    className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${relinking ? 'animate-spin' : ''}`} />
-                    <span>Re-link</span>
+                    <Link2 className="h-3.5 w-3.5" />
+                    <span>Bridge</span>
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenBridge();
-                  }}
-                  className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
-                >
-                  <Link2 className="h-3.5 w-3.5" />
-                  <span>Bridge</span>
-                </button>
+                </div>
               </div>
             </div>
           </div>

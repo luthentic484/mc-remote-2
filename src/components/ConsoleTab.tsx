@@ -11,6 +11,7 @@ import {
   Download,
   Hash,
   Maximize2,
+  MessageCircle,
   Minimize2,
   Pause,
   Play,
@@ -32,10 +33,12 @@ import {
   getRamBarTone,
   getTpsColorClass,
   isBedrockPlayer,
+  parseChatLogLine,
   parseLogLineParts,
   sanitizeCommand,
   type LogFilter,
 } from '../utils/consoleFormat';
+import { ConsoleChatFeed } from './ConsoleChatFeed';
 
 interface ConsoleTabProps {
   state: ServerState;
@@ -66,6 +69,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [localExpanded, setLocalExpanded] = useState(false);
+  const [chatMode, setChatMode] = useState(false);
   const [fsSearchOpen, setFsSearchOpen] = useState(false);
   const [fsQuickOpen, setFsQuickOpen] = useState(false);
   const [logSearch, setLogSearch] = useState('');
@@ -92,18 +96,34 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
     return state.newest_top ? [...matched].reverse() : matched;
   }, [rawLines, logSearch, logFilter, state.newest_top]);
 
-  const cmdSuggestions = useMemo(() => getCommandSuggestions(cmdInput, 6), [cmdInput]);
+  const chatMessages = useMemo(() => {
+    const out = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const parsed = parseChatLogLine(rawLines[i], i);
+      if (parsed) out.push(parsed);
+    }
+    return out;
+  }, [rawLines]);
+
+  const cmdSuggestions = useMemo(
+    () => (chatMode ? [] : getCommandSuggestions(cmdInput, 6)),
+    [chatMode, cmdInput],
+  );
   const ramTone = getRamBarTone(state.vm_pct);
 
   useEffect(() => {
     const el = logScrollRef.current;
     if (!el || !autoScroll) return;
+    if (chatMode) {
+      if (pinnedBottom) el.scrollTop = el.scrollHeight;
+      return;
+    }
     if (state.newest_top) {
       if (pinnedTop) el.scrollTop = 0;
     } else if (pinnedBottom) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [filteredLines, state.newest_top, autoScroll, pinnedBottom, pinnedTop, expanded]);
+  }, [filteredLines, chatMessages, chatMode, state.newest_top, autoScroll, pinnedBottom, pinnedTop, expanded]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -121,7 +141,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
   const handleCopyLogs = async () => {
     try {
-      await navigator.clipboard.writeText(filteredLines.join('\n'));
+      const text = chatMode
+        ? chatMessages.map((m) => `[${m.timestamp}] ${m.sender}: ${m.text}`).join('\n')
+        : filteredLines.join('\n');
+      await navigator.clipboard.writeText(text);
       setCopiedLogs(true);
       setTimeout(() => setCopiedLogs(false), 1800);
     } catch {
@@ -181,6 +204,16 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
   const submitCommand = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (chatMode) {
+      const strippedSay = cmdInput.trim().replace(/^\/?say\s+/i, '').trim();
+      if (!strippedSay) return;
+      const sayCmd = `say ${strippedSay}`;
+      setCmdInput('');
+      await onAction('cmd', sayCmd);
+      setTimeout(jumpToBottom, 50);
+      return;
+    }
+
     const clean = sanitizeCommand(cmdInput);
     if (!clean) return;
     setCmdHistory((prev) => [clean, ...prev.filter((c) => c !== clean)].slice(0, 40));
@@ -190,6 +223,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   };
 
   const handleCmdKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (chatMode) return;
     if (e.key === 'ArrowUp') {
       if (cmdHistory.length === 0) return;
       e.preventDefault();
@@ -214,66 +248,84 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
     cmdInputRef.current?.focus();
   };
 
-  const renderLogLines = () => (
-    <div
-      ref={logScrollRef}
-      onScroll={handleScroll}
-      data-testid="console-log-viewport"
-      className={`terminal-scroll h-full overflow-y-auto ${
-        wordWrap ? '' : 'overflow-x-auto'
-      } px-2.5 sm:px-3.5 py-2 font-mono text-[11.5px] sm:text-[13px] leading-relaxed space-y-0.5`}
-    >
-      {filteredLines.length > 0 ? (
-        filteredLines.map((line, i) => {
-          const parts = parseLogLineParts(line);
-          return (
-            <div
-              key={`${i}-${line.slice(0, 24)}`}
-              className={`flex items-start gap-2 rounded px-1.5 py-0.5 hover:bg-white/[0.04] ${
-                wordWrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'
-              } ${getLineColor(line)}`}
-            >
-              {showLineNums && (
-                <span className="w-7 sm:w-8 shrink-0 text-right text-[10px] sm:text-[11px] text-[#526059] select-none tabular-nums">
-                  {i + 1}
-                </span>
-              )}
-              <div className="min-w-0 flex-1">
-                {parts.timestamp ? (
-                  <>
-                    <span className="text-[#6b7d75] mr-1.5">{parts.timestamp}</span>
-                    <span className="text-[#8da096] mr-1.5">{parts.source}</span>
-                    <span>{parts.message}</span>
-                  </>
-                ) : (
-                  line
-                )}
-              </div>
-            </div>
-          );
-        })
-      ) : (
-        <div className="py-12 text-center text-[#94a39c] font-sans text-sm">
-          No log lines match the current filter.
-        </div>
-      )}
-    </div>
-  );
-
-  const renderJumpFloating = () => {
-    if (state.newest_top && !pinnedTop) {
+  const renderViewportContent = () => {
+    if (chatMode) {
       return (
-        <button
-          type="button"
-          onClick={jumpToTop}
-          className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a]"
-        >
-          <ArrowUp className="h-3.5 w-3.5" />
-          <span>Top (Newest)</span>
-        </button>
+        <ConsoleChatFeed
+          messages={chatMessages}
+          onlinePlayers={state.players}
+          searchQuery={logSearch}
+          scrollRef={logScrollRef}
+          onScroll={handleScroll}
+        />
       );
     }
-    if (!state.newest_top && !pinnedBottom) {
+
+    return (
+      <div
+        ref={logScrollRef}
+        onScroll={handleScroll}
+        data-testid="console-log-viewport"
+        className={`terminal-scroll h-full overflow-y-auto ${
+          wordWrap ? '' : 'overflow-x-auto'
+        } px-2.5 sm:px-3.5 py-2 font-mono text-[11.5px] sm:text-[13px] leading-relaxed space-y-0.5`}
+      >
+        {filteredLines.length > 0 ? (
+          filteredLines.map((line, i) => {
+            const parts = parseLogLineParts(line);
+            return (
+              <div
+                key={`${i}-${line.slice(0, 24)}`}
+                className={`flex items-start gap-2 rounded px-1.5 py-0.5 hover:bg-white/[0.04] ${
+                  wordWrap ? 'break-words whitespace-pre-wrap' : 'whitespace-pre'
+                } ${getLineColor(line)}`}
+              >
+                {showLineNums && (
+                  <span className="w-7 sm:w-8 shrink-0 text-right text-[10px] sm:text-[11px] text-[#526059] select-none tabular-nums">
+                    {i + 1}
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  {parts.timestamp ? (
+                    <>
+                      <span className="text-[#6b7d75] mr-1.5">{parts.timestamp}</span>
+                      <span className="text-[#8da096] mr-1.5">{parts.source}</span>
+                      <span>{parts.message}</span>
+                    </>
+                  ) : (
+                    line
+                  )}
+                </div>
+              </div>
+            );
+          })
+        ) : (
+          <div className="py-12 text-center text-[#94a39c] font-sans text-sm">
+            No log lines match the current filter.
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderJumpFloating = () => {
+    if (!chatMode && state.newest_top) {
+      if (!pinnedTop) {
+        return (
+          <button
+            type="button"
+            onClick={jumpToTop}
+            className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a]"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+            <span>Top (Newest)</span>
+          </button>
+        );
+      }
+      return null;
+    }
+
+    if (!pinnedBottom) {
       return (
         <button
           type="button"
@@ -281,7 +333,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full border border-teal-400/40 bg-[#1a2220]/95 px-3.5 py-1.5 text-xs font-semibold text-teal-300 shadow-lg hover:bg-[#222d2a]"
         >
           <ArrowDown className="h-3.5 w-3.5" />
-          <span>Latest</span>
+          <span>{chatMode ? 'New Messages' : 'Latest'}</span>
         </button>
       );
     }
@@ -297,7 +349,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           }`}
         >
           <span className="text-xs font-semibold text-sky-600 dark:text-sky-300">
-            Read-Only Friend Mode — Console logs are visible, but commands are admin-only.
+            Read-Only Friend Mode — Console &amp; player chat are view-only.
           </span>
           <button
             type="button"
@@ -315,7 +367,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       <div className={isFullscreen ? 'space-y-1.5' : 'space-y-1'}>
         {/* Live Slash-Command Suggestions */}
         {cmdSuggestions.length > 0 && (
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
             <span className="text-[10px] font-mono uppercase text-[#7a857f] shrink-0">Hint:</span>
             {cmdSuggestions.map((sug) => (
               <button
@@ -331,63 +383,86 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         )}
 
         <form onSubmit={submitCommand} className="flex items-center gap-1.5 sm:gap-2">
-          {/* Phone History Up/Down Stepper */}
-          <div
-            className={`flex items-center rounded-xl border p-0.5 shrink-0 ${
-              isFullscreen
-                ? 'border-[#2a3530] bg-[#0b0e0d]'
-                : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#0b0e0d]'
-            }`}
-          >
-            <button
-              type="button"
-              onClick={() => stepHistory('older')}
-              disabled={cmdHistory.length === 0}
-              aria-label="Previous command"
-              title="Previous command"
-              className="flex h-8 w-6 sm:w-7 items-center justify-center rounded-lg text-[#7a857f] hover:text-teal-500 disabled:opacity-35"
+          {/* Phone History Up/Down Stepper (hidden in Chat texting mode) */}
+          {!chatMode && (
+            <div
+              className={`flex items-center rounded-xl border p-0.5 shrink-0 ${
+                isFullscreen
+                  ? 'border-[#2a3530] bg-[#0b0e0d]'
+                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#0b0e0d]'
+              }`}
             >
-              <ChevronUp className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => stepHistory('newer')}
-              disabled={historyIdx < 0}
-              aria-label="Next command"
-              title="Next command"
-              className="flex h-8 w-6 sm:w-7 items-center justify-center rounded-lg text-[#7a857f] hover:text-teal-500 disabled:opacity-35"
-            >
-              <ChevronDown className="h-4 w-4" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => stepHistory('older')}
+                disabled={cmdHistory.length === 0}
+                aria-label="Previous command"
+                title="Previous command"
+                className="flex h-8 w-6 sm:w-7 items-center justify-center rounded-lg text-[#7a857f] hover:text-teal-500 disabled:opacity-35"
+              >
+                <ChevronUp className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepHistory('newer')}
+                disabled={historyIdx < 0}
+                aria-label="Next command"
+                title="Next command"
+                className="flex h-8 w-6 sm:w-7 items-center justify-center rounded-lg text-[#7a857f] hover:text-teal-500 disabled:opacity-35"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
           <div className="relative flex-1 min-w-0">
-            <span
-              aria-hidden="true"
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-teal-600 dark:text-teal-400 select-none"
-            >
-              &gt;
-            </span>
+            {chatMode ? (
+              <MessageCircle
+                aria-hidden="true"
+                className="h-4 w-4 text-sky-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-teal-600 dark:text-teal-400 select-none"
+              >
+                &gt;
+              </span>
+            )}
             <input
               ref={cmdInputRef}
               type="text"
-              aria-label="Server console command"
+              aria-label={chatMode ? 'Message server players' : 'Server console command'}
               value={cmdInput}
               onChange={(e) => setCmdInput(e.target.value)}
               onKeyDown={handleCmdKeyDown}
-              placeholder={isFullscreen ? 'Type command (no / needed)...' : 'Send server command (↑↓ history)...'}
-              className={`w-full min-h-[40px] sm:min-h-[42px] rounded-xl border pl-7 pr-8 py-1.5 text-xs sm:text-sm font-mono focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 ${
-                isFullscreen
-                  ? 'border-[#2a3530] bg-[#0b0e0d] text-white placeholder:text-[#6b7d75]'
-                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] text-[#141816] dark:text-white placeholder:text-[#7a857f]'
+              placeholder={
+                chatMode
+                  ? 'Message players (sends say <msg>)...'
+                  : isFullscreen
+                    ? 'Type command (no / needed)...'
+                    : 'Send server command (↑↓ history)...'
+              }
+              className={`w-full min-h-[40px] sm:min-h-[42px] border pl-9 pr-8 py-1.5 text-xs sm:text-sm focus:outline-none focus:ring-2 ${
+                chatMode
+                  ? `rounded-full font-sans ${
+                      isFullscreen
+                        ? 'border-sky-500/40 bg-[#0b1111] text-white placeholder:text-[#6b7d85] focus:border-sky-400 focus:ring-sky-500/20'
+                        : 'border-sky-500/40 bg-[#f5f9fc] dark:bg-[#0b1111] text-[#141816] dark:text-white placeholder:text-[#6b7d85] focus:border-sky-500 focus:ring-sky-500/20'
+                    }`
+                  : `rounded-xl font-mono focus:border-teal-600 dark:focus:border-teal-400 focus:ring-teal-600/20 ${
+                      isFullscreen
+                        ? 'border-[#2a3530] bg-[#0b0e0d] text-white placeholder:text-[#6b7d75]'
+                        : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] text-[#141816] dark:text-white placeholder:text-[#7a857f]'
+                    }`
               }`}
             />
             {cmdInput && (
               <button
                 type="button"
                 onClick={() => setCmdInput('')}
-                aria-label="Clear command input"
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[#7a857f] hover:text-rose-400"
+                aria-label="Clear input"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7a857f] hover:text-rose-400"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -396,8 +471,12 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
           <button
             type="submit"
-            aria-label="Send command"
-            className="min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-700 dark:bg-teal-500 px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.97] transition-all whitespace-nowrap"
+            aria-label={chatMode ? 'Send chat message' : 'Send command'}
+            className={`min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white active:scale-[0.97] transition-all whitespace-nowrap ${
+              chatMode
+                ? 'rounded-full bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-[#082032]'
+                : 'rounded-xl bg-teal-700 dark:bg-teal-500 dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400'
+            }`}
           >
             <Send className="h-4 w-4" />
             <span className={isFullscreen ? 'hidden sm:inline' : ''}>Send</span>
@@ -407,7 +486,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             type="button"
             onClick={onRefresh}
             aria-label="Refresh console"
-            title="Refresh console"
+            title="Refresh"
             className={`min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-semibold active:scale-[0.97] transition-all whitespace-nowrap ${
               isFullscreen
                 ? 'border-[#2a3530] bg-[#1b2320] text-[#eef2f0] hover:bg-[#232d29]'
@@ -437,176 +516,218 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         aria-label="Full-screen console"
         className="fixed inset-0 z-[100] h-[100dvh] w-screen bg-[#0b0e0d] text-[#eef2f0] flex flex-col overflow-hidden"
       >
-        {/* Minimal Full-Screen Console Header with Newest First + Top/Bottom + Small Refresh + Exit */}
-        <div className="shrink-0 bg-[#111615] border-b border-[#232c28] px-2.5 sm:px-3.5 py-2 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
+        {/* Clean Full-Screen Top Bar: Tiny Status + Icon-Only Colored Carousel + Pinned Exit */}
+        <div className="shrink-0 bg-[#111615] border-b border-[#232c28] px-2.5 py-1.5 space-y-1.5">
+          <div className="flex items-center gap-2">
+            {/* Compact Status Readout */}
+            <div
+              className="shrink-0 flex items-center gap-1.5 pr-1.5 border-r border-[#232c28]"
+              title={`${state.status} · ${state.online}/${state.max} · ${formatMetric(state.tps, 1)} TPS`}
+            >
               <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${statusDot}`} />
-              <span className="text-xs sm:text-sm font-bold tracking-wide truncate">
+              <span className="text-[11px] font-mono font-bold text-[#dce3df]">
                 {state.online}/{state.max}
-              </span>
-              <span className="text-[11px] font-mono text-[#8da096] hidden sm:inline">
-                {state.status} · {formatMetric(state.tps, 1)} TPS · {filteredLines.length}L
               </span>
             </div>
 
-            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-              {/* Newest First / Chronological Toggle */}
+            {/* Sideways Scrollable Color-Coded Icon-Only Carousel */}
+            <div
+              role="toolbar"
+              aria-label="Fullscreen console tools"
+              className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+            >
+              {/* Chat Mode Toggle (Sky Blue) */}
               <button
                 type="button"
-                onClick={() => onAction('toggle_rev')}
-                aria-pressed={state.newest_top}
-                title={state.newest_top ? 'Sorted Newest First (tap for Chronological)' : 'Sorted Old->New (tap for Newest First)'}
-                className={`h-8 px-2 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 ${
-                  state.newest_top
-                    ? 'border-teal-500/40 bg-teal-500/15 text-teal-300'
-                    : 'border-[#2a3530] bg-[#1b2320] text-[#d0d7d3]'
+                onClick={() => setChatMode((v) => !v)}
+                aria-pressed={chatMode}
+                aria-label={chatMode ? 'Exit Chat Mode' : 'Enter Chat Mode (say)'}
+                title={chatMode ? 'Chat Mode ON (showing player chat only)' : 'Chat Mode (text players via say)'}
+                className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
+                  chatMode
+                    ? 'border-sky-400 bg-sky-500/25 text-sky-300 shadow-[0_0_8px_rgba(56,189,248,0.28)]'
+                    : 'border-sky-500/25 bg-sky-500/10 text-sky-400/80 hover:text-sky-300'
                 }`}
               >
-                <ArrowUpDown className="h-3 w-3" />
-                <span>{state.newest_top ? 'Newest' : 'Old->New'}</span>
+                <MessageCircle className="h-4 w-4" />
               </button>
 
-              {/* Jump Top / Bottom Controls */}
+              {/* Newest First / Chronological Toggle (Teal) */}
+              {!chatMode && (
+                <button
+                  type="button"
+                  onClick={() => onAction('toggle_rev')}
+                  aria-pressed={state.newest_top}
+                  aria-label="Toggle Newest First"
+                  title={state.newest_top ? 'Newest First ON' : 'Old -> New Order'}
+                  className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
+                    state.newest_top
+                      ? 'border-teal-400 bg-teal-500/25 text-teal-300'
+                      : 'border-teal-500/25 bg-teal-500/10 text-teal-400/80 hover:text-teal-300'
+                  }`}
+                >
+                  <ArrowUpDown className="h-4 w-4" />
+                </button>
+              )}
+
+              {/* Jump Top (Indigo) */}
               <button
                 type="button"
                 onClick={jumpToTop}
-                aria-label="Jump to top of console"
+                aria-label="Jump to Top"
                 title="Jump to Top"
-                className="h-8 w-8 rounded-lg border border-[#2a3530] bg-[#1b2320] text-[#eef2f0] hover:border-teal-400/50 inline-flex items-center justify-center"
+                className="h-8 w-8 shrink-0 rounded-lg border border-indigo-500/30 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25 flex items-center justify-center"
               >
-                <ArrowUp className="h-3.5 w-3.5" />
+                <ArrowUp className="h-4 w-4" />
               </button>
+
+              {/* Jump Bottom (Indigo) */}
               <button
                 type="button"
                 onClick={jumpToBottom}
-                aria-label="Jump to bottom of console"
+                aria-label="Jump to Bottom"
                 title="Jump to Bottom"
-                className="h-8 w-8 rounded-lg border border-[#2a3530] bg-[#1b2320] text-[#eef2f0] hover:border-teal-400/50 inline-flex items-center justify-center"
+                className="h-8 w-8 shrink-0 rounded-lg border border-indigo-500/30 bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25 flex items-center justify-center"
               >
-                <ArrowDown className="h-3.5 w-3.5" />
+                <ArrowDown className="h-4 w-4" />
               </button>
 
+              {/* Live Tail Play/Pause (Emerald / Amber) */}
               <button
                 type="button"
                 onClick={() => setAutoScroll((v) => !v)}
                 aria-pressed={autoScroll}
-                title={autoScroll ? 'Pause live tail' : 'Resume live tail'}
-                className={`h-8 w-8 sm:w-auto sm:px-2 rounded-lg border text-[11px] font-semibold inline-flex items-center justify-center gap-1 ${
+                aria-label={autoScroll ? 'Pause live scroll' : 'Resume live scroll'}
+                title={autoScroll ? 'Live Auto-Scroll ON' : 'Live Auto-Scroll Paused'}
+                className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
                   autoScroll
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                    : 'border-[#2a3530] bg-[#1b2320] text-[#94a39c]'
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
+                    : 'border-amber-400/60 bg-amber-500/20 text-amber-300'
                 }`}
               >
-                {autoScroll ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-                <span className="hidden md:inline">{autoScroll ? 'Live' : 'Paused'}</span>
+                {autoScroll ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
               </button>
 
+              {/* Filter / Search (Cyan) */}
               <button
                 type="button"
                 onClick={() => setFsSearchOpen((v) => !v)}
                 aria-pressed={fsSearchOpen}
-                title="Filter & wrap tools"
-                className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center ${
-                  fsSearchOpen || logSearch || logFilter !== 'all'
-                    ? 'border-teal-500/40 bg-teal-500/15 text-teal-300'
-                    : 'border-[#2a3530] bg-[#1b2320] text-[#94a39c]'
+                aria-label="Filter & Search"
+                title="Filter & Search"
+                className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
+                  fsSearchOpen || logSearch || (!chatMode && logFilter !== 'all')
+                    ? 'border-cyan-400 bg-cyan-500/25 text-cyan-300'
+                    : 'border-cyan-500/25 bg-cyan-500/10 text-cyan-400/80 hover:text-cyan-300'
                 }`}
               >
                 <Search className="h-3.5 w-3.5" />
               </button>
 
-              {state.role !== 'viewer' && (
+              {/* Word Wrap (Violet) */}
+              {!chatMode && (
+                <button
+                  type="button"
+                  onClick={() => setWordWrap((v) => !v)}
+                  aria-pressed={wordWrap}
+                  aria-label="Toggle Word Wrap"
+                  title="Toggle Word Wrap"
+                  className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
+                    wordWrap
+                      ? 'border-purple-400 bg-purple-500/25 text-purple-300'
+                      : 'border-purple-500/25 bg-purple-500/10 text-purple-400/80'
+                  }`}
+                >
+                  <WrapText className="h-3.5 w-3.5" />
+                </button>
+              )}
+
+              {/* Quick Commands Drawer (Gold/Amber) */}
+              {!chatMode && state.role !== 'viewer' && (
                 <button
                   type="button"
                   onClick={() => setFsQuickOpen((v) => !v)}
                   aria-pressed={fsQuickOpen}
-                  title="Toggle quick commands"
-                  className={`h-8 w-8 rounded-lg border inline-flex items-center justify-center ${
+                  aria-label="Quick Commands"
+                  title="Quick Commands"
+                  className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
                     fsQuickOpen
-                      ? 'border-sky-500/40 bg-sky-500/15 text-sky-300'
-                      : 'border-[#2a3530] bg-[#1b2320] text-[#94a39c]'
+                      ? 'border-amber-400 bg-amber-500/25 text-amber-300'
+                      : 'border-amber-500/25 bg-amber-500/10 text-amber-400/80 hover:text-amber-300'
                   }`}
                 >
                   <Zap className="h-3.5 w-3.5" />
                 </button>
               )}
 
+              {/* Small Refresh (Blue) */}
               <button
                 type="button"
                 onClick={onRefresh}
-                title="Refresh logs"
                 aria-label="Refresh logs"
-                className="h-8 w-8 rounded-lg border border-[#2a3530] bg-[#1b2320] text-[#eef2f0] hover:border-teal-400/50 inline-flex items-center justify-center"
+                title="Refresh"
+                className="h-8 w-8 shrink-0 rounded-lg border border-blue-500/35 bg-blue-500/15 text-blue-300 hover:bg-blue-500/25 flex items-center justify-center"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               </button>
+            </div>
 
+            {/* Pinned Exit Fullscreen (Rose/Crimson) */}
+            <div className="shrink-0 pl-1.5 border-l border-[#232c28]">
               <button
                 type="button"
                 onClick={() => setExpanded(false)}
                 aria-label="Exit full-screen console"
-                className="h-8 px-2.5 rounded-lg border border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 text-xs font-bold inline-flex items-center gap-1"
+                title="Exit Fullscreen"
+                className="h-8 w-8 rounded-lg border border-rose-500/45 bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 flex items-center justify-center"
               >
-                <Minimize2 className="h-3.5 w-3.5" />
-                <span>Exit</span>
+                <Minimize2 className="h-4 w-4" />
               </button>
             </div>
           </div>
 
           {fsSearchOpen && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <div className="relative flex-1 min-w-[140px]">
                 <Search className="h-3.5 w-3.5 text-[#7a857f] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={logSearch}
                   onChange={(e) => setLogSearch(e.target.value)}
-                  placeholder="Search full-screen logs..."
-                  className="w-full h-8 rounded-lg border border-[#2a3530] bg-[#0b0e0d] pl-8 pr-3 text-xs text-white focus:outline-none focus:border-teal-400"
+                  placeholder={chatMode ? 'Search chat messages...' : 'Search logs...'}
+                  className="w-full h-8 rounded-lg border border-[#2a3530] bg-[#0b0e0d] pl-8 pr-3 text-xs text-white focus:outline-none focus:border-cyan-400"
                 />
               </div>
-              <div className="flex items-center gap-1 rounded-lg bg-[#0b0e0d] p-0.5 border border-[#232c28]">
-                {(['all', 'error', 'warn', 'chat', 'info'] as const).map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setLogFilter(lvl)}
-                    className={`px-2 py-1 rounded text-[11px] font-semibold capitalize ${
-                      logFilter === lvl ? 'bg-[#1b2320] text-white' : 'text-[#8da096]'
-                    }`}
-                  >
-                    {lvl}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setWordWrap((v) => !v)}
-                aria-pressed={wordWrap}
-                className={`h-8 px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 ${
-                  wordWrap
-                    ? 'border-teal-500/40 bg-teal-500/15 text-teal-300'
-                    : 'border-[#2a3530] bg-[#1b2320] text-[#94a39c]'
-                }`}
-              >
-                <WrapText className="h-3.5 w-3.5" />
-                <span>Wrap</span>
-              </button>
+              {!chatMode && (
+                <div className="flex items-center gap-0.5 rounded-lg bg-[#0b0e0d] p-0.5 border border-[#232c28]">
+                  {(['all', 'error', 'warn', 'chat', 'info'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setLogFilter(lvl)}
+                      className={`px-2 py-1 rounded text-[11px] font-semibold capitalize ${
+                        logFilter === lvl ? 'bg-[#1b2320] text-white' : 'text-[#8da096]'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Full-Height Terminal Logs */}
+        {/* Full-Height Logs OR Texting Chat Feed */}
         <div className="relative flex-1 min-h-0 bg-[#0b0e0d]">
-          {renderLogLines()}
+          {renderViewportContent()}
           {renderJumpFloating()}
         </div>
 
-        {/* Pinned Bottom Command Dock */}
+        {/* Pinned Bottom Dock */}
         <div className="shrink-0 bg-[#111615] border-t border-[#232c28] p-2.5 sm:p-3 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2">
-          {fsQuickOpen && state.role !== 'viewer' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          {!chatMode && fsQuickOpen && state.role !== 'viewer' && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {[...SERVER_QUICK_CMDS, ...BEDROCK_QUICK_CMDS].map((cmd) => (
                 <button
                   key={cmd}
@@ -634,7 +755,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         aria-label="Server overview"
         className="shrink-0 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28]"
       >
-        {/* Compact Phone Summary (<768px) to maximize static console room */}
+        {/* Compact Phone Summary (<768px) */}
         <div className="md:hidden px-3 py-2 grid grid-cols-3 gap-2 text-xs">
           <div className="min-w-0">
             <div className="text-[10px] font-semibold text-[#525c57] dark:text-[#94a39c]">Players</div>
@@ -660,7 +781,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
         {/* Desktop 3-Zone Overview Strip (>=768px) */}
         <div className="hidden md:grid md:grid-cols-3 divide-x divide-[#e2e5df] dark:divide-[#232c28]">
-          {/* Zone 1: Players & Idle Mode */}
+          {/* Zone 1 */}
           <div className="p-3.5 flex flex-col justify-between gap-2">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -712,7 +833,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             </div>
           </div>
 
-          {/* Zone 2: Performance & VM RAM */}
+          {/* Zone 2 */}
           <div className="p-3.5 flex flex-col justify-between gap-2">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -757,7 +878,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             </div>
           </div>
 
-          {/* Zone 3: Backups & Drive Sync */}
+          {/* Zone 3 */}
           <div className="p-3.5 flex flex-col justify-between gap-2">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -791,49 +912,69 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         </div>
       </section>
 
-      {/* Flexing Static-Container Live Console Card */}
+      {/* Flexing Static-Container Live Console / Chat Card */}
       <section
         aria-label="Live server console"
         className="flex-1 min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
       >
-        {/* Clean Toolbar */}
+        {/* Clean Toolbar with Chat Mode Toggle */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+            {/* Chat Mode Toggle Button */}
             <button
               type="button"
-              onClick={() => onAction('toggle_ab')}
-              aria-pressed={state.auto_backup}
-              className={`min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                state.auto_backup
-                  ? 'border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+              onClick={() => setChatMode((v) => !v)}
+              aria-pressed={chatMode}
+              title="Toggle Server Chat Mode (shows player chat only & sends via say)"
+              className={`shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                chatMode
+                  ? 'border-sky-500 bg-sky-600 text-white shadow-xs'
+                  : 'border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25'
               }`}
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Auto-Backup</span>
-              <span>{state.auto_backup ? 'ON' : 'OFF'}</span>
+              <MessageCircle className="h-3.5 w-3.5" />
+              <span>{chatMode ? 'Chat ON' : 'Chat'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onAction('toggle_rev')}
-              aria-pressed={state.newest_top}
-              className={`min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                state.newest_top
-                  ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0]'
-              }`}
-            >
-              <ArrowUpDown className="h-3 w-3" />
-              <span>{state.newest_top ? 'Newest' : 'Old->New'}</span>
-            </button>
+            {!chatMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onAction('toggle_ab')}
+                  aria-pressed={state.auto_backup}
+                  className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    state.auto_backup
+                      ? 'border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
+                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Auto-Backup</span>
+                  <span>{state.auto_backup ? 'ON' : 'OFF'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onAction('toggle_rev')}
+                  aria-pressed={state.newest_top}
+                  className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    state.newest_top
+                      ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0]'
+                  }`}
+                >
+                  <ArrowUpDown className="h-3 w-3" />
+                  <span>{state.newest_top ? 'Newest' : 'Old->New'}</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
               onClick={() => setAutoScroll((v) => !v)}
               aria-pressed={autoScroll}
               title="Toggle automatic scroll-to-latest"
-              className={`min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                 autoScroll
                   ? 'border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
                   : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
@@ -843,73 +984,79 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               <span>{autoScroll ? 'Live' : 'Paused'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setWordWrap((v) => !v)}
-              aria-pressed={wordWrap}
-              title="Toggle line wrapping"
-              className={`min-h-[34px] hidden sm:inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                wordWrap
-                  ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
-              }`}
-            >
-              <WrapText className="h-3.5 w-3.5" />
-            </button>
+            {!chatMode && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setWordWrap((v) => !v)}
+                  aria-pressed={wordWrap}
+                  title="Toggle line wrapping"
+                  className={`shrink-0 min-h-[34px] hidden sm:inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    wordWrap
+                      ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+                  }`}
+                >
+                  <WrapText className="h-3.5 w-3.5" />
+                </button>
 
-            <button
-              type="button"
-              onClick={() => setShowLineNums((v) => !v)}
-              aria-pressed={showLineNums}
-              title="Toggle line numbers"
-              className={`min-h-[34px] hidden sm:inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                showLineNums
-                  ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
-              }`}
-            >
-              <Hash className="h-3.5 w-3.5" />
-            </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLineNums((v) => !v)}
+                  aria-pressed={showLineNums}
+                  title="Toggle line numbers"
+                  className={`shrink-0 min-h-[34px] hidden sm:inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    showLineNums
+                      ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+                  }`}
+                >
+                  <Hash className="h-3.5 w-3.5" />
+                </button>
 
-            {onChangeLogLinesLimit && (
-              <select
-                aria-label="Console history lines"
-                value={logLinesLimit}
-                onChange={(e) => onChangeLogLinesLimit(Number(e.target.value))}
-                className="min-h-[34px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-mono font-semibold text-[#141816] dark:text-[#eef2f0] cursor-pointer"
-              >
-                {LINE_LIMIT_OPTIONS.map((cnt) => (
-                  <option key={cnt} value={cnt}>
-                    {cnt}L
-                  </option>
-                ))}
-              </select>
+                {onChangeLogLinesLimit && (
+                  <select
+                    aria-label="Console history lines"
+                    value={logLinesLimit}
+                    onChange={(e) => onChangeLogLinesLimit(Number(e.target.value))}
+                    className="shrink-0 min-h-[34px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-mono font-semibold text-[#141816] dark:text-[#eef2f0] cursor-pointer"
+                  >
+                    {LINE_LIMIT_OPTIONS.map((cnt) => (
+                      <option key={cnt} value={cnt}>
+                        {cnt}L
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </>
             )}
 
             <button
               type="button"
               onClick={handleCopyLogs}
-              title="Copy visible console lines"
-              className="min-h-[34px] hidden md:inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+              title={chatMode ? 'Copy chat transcript' : 'Copy visible console lines'}
+              className="shrink-0 min-h-[34px] hidden md:inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
             >
               {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
             </button>
 
-            <button
-              type="button"
-              onClick={handleDownloadLogs}
-              title="Download visible console as .log"
-              className="min-h-[34px] hidden md:inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
-            >
-              <Download className="h-3.5 w-3.5" />
-            </button>
+            {!chatMode && (
+              <button
+                type="button"
+                onClick={handleDownloadLogs}
+                title="Download visible console as .log"
+                className="shrink-0 min-h-[34px] hidden md:inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => setExpanded(true)}
               aria-expanded={expanded}
-              title="Open distraction-free full-screen console"
-              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-teal-600/35 bg-teal-50 dark:bg-teal-500/15 px-2.5 sm:px-3 py-1 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 transition-colors whitespace-nowrap"
+              title="Open distraction-free full-screen view"
+              className="shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-teal-600/35 bg-teal-50 dark:bg-teal-500/15 px-2.5 sm:px-3 py-1 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 transition-colors whitespace-nowrap"
             >
               <Maximize2 className="h-3.5 w-3.5" />
               <span>Expand</span>
@@ -922,58 +1069,62 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               <Search className="h-3.5 w-3.5 text-[#7a857f] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="search"
-                aria-label="Filter console logs"
+                aria-label={chatMode ? 'Search chat messages' : 'Filter console logs'}
                 value={logSearch}
                 onChange={(e) => setLogSearch(e.target.value)}
-                placeholder="Filter..."
+                placeholder={chatMode ? 'Search chat...' : 'Filter...'}
                 className="w-full min-h-[34px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#0b0e0d] pl-8 pr-2.5 py-1 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none"
               />
             </div>
 
-            <div className="flex items-center gap-0.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28] shrink-0">
-              {(['all', 'error', 'warn', 'chat', 'info'] as const).map((lvl) => (
-                <button
-                  key={lvl}
-                  type="button"
-                  onClick={() => setLogFilter(lvl)}
-                  className={`min-h-[28px] rounded-lg px-2 py-0.5 text-[11px] font-semibold capitalize transition-colors ${
-                    logFilter === lvl
-                      ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
-                      : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
-                  }`}
-                >
-                  {lvl}
-                </button>
-              ))}
-            </div>
+            {!chatMode && (
+              <div className="flex items-center gap-0.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28] shrink-0">
+                {(['all', 'error', 'warn', 'chat', 'info'] as const).map((lvl) => (
+                  <button
+                    key={lvl}
+                    type="button"
+                    onClick={() => setLogFilter(lvl)}
+                    className={`min-h-[28px] rounded-lg px-2 py-0.5 text-[11px] font-semibold capitalize transition-colors ${
+                      logFilter === lvl
+                        ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
+                        : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                    }`}
+                  >
+                    {lvl}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Flexing Charcoal Terminal Viewport (scrolls internally, never pushes page) */}
+        {/* Flexing Charcoal Terminal OR Messaging Chat Viewport */}
         <div className="relative flex-1 min-h-0 bg-[#111615]">
-          {renderLogLines()}
+          {renderViewportContent()}
           {renderJumpFloating()}
         </div>
 
-        {/* Log Stats Bar */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-t border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-1.5 text-[11px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
-          <div>
-            Showing {filteredLines.length}/{rawLines.length} ({state.logs?.total ?? rawLines.length} total) ·{' '}
-            <span className="font-semibold text-rose-700 dark:text-rose-400">Err:{state.logs?.err ?? 0}</span> ·{' '}
-            <span className="font-semibold text-amber-700 dark:text-amber-300">Warn:{state.logs?.warn ?? 0}</span> ·{' '}
-            <span className="text-[#141816] dark:text-[#eef2f0]">Info:{state.logs?.info ?? 0}</span>
+        {/* Log Stats Bar (compact) */}
+        {!chatMode && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-t border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-1.5 text-[11px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
+            <div>
+              Showing {filteredLines.length}/{rawLines.length} ({state.logs?.total ?? rawLines.length} total) ·{' '}
+              <span className="font-semibold text-rose-700 dark:text-rose-400">Err:{state.logs?.err ?? 0}</span> ·{' '}
+              <span className="font-semibold text-amber-700 dark:text-amber-300">Warn:{state.logs?.warn ?? 0}</span> ·{' '}
+              <span className="text-[#141816] dark:text-[#eef2f0]">Info:{state.logs?.info ?? 0}</span>
+            </div>
+            {(logSearch || logFilter !== 'all') && (
+              <span className="font-semibold text-teal-700 dark:text-teal-400">Filtered: {filteredLines.length}</span>
+            )}
           </div>
-          {(logSearch || logFilter !== 'all') && (
-            <span className="font-semibold text-teal-700 dark:text-teal-400">Filtered: {filteredLines.length}</span>
-          )}
-        </div>
+        )}
 
-        {/* Pinned Static Bottom Command & Quick Action Dock */}
-        <div className="shrink-0 p-2.5 sm:p-3 space-y-2 bg-white dark:bg-[#151b19]">
+        {/* Pinned Static Bottom Command / Chat Composer & Quick Actions */}
+        <div className="shrink-0 p-2.5 sm:p-3 space-y-2 bg-white dark:bg-[#151b19] border-t border-[#e2e5df] dark:border-[#232c28]">
           {renderCommandBar(false)}
 
-          {state.role !== 'viewer' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {!chatMode && state.role !== 'viewer' && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {SERVER_QUICK_CMDS.map((cmd) => (
                 <button
                   key={cmd}

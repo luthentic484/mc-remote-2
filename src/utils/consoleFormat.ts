@@ -156,3 +156,65 @@ export function getCommandSuggestions(input: string, maxResults = 6): string[] {
   }
   return [...starts, ...contains].slice(0, maxResults);
 }
+
+export interface ParsedChatMessage {
+  id: string;
+  timestamp: string;
+  sender: string;
+  text: string;
+  isSelf: boolean;
+  bedrock: boolean;
+  raw: string;
+}
+
+/**
+ * Extract only genuine in-game player chat (`<Player> text`) and `[Server]` `/say` messages,
+ * ignoring server lifecycle, spark, save, and console echo noise.
+ */
+export function parseChatLogLine(line: string, indexHint = 0): ParsedChatMessage | null {
+  const cleanLine = String(line || '').replace(/§[0-9a-fk-or]/gi, '').trim();
+  if (!cleanLine) return null;
+
+  const { timestamp, source, message } = parseLogLineParts(cleanLine);
+  if (source.includes('Panel/INFO') || message.startsWith('>')) {
+    return null;
+  }
+
+  const tsClean = timestamp ? timestamp.replace(/^\[|\]$/g, '') : '';
+  const body = message.replace(/^\[CHAT\]\s*/i, '').replace(/^\[Not Secure\]\s*/i, '').trim();
+
+  // Incoming player chat: `<PlayerName> hello`
+  const playerMatch = /^<([A-Za-z0-9_.]{1,32})>\s+([\s\S]+)$/.exec(body);
+  if (playerMatch) {
+    const sender = playerMatch[1];
+    const text = playerMatch[2].trim();
+    if (!text) return null;
+    return {
+      id: `p-${indexHint}-${sender}-${tsClean}`,
+      timestamp: tsClean,
+      sender,
+      text,
+      isSelf: false,
+      bedrock: isBedrockPlayer(sender),
+      raw: line,
+    };
+  }
+
+  // Outgoing `/say` server message: `[Server] hello` or `[Rcon] hello`
+  const serverMatch = /^\[(?:Server|Rcon)\]\s+([\s\S]+)$/i.exec(body);
+  if (serverMatch) {
+    const text = serverMatch[1].trim();
+    if (!text) return null;
+    return {
+      id: `s-${indexHint}-${tsClean}`,
+      timestamp: tsClean,
+      sender: 'You (Server)',
+      text,
+      isSelf: true,
+      bedrock: false,
+      raw: line,
+    };
+  }
+
+  return null;
+}

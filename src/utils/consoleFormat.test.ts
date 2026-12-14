@@ -11,6 +11,7 @@ import {
   getTpsColorClass,
   getMsptColorClass,
   getCommandSuggestions,
+  parseChatLogLine,
 } from './consoleFormat';
 
 test('classifyLogLine detects error, warn, success, chat, and info lines', () => {
@@ -81,4 +82,27 @@ test('getCommandSuggestions returns prefix and substring command matches cleanly
   assert.equal(wl.includes('whitelist list'), true);
   const geyser = getCommandSuggestions('geyser');
   assert.deepEqual(geyser, ['geyser version', 'geyser reload']);
+});
+
+test('parseChatLogLine isolates only in-game player chat and server /say lines', () => {
+  const incoming = parseChatLogLine('[21:05:18] [Server thread/INFO]: [CHAT] <Luth> hello everyone');
+  assert.ok(incoming);
+  assert.equal(incoming!.sender, 'Luth');
+  assert.equal(incoming!.text, 'hello everyone');
+  assert.equal(incoming!.isSelf, false);
+  assert.equal(incoming!.bedrock, false);
+
+  const bedrockMsg = parseChatLogLine('[21:07:22] [Server thread/INFO]: [Not Secure] <.Nav_desu> joining from phone');
+  assert.ok(bedrockMsg);
+  assert.equal(bedrockMsg!.sender, '.Nav_desu');
+  assert.equal(bedrockMsg!.bedrock, true);
+
+  const serverSay = parseChatLogLine('[21:08:00] [Server thread/INFO]: [Server] Meet at spawn');
+  assert.ok(serverSay);
+  assert.equal(serverSay!.isSelf, true);
+  assert.equal(serverSay!.text, 'Meet at spawn');
+
+  assert.equal(parseChatLogLine('[21:11:30] [Server thread/WARN]: Can\'t keep up!'), null);
+  assert.equal(parseChatLogLine('[21:15:00] [AutoBackup/INFO]: Saved the game'), null);
+  assert.equal(parseChatLogLine('[21:16:00] [Panel/INFO]: > say hi'), null);
 });

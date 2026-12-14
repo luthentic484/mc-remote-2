@@ -52,9 +52,12 @@ test('demoSimulation starts ONLINE with Java and Bedrock players and ticks metri
 test('applyDemoAction handles commands, kick/ban, toggles, backup, and stop_sync', () => {
   let store = createInitialDemoStore();
 
-  // Command stripping leading slash
+  // Command stripping leading slash + /say chat echo
   const cmdRes = applyDemoAction(store, 'cmd', '/tps');
   store = cmdRes.store;
+  const sayRes = applyDemoAction(store, 'cmd', 'say meet at spawn');
+  store = sayRes.store;
+  assert.equal(sayRes.store.state.logs.lines.at(-1)?.includes('[Server] meet at spawn'), true);
   assert.match(cmdRes.response.msg, /tps/);
   assert.ok(store.state.logs.lines.some((l) => l.includes('TPS from last')));
 

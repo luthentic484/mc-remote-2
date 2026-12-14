@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Eye,
+  History,
   Link2,
   RefreshCw,
   WifiOff,
@@ -25,6 +26,12 @@ import type {
   TabId,
 } from './types/server';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
+import {
+  formatSnapshotAge,
+  loadCachedSnapshot,
+  saveCachedSnapshot,
+  type CachedServerSnapshot,
+} from './utils/offlineSnapshotCache';
 import {
   fetchLedger,
   fetchPlayerDetail,
@@ -145,6 +152,47 @@ export default function App() {
   const [relinking, setRelinking] = useState(false);
   const [consoleExpanded, setConsoleExpanded] = useState(false);
 
+  const cachedSnapshotRef = useRef<CachedServerSnapshot | null>(loadCachedSnapshot());
+  const [cachedSnapshotState, setCachedSnapshotState] = useState<CachedServerSnapshot | null>(
+    () => cachedSnapshotRef.current,
+  );
+  const [lastLiveAt, setLastLiveAt] = useState<string | null>(
+    () => cachedSnapshotRef.current?.recordedAt ?? null,
+  );
+  const [isCachedOffline, setIsCachedOffline] = useState(false);
+
+  const persistSnapshotPatch = useCallback(
+    (patch: Partial<CachedServerSnapshot>, apiUrl?: string) => {
+      const prev = cachedSnapshotRef.current;
+      const nextState = patch.state ?? prev?.state;
+      if (!nextState) return;
+      const merged: CachedServerSnapshot = {
+        ...prev,
+        ...patch,
+        state: nextState,
+        recordedAt: patch.recordedAt ?? prev?.recordedAt ?? new Date().toISOString(),
+        apiUrl: apiUrl ?? prev?.apiUrl,
+      };
+      cachedSnapshotRef.current = merged;
+      setCachedSnapshotState(merged);
+      saveCachedSnapshot(merged);
+    },
+    [],
+  );
+
+  const hydrateFromCachedSnapshot = useCallback((snap: CachedServerSnapshot) => {
+    setRealState(snap.state);
+    if (snap.playersOverview) setRealPlayersOverview(snap.playersOverview);
+    if (snap.radar) setRealRadar(snap.radar);
+    if (snap.spark) setRealSpark(snap.spark);
+    if (snap.settings) setRealSettings(snap.settings);
+    if (snap.snapshots) setRealSnapshots(snap.snapshots);
+    if (snap.schedules) setRealSchedules(snap.schedules);
+    if (snap.ledger) setRealLedger(snap.ledger);
+    setLastLiveAt(snap.recordedAt);
+    setIsCachedOffline(true);
+  }, []);
+
   const pollingPausedRef = useRef(false);
   const sessionPinRef = useRef<string | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
@@ -171,6 +219,10 @@ export default function App() {
       );
       pollingPausedRef.current = false;
       setStoppedCleanlyBanner(null);
+      const snap = cachedSnapshotRef.current;
+      if (snap?.state) {
+        hydrateFromCachedSnapshot(snap);
+      }
       setConnection({
         mode: 'real',
         apiUrl: hashParsed.apiUrl,
@@ -195,11 +247,41 @@ export default function App() {
       const role = params.get('demoRole') === 'viewer' ? 'viewer' : 'admin';
       setDemoStore({ ...init, state: { ...init.state, role } });
       setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+      return;
     }
-  }, []);
+
+    // Reopen last recorded dashboard snapshot independently when Cloudflare / Colab are offline
+    const cached = cachedSnapshotRef.current;
+    if (cached?.state) {
+      hydrateFromCachedSnapshot(cached);
+      if (savedMeta?.apiUrl && savedMeta?.token) {
+        pollingPausedRef.current = false;
+        setConnection({
+          mode: 'real',
+          apiUrl: savedMeta.apiUrl,
+          token: savedMeta.token,
+          gistId: savedMeta.gistId,
+        });
+      } else {
+        pollingPausedRef.current = true;
+        setConnection({
+          mode: 'real',
+          apiUrl: cached.apiUrl || 'offline://cached',
+          token: '',
+          gistId: savedMeta?.gistId,
+        });
+      }
+    }
+  }, [hydrateFromCachedSnapshot]);
 
   const pollRealState = useCallback(async (conn: ActiveConnection, isManual = false) => {
-    if (conn.mode !== 'real' || pollingPausedRef.current) return;
+    if (conn.mode !== 'real') return;
+    if (conn.apiUrl === 'offline://cached') {
+      setIsCachedOffline(true);
+      if (isManual) setRefreshingState(false);
+      return;
+    }
+    if (pollingPausedRef.current && !isManual) return;
     pollAbortRef.current?.abort();
     const ctrl = new AbortController();
     pollAbortRef.current = ctrl;
@@ -209,13 +291,20 @@ export default function App() {
     try {
       const next = await fetchServerState(conn.apiUrl, conn.token, ctrl.signal, consoleLinesRef.current);
       if (seq !== pollSeqRef.current) return;
+      const nowIso = new Date().toISOString();
       setRealState(next);
+      setLastLiveAt(nowIso);
+      setIsCachedOffline(false);
       setPollError(null);
+      persistSnapshotPatch({ state: next, recordedAt: nowIso }, conn.apiUrl);
     } catch (err) {
       if (ctrl.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
         return;
       }
       if (seq !== pollSeqRef.current) return;
+      if (cachedSnapshotRef.current?.state) {
+        setIsCachedOffline(true);
+      }
       setPollError(
         err instanceof Error
           ? err.message
@@ -226,7 +315,7 @@ export default function App() {
         setRefreshingState(false);
       }
     }
-  }, []);
+  }, [persistSnapshotPatch]);
 
   // 3000ms polling loop (or 3000ms demo simulation tick)
   useEffect(() => {
@@ -254,122 +343,146 @@ export default function App() {
   }, [connection, pollRealState]);
 
   const loadSettings = useCallback(async () => {
-    if (!connection || connection.mode === 'demo') return;
+    if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
     setLoadingSettings(true);
     try {
       const data = await fetchServerSettings(connection.apiUrl, connection.token);
       setRealSettings(data);
+      persistSnapshotPatch({ settings: data }, connection.apiUrl);
     } catch (err) {
-      showNotice(
-        err instanceof Error ? err.message : 'Failed to load server settings',
-        '#ef4444',
-      );
+      if (!cachedSnapshotRef.current?.settings) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to load server settings',
+          '#ef4444',
+        );
+      }
     } finally {
       setLoadingSettings(false);
     }
-  }, [connection, showNotice]);
+  }, [connection, showNotice, persistSnapshotPatch]);
 
   const loadSnapshots = useCallback(async () => {
-    if (!connection || connection.mode === 'demo') return;
+    if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
     setLoadingSnapshots(true);
     try {
       const data = await fetchSnapshots(connection.apiUrl, connection.token);
-      setRealSnapshots(data.snapshots ?? []);
+      const list = data.snapshots ?? [];
+      setRealSnapshots(list);
+      persistSnapshotPatch({ snapshots: list }, connection.apiUrl);
     } catch (err) {
-      showNotice(
-        err instanceof Error ? err.message : 'Failed to load Drive snapshots',
-        '#ef4444',
-      );
+      if (!cachedSnapshotRef.current?.snapshots?.length) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to load Drive snapshots',
+          '#ef4444',
+        );
+      }
     } finally {
       setLoadingSnapshots(false);
     }
-  }, [connection, showNotice]);
+  }, [connection, showNotice, persistSnapshotPatch]);
 
   const loadPlayersOverview = useCallback(async () => {
-    if (!connection || connection.mode === 'demo') return;
+    if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
     setLoadingPlayersOverview(true);
     try {
       const data = await fetchPlayersOverview(connection.apiUrl, connection.token);
       setRealPlayersOverview(data);
+      persistSnapshotPatch({ playersOverview: data }, connection.apiUrl);
     } catch (err) {
-      showNotice(
-        err instanceof Error ? err.message : 'Failed to load player directory',
-        '#ef4444',
-      );
+      if (!cachedSnapshotRef.current?.playersOverview) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to load player directory',
+          '#ef4444',
+        );
+      }
     } finally {
       setLoadingPlayersOverview(false);
     }
-  }, [connection, showNotice]);
+  }, [connection, showNotice, persistSnapshotPatch]);
 
   const loadSpark = useCallback(
     async (live = false) => {
-      if (!connection || connection.mode === 'demo') return;
+      if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
       setLoadingSpark(true);
       try {
         const data = await fetchSparkReport(connection.apiUrl, connection.token, live);
         setRealSpark(data);
+        persistSnapshotPatch({ spark: data }, connection.apiUrl);
       } catch (err) {
-        showNotice(
-          err instanceof Error ? err.message : 'Failed to fetch Spark metrics',
-          '#ef4444',
-        );
+        if (!cachedSnapshotRef.current?.spark) {
+          showNotice(
+            err instanceof Error ? err.message : 'Failed to fetch Spark metrics',
+            '#ef4444',
+          );
+        }
       } finally {
         setLoadingSpark(false);
       }
     },
-    [connection, showNotice],
+    [connection, showNotice, persistSnapshotPatch],
   );
 
   const loadRadar = useCallback(
     async (syncLive = false) => {
-      if (!connection || connection.mode === 'demo') return;
+      if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
       setLoadingRadar(true);
       try {
         const data = await fetchRadar(connection.apiUrl, connection.token, syncLive);
         setRealRadar(data);
+        persistSnapshotPatch({ radar: data }, connection.apiUrl);
       } catch (err) {
-        showNotice(
-          err instanceof Error ? err.message : 'Failed to load world radar',
-          '#ef4444',
-        );
+        if (!cachedSnapshotRef.current?.radar) {
+          showNotice(
+            err instanceof Error ? err.message : 'Failed to load world radar',
+            '#ef4444',
+          );
+        }
       } finally {
         setLoadingRadar(false);
       }
     },
-    [connection, showNotice],
+    [connection, showNotice, persistSnapshotPatch],
   );
 
   const loadLedger = useCallback(
     async (player = '', action = 'all') => {
-      if (!connection || connection.mode === 'demo') return;
+      if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
       setLoadingLedger(true);
       try {
         const data = await fetchLedger(connection.apiUrl, connection.token, { player, action });
         setRealLedger(data);
+        if (!player && action === 'all') {
+          persistSnapshotPatch({ ledger: data }, connection.apiUrl);
+        }
       } catch (err) {
-        showNotice(
-          err instanceof Error ? err.message : 'Failed to query Ledger audit database',
-          '#ef4444',
-        );
+        if (!cachedSnapshotRef.current?.ledger) {
+          showNotice(
+            err instanceof Error ? err.message : 'Failed to query Ledger audit database',
+            '#ef4444',
+          );
+        }
       } finally {
         setLoadingLedger(false);
       }
     },
-    [connection, showNotice],
+    [connection, showNotice, persistSnapshotPatch],
   );
 
   const loadSchedules = useCallback(async () => {
-    if (!connection || connection.mode === 'demo') return;
+    if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
     try {
       const data = await fetchSchedules(connection.apiUrl, connection.token);
       setRealSchedules(data);
+      persistSnapshotPatch({ schedules: data }, connection.apiUrl);
     } catch (err) {
-      showNotice(
-        err instanceof Error ? err.message : 'Failed to load scheduled tasks',
-        '#ef4444',
-      );
+      if (!cachedSnapshotRef.current?.schedules) {
+        showNotice(
+          err instanceof Error ? err.message : 'Failed to load scheduled tasks',
+          '#ef4444',
+        );
+      }
     }
-  }, [connection, showNotice]);
+  }, [connection, showNotice, persistSnapshotPatch]);
 
   const handleInspectPlayer = useCallback(
     async (player: { uuid?: string; name?: string; sync?: boolean }) => {
@@ -385,18 +498,48 @@ export default function App() {
         }
         return;
       }
+
+      const cachedDetails = cachedSnapshotRef.current?.playerDetails ?? {};
+      const cachedMatch =
+        (player.uuid ? cachedDetails[player.uuid.toLowerCase()] : undefined) ??
+        (player.name ? cachedDetails[`name:${player.name.toLowerCase()}`] : undefined);
+
+      if (connection.apiUrl === 'offline://cached') {
+        if (cachedMatch) {
+          setInspectorDetail(cachedMatch);
+        } else {
+          setInspectorDetail(null);
+          setInspectorError('Offline snapshot: open this player while online once to cache their NBT inventory.');
+        }
+        return;
+      }
+
       setInspectorLoading(true);
       try {
         const detail = await fetchPlayerDetail(connection.apiUrl, connection.token, player);
         setInspectorDetail(detail);
+        persistSnapshotPatch(
+          {
+            playerDetails: {
+              ...cachedDetails,
+              [detail.uuid.toLowerCase()]: detail,
+              [`name:${detail.name.toLowerCase()}`]: detail,
+            },
+          },
+          connection.apiUrl,
+        );
       } catch (err) {
-        setInspectorDetail(null);
-        setInspectorError(err instanceof Error ? err.message : 'Failed to read player data');
+        if (cachedMatch) {
+          setInspectorDetail(cachedMatch);
+        } else {
+          setInspectorDetail(null);
+          setInspectorError(err instanceof Error ? err.message : 'Failed to read player data');
+        }
       } finally {
         setInspectorLoading(false);
       }
     },
-    [connection, demoStore],
+    [connection, demoStore, persistSnapshotPatch],
   );
 
   // Fetch tab-specific data on tab visit when connected to real backend
@@ -447,14 +590,20 @@ export default function App() {
     setStoppedCleanlyBanner(null);
     setPollError(null);
     setBridgeError(null);
-    setRealState(null);
-    setRealSettings(null);
-    setRealSnapshots([]);
-    setRealPlayersOverview(null);
-    setRealSpark(null);
-    setRealRadar(null);
-    setRealLedger(null);
-    setRealSchedules(null);
+    setIsCachedOffline(false);
+    const prevSnap = cachedSnapshotRef.current;
+    if (prevSnap?.state) {
+      hydrateFromCachedSnapshot(prevSnap);
+    } else {
+      setRealState(null);
+      setRealSettings(null);
+      setRealSnapshots([]);
+      setRealPlayersOverview(null);
+      setRealSpark(null);
+      setRealRadar(null);
+      setRealLedger(null);
+      setRealSchedules(null);
+    }
     setModSearchResults([]);
     setInspectorOpen(false);
     setInspectorDetail(null);
@@ -486,14 +635,20 @@ export default function App() {
     setStoppedCleanlyBanner(null);
     setPollError(null);
     setBridgeError(null);
-    setRealState(null);
-    setRealSettings(null);
-    setRealSnapshots([]);
-    setRealPlayersOverview(null);
-    setRealSpark(null);
-    setRealRadar(null);
-    setRealLedger(null);
-    setRealSchedules(null);
+    setIsCachedOffline(false);
+    const prevSnap = cachedSnapshotRef.current;
+    if (prevSnap?.state) {
+      hydrateFromCachedSnapshot(prevSnap);
+    } else {
+      setRealState(null);
+      setRealSettings(null);
+      setRealSnapshots([]);
+      setRealPlayersOverview(null);
+      setRealSpark(null);
+      setRealRadar(null);
+      setRealLedger(null);
+      setRealSchedules(null);
+    }
     setModSearchResults([]);
     setInspectorOpen(false);
     setInspectorDetail(null);
@@ -533,6 +688,11 @@ export default function App() {
       return;
     }
 
+    if (connection.apiUrl === 'offline://cached') {
+      showNotice('Viewing offline snapshot — Re-link or connect live bridge to send actions.', '#f59e0b');
+      return;
+    }
+
     setBusyAction(action);
     try {
       if (action === 'start' || action === 'restart') {
@@ -549,11 +709,11 @@ export default function App() {
         pollingPausedRef.current = true;
         pollAbortRef.current?.abort();
         setPollError(null);
-        setRealState((prev) =>
+        const offlineState = (prev: ServerState | null) =>
           prev
             ? {
                 ...prev,
-                status: 'OFFLINE',
+                status: 'OFFLINE' as const,
                 online: 0,
                 players: [],
                 ping_ms: null,
@@ -563,8 +723,13 @@ export default function App() {
                 status_msg: res.msg,
                 status_col: res.col,
               }
-            : prev,
-        );
+            : prev;
+        setRealState((prev) => {
+          const next = offlineState(prev);
+          if (next) persistSnapshotPatch({ state: next, recordedAt: new Date().toISOString() }, connection.apiUrl);
+          return next;
+        });
+        setIsCachedOffline(true);
         setStoppedCleanlyBanner(
           'Stop & Sync triggered — polling paused so Colab can shut down the tunnel cleanly.',
         );
@@ -836,6 +1001,21 @@ export default function App() {
           onToggleTheme={toggleTheme}
           onConnect={handleConnect}
           onStartDemo={handleStartDemo}
+          cachedSnapshot={cachedSnapshotState}
+          onViewCached={() => {
+            if (!cachedSnapshotState?.state) return;
+            hydrateFromCachedSnapshot(cachedSnapshotState);
+            setShowBridgeModal(false);
+            if (!connection) {
+              pollingPausedRef.current = true;
+              setConnection({
+                mode: 'real',
+                apiUrl: cachedSnapshotState.apiUrl || 'offline://cached',
+                token: savedMeta?.token || '',
+                gistId: savedMeta?.gistId,
+              });
+            }
+          }}
           onCancel={connection ? () => setShowBridgeModal(false) : undefined}
         />
       )}
@@ -888,6 +1068,11 @@ export default function App() {
             onToggleTheme={toggleTheme}
             busyAction={busyAction}
             onAction={handleAction}
+            activeTab={activeTab}
+            onSelectTab={(tab) => {
+              if (tab !== 'console') setConsoleExpanded(false);
+              setActiveTab(tab);
+            }}
             hasGist={Boolean(connection.gistId || savedMeta?.gistId)}
             relinking={relinking}
             onRelink={handleRelink}
@@ -1008,31 +1193,58 @@ export default function App() {
           </div>
         )}
 
-        {/* Polling / Connection Error Banner */}
-        {pollError && !stoppedCleanlyBanner && (
+        {/* Offline Snapshot or Connection Error Banner */}
+        {(isCachedOffline || pollError) && !stoppedCleanlyBanner && (
           <div
-            role="alert"
-            className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-700/30 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-4 py-3 text-xs sm:text-sm text-rose-900 dark:text-rose-200"
+            role={isCachedOffline ? 'status' : 'alert'}
+            className={`shrink-0 mx-2.5 sm:mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2 text-xs ${
+              isCachedOffline
+                ? 'border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 text-amber-900 dark:text-amber-200'
+                : 'border-rose-700/30 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 text-rose-900 dark:text-rose-200'
+            }`}
           >
-            <div className="flex items-center gap-2.5">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400" />
-              <span className="font-medium">{pollError}</span>
+            <div className="flex items-center gap-2 min-w-0">
+              {isCachedOffline ? (
+                <History className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+              ) : (
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-700 dark:text-rose-400" />
+              )}
+              <span className="font-medium truncate">
+                {isCachedOffline
+                  ? `Colab / Cloudflare Offline · Hosting snapshot recorded ${
+                      lastLiveAt ? formatSnapshotAge(lastLiveAt) : 'before disconnect'
+                    }`
+                  : pollError}
+              </span>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => pollRealState(connection, true)}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-rose-700/30 dark:border-rose-400/35 bg-white dark:bg-rose-500/20 px-3 py-1 text-xs font-bold text-rose-800 dark:text-rose-100 hover:bg-rose-100 dark:hover:bg-rose-500/30"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Retry</span>
-              </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {connection.apiUrl !== 'offline://cached' && (
+                <button
+                  type="button"
+                  onClick={() => pollRealState(connection, true)}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-amber-700/30 dark:border-amber-400/35 bg-white dark:bg-[#1b2320] px-2.5 py-1 text-xs font-bold text-[#141816] dark:text-[#eef2f0]"
+                >
+                  <RefreshCw className={`h-3 w-3 ${refreshingState ? 'animate-spin' : ''}`} />
+                  <span>Retry</span>
+                </button>
+              )}
+              {(connection.gistId || savedMeta?.gistId) && (
+                <button
+                  type="button"
+                  onClick={handleRelink}
+                  disabled={relinking}
+                  className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-teal-700/30 dark:border-teal-400/35 bg-white dark:bg-[#1b2320] px-2.5 py-1 text-xs font-bold text-teal-800 dark:text-teal-300"
+                >
+                  <RefreshCw className={`h-3 w-3 ${relinking ? 'animate-spin' : ''}`} />
+                  <span>Re-link</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowBridgeModal(true)}
-                className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-3 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]"
+                className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
               >
-                <Link2 className="h-3.5 w-3.5" />
+                <Link2 className="h-3 w-3" />
                 <span>Bridge</span>
               </button>
             </div>

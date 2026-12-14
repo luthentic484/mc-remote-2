@@ -954,6 +954,11 @@ export function applyDemoAction(
         }
       } else if (root === 'floodgate' && (parts[1] ?? '').toLowerCase() === 'firewall') {
         appendLog(`[${ts}] [Floodgate/INFO]: Floodgate firewall active — Playit proxy verified`);
+      } else if (root === 'say') {
+        const sayMsg = clean.slice(3).trim();
+        if (sayMsg) {
+          appendLog(`[${ts}] [Server thread/INFO]: [Server] ${sayMsg}`);
+        }
       } else {
         appendLog(`[${ts}] [Server thread/INFO]: Executed "${clean}"`);
       }

@@ -5,6 +5,7 @@ import {
   EyeOff,
   Fingerprint,
   Github,
+  History,
   KeyRound,
   Link2,
   Moon,
@@ -25,6 +26,7 @@ import {
 import { fetchServerState } from '../utils/apiClient';
 import type { ActiveConnection, SavedBridgeMeta } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
+import { formatSnapshotAge, type CachedServerSnapshot } from '../utils/offlineSnapshotCache';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ConnectBridgeCardProps {
@@ -38,6 +40,8 @@ interface ConnectBridgeCardProps {
     sessionPin?: string,
   ) => void;
   onStartDemo: () => void;
+  cachedSnapshot?: CachedServerSnapshot | null;
+  onViewCached?: () => void;
   onCancel?: () => void;
 }
 
@@ -50,6 +54,8 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   onToggleTheme,
   onConnect,
   onStartDemo,
+  cachedSnapshot = null,
+  onViewCached,
   onCancel,
 }) => {
   const [bridgeTab, setBridgeTab] = useState<BridgeTab>('gist');
@@ -615,6 +621,28 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
         )}
 
         <div className="mt-5 pt-5 border-t border-[#e2e5df] dark:border-[#232c28] space-y-3">
+          {cachedSnapshot?.state && onViewCached && (
+            <button
+              type="button"
+              onClick={onViewCached}
+              className="w-full min-h-[48px] flex items-center justify-between gap-3 rounded-xl border border-amber-500/35 bg-amber-50/75 dark:bg-amber-500/10 px-4 py-2.5 text-left hover:bg-amber-100/70 dark:hover:bg-amber-500/15 transition-colors"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <History className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-[#141816] dark:text-[#eef2f0] truncate">
+                    View Last Recorded Snapshot
+                  </div>
+                  <div className="text-[11px] font-mono text-[#525c57] dark:text-[#94a39c] truncate">
+                    Recorded {formatSnapshotAge(cachedSnapshot.recordedAt)} · {cachedSnapshot.state.status} ({cachedSnapshot.state.online}/{cachedSnapshot.state.max})
+                  </div>
+                </div>
+              </div>
+              <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300 shrink-0">
+                Open
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onStartDemo}
