@@ -309,6 +309,7 @@ export interface RadarResponse {
   players: RadarPlayer[];
   waypoints: Waypoint[];
   regions?: Record<string, [number, number][]>;
+  region_revs?: Record<string, Record<string, number>>;
 }
 
 export interface LedgerEvent {

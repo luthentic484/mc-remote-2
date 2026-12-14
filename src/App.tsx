@@ -35,6 +35,7 @@ import {
 } from './utils/offlineSnapshotCache';
 import {
   fetchLedger,
+  fetchMapTileBlob,
   fetchPlayerDetail,
   fetchPlayersOverview,
   fetchRadar,
@@ -69,6 +70,7 @@ import {
   type DemoStore,
 } from './utils/demoSimulation';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
+import { getCachedMapTile, putCachedMapTile } from './utils/mapTileCache';
 import { useTheme } from './hooks/useTheme';
 import { ConnectBridgeCard } from './components/ConnectBridgeCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -474,6 +476,26 @@ export default function App() {
       }
     },
     [connection, showNotice, persistSnapshotPatch],
+  );
+
+  const loadMapTile = useCallback(
+    async (dim: string, rx: number, rz: number, rev: number): Promise<Blob | null> => {
+      const cached = await getCachedMapTile(dim, rx, rz);
+      if (cached && (rev <= 0 || cached.rev >= rev)) {
+        return cached.blob;
+      }
+      if (!connection || connection.mode !== 'real' || connection.apiUrl === 'offline://cached') {
+        return cached?.blob ?? null;
+      }
+      try {
+        const blob = await fetchMapTileBlob(connection.apiUrl, connection.token, dim, rx, rz, rev);
+        await putCachedMapTile(dim, rx, rz, rev, blob);
+        return blob;
+      } catch {
+        return cached?.blob ?? null;
+      }
+    },
+    [connection],
   );
 
   const loadSchedules = useCallback(async () => {
@@ -1485,6 +1507,8 @@ export default function App() {
                   onAction={handleAction}
                   radar={connection.mode === 'demo' ? getDemoRadar(demoStore) : realRadar}
                   loadingRadar={connection.mode === 'real' && loadingRadar}
+                  mapMode={connection.mode}
+                  onFetchMapTile={loadMapTile}
                   onRefreshRadar={(syncLive, silent) => {
                     if (connection.mode === 'demo') {
                       if (!silent) {

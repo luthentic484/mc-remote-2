@@ -42,6 +42,8 @@ interface PlayersTabProps {
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
   radar?: RadarResponse | null;
   loadingRadar?: boolean;
+  mapMode?: 'real' | 'demo';
+  onFetchMapTile?: (dim: string, rx: number, rz: number, rev: number) => Promise<Blob | null>;
   onRefreshRadar?: (syncLive: boolean, silent?: boolean) => void;
   onSaveWaypoint?: (payload: {
     action: 'add' | 'delete';
@@ -77,6 +79,8 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   onAction,
   radar = null,
   loadingRadar = false,
+  mapMode = 'real',
+  onFetchMapTile,
   onRefreshRadar,
   onSaveWaypoint,
   ledger = null,
@@ -243,6 +247,8 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           loading={loadingRadar}
           serverOnline={!isOffline}
           isViewer={isViewer}
+          mapMode={mapMode}
+          onFetchMapTile={onFetchMapTile}
           onRefresh={onRefreshRadar}
           onSaveWaypoint={onSaveWaypoint}
           onAction={onAction}

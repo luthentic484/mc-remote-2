@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Compass,
   ExternalLink,
+  Grid,
   Home,
   Layers,
   MapPin,
@@ -22,17 +23,20 @@ import {
   getPlayerHeadUrl,
 } from '../utils/playerFormat';
 import {
-  buildBiomeOutlinePixels,
-  deriveSeedOffsets,
+  getVisibleRegions,
   normalizeMapDimension,
-  sampleBiomeAt,
-} from '../utils/biomeMapEngine';
+  pickMapScaleBar,
+  type MapDimension,
+} from '../utils/worldTileMath';
+import { renderSandboxRegionTile } from '../utils/mapTileCache';
 
 interface WorldRadarSectionProps {
   radar: RadarResponse | null;
   loading: boolean;
   serverOnline: boolean;
   isViewer: boolean;
+  mapMode?: 'real' | 'demo';
+  onFetchMapTile?: (dim: string, rx: number, rz: number, rev: number) => Promise<Blob | null>;
   onRefresh: (syncLive: boolean) => void;
   onSaveWaypoint: (req: {
     action: 'add' | 'delete';
@@ -46,46 +50,45 @@ interface WorldRadarSectionProps {
   onAction: (action: ActionName, cmd?: string) => void;
 }
 
-const MIN_SPAN = 24;
-const MAX_SPAN = 16000;
-const DEFAULT_SPAN = 720;
+const MIN_SPAN = 20;
+const MAX_SPAN = 8192;
+const DEFAULT_SPAN = 384;
 
-const DIM_TABS = [
+const DIM_TABS: { id: MapDimension; label: string }[] = [
   { id: 'overworld', label: 'Overworld' },
   { id: 'the_nether', label: 'The Nether' },
   { id: 'the_end', label: 'The End' },
-] as const;
+];
 
 function clampSpan(v: number): number {
   return Math.max(MIN_SPAN, Math.min(MAX_SPAN, Math.round(v)));
 }
 
-function formatSpanLabel(spanBlocks: number): string {
-  if (spanBlocks >= 1000) {
-    const km = spanBlocks / 1000;
-    return `±${km >= 10 ? km.toFixed(0) : km.toFixed(1)}k b`;
-  }
-  return `±${Math.round(spanBlocks)} b`;
-}
+type TileEntry =
+  | { status: 'loading'; rev: number }
+  | { status: 'ready'; rev: number; source: CanvasImageSource }
+  | { status: 'missing'; rev: number };
 
 export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
   radar,
   loading,
   serverOnline,
   isViewer,
+  mapMode = 'real',
+  onFetchMapTile,
   onRefresh,
   onSaveWaypoint,
   onAction,
 }) => {
-  const [dimension, setDimension] = useState<'overworld' | 'the_nether' | 'the_end'>('overworld');
+  const [dimension, setDimension] = useState<MapDimension>('overworld');
   const [center, setCenter] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
   const [halfSpan, setHalfSpan] = useState<number>(DEFAULT_SPAN);
-  const [showRegions, setShowRegions] = useState(true);
+  const [showGrid, setShowGrid] = useState(true);
+  const [showRegionBorders, setShowRegionBorders] = useState(true);
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [selectedWpName, setSelectedWpName] = useState<string | null>(null);
   const [hoverBlock, setHoverBlock] = useState<{ x: number; z: number } | null>(null);
 
-  // Collapsible Add Waypoint form so default view stays spacious & clean
   const [showAddWaypoint, setShowAddWaypoint] = useState(false);
   const [wpName, setWpName] = useState('');
   const [wpX, setWpX] = useState('0');
@@ -95,10 +98,12 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const offscreenRef = useRef<HTMLCanvasElement | null>(null);
+  const tileCacheRef = useRef<Map<string, TileEntry>>(new Map());
+  const [tileRevTick, setTileRevTick] = useState(0);
+
   const headCacheRef = useRef<Map<string, HTMLImageElement | 'loading' | 'failed'>>(new Map());
   const [headRev, setHeadRev] = useState(0);
-  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 680, h: 460 });
+  const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({ w: 720, h: 490 });
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const panOriginRef = useRef<{
@@ -114,9 +119,6 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
   centerRef.current = center;
 
   const hasValidSeed = Boolean(radar?.seed && /^-?\d+$/.test(radar.seed.trim()));
-  const worldSeed = radar?.seed ?? '';
-  const seedOffsets = useMemo(() => deriveSeedOffsets(worldSeed), [worldSeed]);
-
   const allPlayers = useMemo(() => radar?.players ?? [], [radar?.players]);
   const dimPlayers = useMemo(
     () => allPlayers.filter((p) => normalizeMapDimension(p.dimension) === dimension),
@@ -130,6 +132,10 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     const raw = radar?.regions?.[dimension];
     return Array.isArray(raw) ? raw : [];
   }, [radar?.regions, dimension]);
+  const dimRegionRevs = useMemo<Record<string, number>>(
+    () => radar?.region_revs?.[dimension] ?? {},
+    [radar?.region_revs, dimension],
+  );
 
   const selectedPlayer: RadarPlayer | null = useMemo(() => {
     if (!selectedName) return null;
@@ -145,13 +151,92 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     );
   }, [dimWaypoints, selectedWpName]);
 
-  const sampleTarget = hoverBlock ?? center;
-  const cursorBiome = useMemo(
-    () => sampleBiomeAt(worldSeed, dimension, sampleTarget.x, sampleTarget.z),
-    [worldSeed, dimension, sampleTarget.x, sampleTarget.z],
+  const halfSpanZ = halfSpan * (canvasSize.h / Math.max(1, canvasSize.w));
+  const visibleRegions = useMemo(
+    () =>
+      getVisibleRegions(
+        center.x,
+        center.z,
+        halfSpan,
+        halfSpanZ,
+        dimRegions.length > 0 ? dimRegions : undefined,
+      ),
+    [center.x, center.z, halfSpan, halfSpanZ, dimRegions],
   );
 
-  // Preload player avatar textures into canvas-ready cache cleanly
+  const scaleBar = useMemo(
+    () => pickMapScaleBar(canvasSize.w, halfSpan),
+    [canvasSize.w, halfSpan],
+  );
+
+  // Stream / cache visible 512x512 Anvil `.mca` PNG satellite tiles
+  useEffect(() => {
+    let active = true;
+    const loadVisible = async () => {
+      for (const { rx, rz } of visibleRegions) {
+        if (!active) return;
+        const rev = dimRegionRevs[`${rx},${rz}`] ?? 0;
+        const k = `${dimension}/${rx}/${rz}`;
+        const cur = tileCacheRef.current.get(k);
+
+        if (mapMode === 'demo') {
+          if (cur?.status === 'ready') continue;
+          const tileCanvas = renderSandboxRegionTile(dimension, rx, rz);
+          tileCacheRef.current.set(k, { status: 'ready', rev: 1, source: tileCanvas });
+          setTileRevTick((t) => t + 1);
+          continue;
+        }
+
+        if (!onFetchMapTile) continue;
+        if (cur && (cur.status === 'loading' || (cur.status === 'ready' && (rev === 0 || cur.rev >= rev)) || (cur.status === 'missing' && cur.rev >= rev))) {
+          continue;
+        }
+
+        tileCacheRef.current.set(k, { status: 'loading', rev });
+        onFetchMapTile(dimension, rx, rz, rev)
+          .then(async (blob) => {
+            if (!active) return;
+            if (!blob) {
+              tileCacheRef.current.set(k, { status: 'missing', rev });
+              setTileRevTick((t) => t + 1);
+              return;
+            }
+            let src: CanvasImageSource;
+            if (typeof createImageBitmap === 'function') {
+              src = await createImageBitmap(blob);
+            } else {
+              const url = URL.createObjectURL(blob);
+              src = await new Promise<HTMLImageElement>((resolve, reject) => {
+                const im = new Image();
+                im.onload = () => {
+                  URL.revokeObjectURL(url);
+                  resolve(im);
+                };
+                im.onerror = (err) => {
+                  URL.revokeObjectURL(url);
+                  reject(err);
+                };
+                im.src = url;
+              });
+            }
+            if (!active) return;
+            tileCacheRef.current.set(k, { status: 'ready', rev, source: src });
+            setTileRevTick((t) => t + 1);
+          })
+          .catch(() => {
+            if (!active) return;
+            tileCacheRef.current.set(k, { status: 'missing', rev });
+            setTileRevTick((t) => t + 1);
+          });
+      }
+    };
+    loadVisible();
+    return () => {
+      active = false;
+    };
+  }, [visibleRegions, dimension, dimRegionRevs, mapMode, onFetchMapTile]);
+
+  // Preload player avatar heads for pins
   useEffect(() => {
     for (const p of dimPlayers) {
       const key = `${p.uuid}:${p.name}`;
@@ -175,7 +260,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     }
   }, [dimPlayers]);
 
-  // Keep canvas pixel backing matched to container size
+  // Match canvas backing to viewport size
   useEffect(() => {
     const el = wrapRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -188,16 +273,15 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     return () => obs.disconnect();
   }, []);
 
-  // Auto-center once when radar data first arrives so players are immediately visible
+  // Auto-focus active player cleanly on first radar load
   useEffect(() => {
     if (didAutoFocusRef.current || allPlayers.length === 0) return;
     didAutoFocusRef.current = true;
     const target = allPlayers.find((p) => p.online) ?? allPlayers[0];
-    const targetDim = normalizeMapDimension(target.dimension);
-    setDimension(targetDim);
+    setDimension(normalizeMapDimension(target.dimension));
     setCenter({ x: Math.round(target.x), z: Math.round(target.z) });
     setSelectedName(target.name);
-    setHalfSpan(420);
+    setHalfSpan(280);
   }, [allPlayers]);
 
   const fitAllInDimension = useCallback(() => {
@@ -220,18 +304,14 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       if (pt.z < minZ) minZ = pt.z;
       if (pt.z > maxZ) maxZ = pt.z;
     }
-    const cx = Math.round((minX + maxX) / 2);
-    const cz = Math.round((minZ + maxZ) / 2);
-    const needed = Math.max(Math.abs(maxX - minX) * 0.65, Math.abs(maxZ - minZ) * 0.65, 160);
-    setCenter({ x: cx, z: cz });
-    setHalfSpan(clampSpan(needed));
+    setCenter({ x: Math.round((minX + maxX) / 2), z: Math.round((minZ + maxZ) / 2) });
+    setHalfSpan(clampSpan(Math.max(Math.abs(maxX - minX) * 0.68, Math.abs(maxZ - minZ) * 0.68, 160)));
   }, [dimPlayers, dimWaypoints]);
 
-  const focusPlayer = (p: RadarPlayer, zoomSpan = 128) => {
-    const pDim = normalizeMapDimension(p.dimension);
-    setDimension(pDim);
+  const focusPlayer = (p: RadarPlayer, zoomSpan = 96) => {
+    setDimension(normalizeMapDimension(p.dimension));
     setCenter({ x: Math.round(p.x), z: Math.round(p.z) });
-    setHalfSpan((prev) => Math.min(prev, zoomSpan) < MIN_SPAN ? zoomSpan : Math.min(prev, zoomSpan));
+    setHalfSpan((prev) => Math.max(MIN_SPAN, Math.min(prev, zoomSpan)));
     setSelectedName(p.name);
     setSelectedWpName(null);
     setWpX(String(Math.round(p.x)));
@@ -239,7 +319,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     setWpZ(String(Math.round(p.z)));
   };
 
-  // Native non-passive wheel zoom centered on cursor
+  // Smooth cursor-anchored wheel zoom (non-passive listener)
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -268,7 +348,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
-  // Paint biome outline map + explored region outlines + player pins + waypoints onto canvas
+  // Main Canvas Compositor: Dark Topo Base -> Real Anvil 512x512 PNG Tiles -> Chunk/Region Grid -> Spawn -> Waypoints -> Players
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -281,98 +361,107 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. Fast ~2.5px biome & coastline outline rasterization
-    const gridW = Math.max(140, Math.min(340, Math.round(W / 2.2)));
-    const gridH = Math.max(100, Math.min(260, Math.round(H / 2.2)));
-    const pixels = buildBiomeOutlinePixels(
-      gridW,
-      gridH,
-      center.x,
-      center.z,
-      halfSpan,
-      dimension,
-      seedOffsets,
-    );
+    // 1. Crisp obsidian cartographic backdrop for unexplored frontier
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, dimension === 'the_nether' ? '#160b0b' : dimension === 'the_end' ? '#0d0914' : '#080e0c');
+    bgGrad.addColorStop(1, dimension === 'the_nether' ? '#100707' : dimension === 'the_end' ? '#07050c' : '#0b1311');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
 
-    if (!offscreenRef.current) {
-      offscreenRef.current = document.createElement('canvas');
+    const viewHalfZ = halfSpan * (H / W);
+    const leftX = center.x - halfSpan;
+    const topZ = center.z - viewHalfZ;
+    const toPxX = (wx: number) => ((wx - leftX) / (halfSpan * 2)) * W;
+    const toPxZ = (wz: number) => ((wz - topZ) / (viewHalfZ * 2)) * H;
+
+    // 2. Subtle frontier grid behind tiles (16b when zoomed close, 512b region grid far out)
+    if (showGrid) {
+      const step = halfSpan <= 160 ? 16 : halfSpan <= 1400 ? 256 : 512;
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.beginPath();
+      for (let x = Math.floor(leftX / step) * step; x <= center.x + halfSpan; x += step) {
+        const px = Math.round(toPxX(x)) + 0.5;
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, H);
+      }
+      for (let z = Math.floor(topZ / step) * step; z <= center.z + viewHalfZ; z += step) {
+        const pz = Math.round(toPxZ(z)) + 0.5;
+        ctx.moveTo(0, pz);
+        ctx.lineTo(W, pz);
+      }
+      ctx.stroke();
     }
-    const off = offscreenRef.current;
-    off.width = gridW;
-    off.height = gridH;
-    const octx = off.getContext('2d');
-    if (octx) {
-      const img = octx.createImageData(gridW, gridH);
-      img.data.set(pixels);
-      octx.putImageData(img, 0, 0);
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(off, 0, 0, W, H);
-    }
 
-    const halfSpanZ = halfSpan * (H / W);
-    const toPxX = (wx: number) => ((wx - (center.x - halfSpan)) / (halfSpan * 2)) * W;
-    const toPxZ = (wz: number) => ((wz - (center.z - halfSpanZ)) / (halfSpanZ * 2)) * H;
+    // 3. Draw real 512x512 Anvil `.mca` terrain PNG tiles (pixel-sharp close up, smooth far out!)
+    ctx.imageSmoothingEnabled = halfSpan > 180;
+    for (const { rx, rz } of visibleRegions) {
+      const x0 = toPxX(rx * 512);
+      const z0 = toPxZ(rz * 512);
+      const x1 = toPxX((rx + 1) * 512);
+      const z1 = toPxZ((rz + 1) * 512);
+      const rw = x1 - x0;
+      const rh = z1 - z0;
+      const entry = tileCacheRef.current.get(`${dimension}/${rx}/${rz}`);
 
-    // 2. Subtle world grid (16b chunk grid close up, 512b region grid far out)
-    const step = halfSpan <= 160 ? 16 : halfSpan <= 1600 ? 256 : halfSpan <= 5500 ? 512 : 2048;
-    const xStart = Math.floor((center.x - halfSpan) / step) * step;
-    const xEnd = center.x + halfSpan;
-    const zStart = Math.floor((center.z - halfSpanZ) / step) * step;
-    const zEnd = center.z + halfSpanZ;
-
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-    ctx.beginPath();
-    for (let x = xStart; x <= xEnd; x += step) {
-      const px = Math.round(toPxX(x)) + 0.5;
-      ctx.moveTo(px, 0);
-      ctx.lineTo(px, H);
-    }
-    for (let z = zStart; z <= zEnd; z += step) {
-      const pz = Math.round(toPxZ(z)) + 0.5;
-      ctx.moveTo(0, pz);
-      ctx.lineTo(W, pz);
-    }
-    ctx.stroke();
-
-    // 3. Explored `.mca` Region Overlays (512x512 generated chunks on server)
-    if (showRegions && dimRegions.length > 0) {
-      for (const [rx, rz] of dimRegions) {
-        const x0 = toPxX(rx * 512);
-        const z0 = toPxZ(rz * 512);
-        const x1 = toPxX((rx + 1) * 512);
-        const z1 = toPxZ((rz + 1) * 512);
-        if (x1 < 0 || x0 > W || z1 < 0 || z0 > H) continue;
-        const rw = x1 - x0;
-        const rh = z1 - z0;
-        ctx.fillStyle = 'rgba(45, 212, 191, 0.14)';
+      if (entry?.status === 'ready') {
+        ctx.drawImage(entry.source, x0, z0, rw, rh);
+      } else if (entry?.status === 'loading') {
+        ctx.fillStyle = 'rgba(20, 184, 166, 0.08)';
         ctx.fillRect(x0, z0, rw, rh);
-        ctx.strokeStyle = 'rgba(94, 234, 212, 0.42)';
+        if (rw >= 64) {
+          ctx.font = '600 10px ui-monospace, monospace';
+          ctx.fillStyle = 'rgba(94, 234, 212, 0.7)';
+          ctx.fillText(`Rendering r.${rx}.${rz}...`, x0 + 8, z0 + 18);
+        }
+      }
+
+      if (showRegionBorders) {
+        ctx.strokeStyle =
+          entry?.status === 'ready' ? 'rgba(94, 234, 212, 0.22)' : 'rgba(94, 234, 212, 0.35)';
         ctx.lineWidth = 1;
-        ctx.strokeRect(x0 + 0.5, z0 + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
+        ctx.strokeRect(Math.round(x0) + 0.5, Math.round(z0) + 0.5, Math.max(1, Math.round(rw) - 1), Math.max(1, Math.round(rh) - 1));
       }
     }
 
-    // 4. Spawn (0, 0) marker
+    // 4. Chunk grid overlay ON TOP of terrain when zoomed closely into base building (`halfSpan <= 140`)
+    if (showGrid && halfSpan <= 140) {
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.beginPath();
+      for (let x = Math.floor(leftX / 16) * 16; x <= center.x + halfSpan; x += 16) {
+        const px = Math.round(toPxX(x)) + 0.5;
+        ctx.moveTo(px, 0);
+        ctx.lineTo(px, H);
+      }
+      for (let z = Math.floor(topZ / 16) * 16; z <= center.z + viewHalfZ; z += 16) {
+        const pz = Math.round(toPxZ(z)) + 0.5;
+        ctx.moveTo(0, pz);
+        ctx.lineTo(W, pz);
+      }
+      ctx.stroke();
+    }
+
+    // 5. World Spawn (0, 0) crosshair
     const sx = toPxX(0);
     const sz = toPxZ(0);
     if (sx >= -30 && sx <= W + 30 && sz >= -30 && sz <= H + 30) {
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.moveTo(sx - 7, sz);
-      ctx.lineTo(sx + 7, sz);
-      ctx.moveTo(sx, sz - 7);
-      ctx.lineTo(sx, sz + 7);
+      ctx.moveTo(sx - 8, sz);
+      ctx.lineTo(sx + 8, sz);
+      ctx.moveTo(sx, sz - 8);
+      ctx.lineTo(sx, sz + 8);
       ctx.stroke();
-      ctx.font = '600 10px ui-monospace, monospace';
-      ctx.fillStyle = 'rgba(15, 23, 22, 0.72)';
-      ctx.fillRect(sx + 6, sz - 15, 42, 14);
+      ctx.font = '700 10px ui-monospace, monospace';
+      ctx.fillStyle = 'rgba(9, 14, 12, 0.85)';
+      ctx.fillRect(sx + 7, sz - 16, 44, 15);
       ctx.fillStyle = '#e2f0ea';
-      ctx.fillText('Spawn', sx + 9, sz - 5);
+      ctx.fillText('Spawn', sx + 10, sz - 5);
     }
 
-    // 5. Waypoints (diamond pin + pill label)
+    // 6. Saved Waypoints
     for (const wp of dimWaypoints) {
       const px = toPxX(wp.x);
       const pz = toPxZ(wp.z);
@@ -384,20 +473,19 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       ctx.fillStyle = wp.color || '#f59e0b';
       ctx.strokeStyle = isSel ? '#ffffff' : '#0b0e0d';
       ctx.lineWidth = isSel ? 2.5 : 1.5;
-      ctx.fillRect(-5.5, -5.5, 11, 11);
-      ctx.strokeRect(-5.5, -5.5, 11, 11);
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.strokeRect(-6, -6, 12, 12);
       ctx.restore();
 
-      const label = wp.name;
-      ctx.font = '700 10px system-ui, sans-serif';
-      const tw = ctx.measureText(label).width;
-      ctx.fillStyle = 'rgba(11, 14, 13, 0.8)';
-      ctx.fillRect(px - tw / 2 - 4, pz + 9, tw + 8, 14);
+      ctx.font = '700 10.5px system-ui, sans-serif';
+      const tw = ctx.measureText(wp.name).width;
+      ctx.fillStyle = 'rgba(9, 14, 12, 0.88)';
+      ctx.fillRect(px - tw / 2 - 5, pz + 9, tw + 10, 15);
       ctx.fillStyle = '#fde68a';
-      ctx.fillText(label, px - tw / 2, pz + 19);
+      ctx.fillText(wp.name, px - tw / 2, pz + 20);
     }
 
-    // 6. Player Location Pins (avatar head + online status halo + crisp name plate)
+    // 7. Player Avatar Markers
     for (const p of dimPlayers) {
       const px = toPxX(p.x);
       const pz = toPxZ(p.z);
@@ -407,8 +495,8 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
 
       if (p.online) {
         ctx.beginPath();
-        ctx.arc(px, pz, rad + 5, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
+        ctx.arc(px, pz, rad + 6, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.3)';
         ctx.fill();
       }
 
@@ -423,6 +511,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
         ctx.beginPath();
         ctx.arc(px, pz, rad, 0, Math.PI * 2);
         ctx.clip();
+        ctx.imageSmoothingEnabled = false;
         ctx.drawImage(head, px - rad, pz - rad, rad * 2, rad * 2);
         ctx.restore();
       } else {
@@ -439,8 +528,8 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       ctx.font = '700 10.5px ui-monospace, monospace';
       const tw = ctx.measureText(tag).width;
       const boxX = Math.max(4, Math.min(W - tw - 14, px - tw / 2 - 5));
-      const boxY = Math.max(4, pz - rad - 22);
-      ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.94)' : 'rgba(11, 14, 13, 0.84)';
+      const boxY = Math.max(4, pz - rad - 23);
+      ctx.fillStyle = isSel ? 'rgba(15, 23, 42, 0.96)' : 'rgba(9, 14, 12, 0.88)';
       ctx.strokeStyle = isSel ? '#f59e0b' : p.online ? '#10b981' : 'rgba(148, 163, 184, 0.5)';
       ctx.lineWidth = 1;
       ctx.fillRect(boxX, boxY, tw + 10, 16);
@@ -453,14 +542,15 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     center,
     halfSpan,
     dimension,
-    seedOffsets,
-    showRegions,
-    dimRegions,
+    visibleRegions,
+    showGrid,
+    showRegionBorders,
     dimWaypoints,
     dimPlayers,
     selectedName,
     selectedWpName,
     headRev,
+    tileRevTick,
   ]);
 
   const clientToWorld = (clientX: number, clientY: number): { x: number; z: number } | null => {
@@ -547,11 +637,11 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     const rect = canvas.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const clickY = e.clientY - rect.top;
-    const halfSpanZ = halfSpan * (rect.height / rect.width);
+    const vHalfZ = halfSpan * (rect.height / rect.width);
 
     for (const p of dimPlayers) {
       const px = ((p.x - (center.x - halfSpan)) / (halfSpan * 2)) * rect.width;
-      const pz = ((p.z - (center.z - halfSpanZ)) / (halfSpanZ * 2)) * rect.height;
+      const pz = ((p.z - (center.z - vHalfZ)) / (vHalfZ * 2)) * rect.height;
       if (Math.hypot(clickX - px, clickY - pz) <= 24) {
         focusPlayer(p);
         return;
@@ -559,7 +649,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     }
     for (const wp of dimWaypoints) {
       const px = ((wp.x - (center.x - halfSpan)) / (halfSpan * 2)) * rect.width;
-      const pz = ((wp.z - (center.z - halfSpanZ)) / (halfSpanZ * 2)) * rect.height;
+      const pz = ((wp.z - (center.z - vHalfZ)) / (vHalfZ * 2)) * rect.height;
       if (Math.hypot(clickX - px, clickY - pz) <= 20) {
         setSelectedWpName(wp.name);
         setSelectedName(null);
@@ -569,7 +659,6 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     }
   };
 
-  // External links kept intact per user requirement
   const mapUrlOpts = useMemo(
     () => ({
       seed: radar?.seed,
@@ -606,9 +695,15 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     }
   };
 
+  const coordCursor = hoverBlock ?? center;
+  const cxCur = Math.floor(coordCursor.x / 16);
+  const czCur = Math.floor(coordCursor.z / 16);
+  const rxCur = Math.floor(coordCursor.x / 512);
+  const rzCur = Math.floor(coordCursor.z / 512);
+
   return (
     <div className="space-y-3">
-      {/* Compact Header Toolbar */}
+      {/* Header Toolbar */}
       <div className="rounded-2xl border border-[#e2e5df] dark:border-[#232c28] bg-white dark:bg-[#151b19] p-3 sm:p-4 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1.5 mr-1">
@@ -652,21 +747,32 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {dimRegions.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowRegions((v) => !v)}
-              title="Toggle explored .mca chunk regions"
-              className={`min-h-[32px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors ${
-                showRegions
-                  ? 'border-teal-600/40 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                  : 'border-[#e2e5df] dark:border-[#232c28] text-[#525c57] dark:text-[#94a39c]'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>Explored ({dimRegions.length})</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowGrid((v) => !v)}
+            title="Toggle coordinate / chunk grid"
+            className={`min-h-[32px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              showGrid
+                ? 'border-teal-600/40 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                : 'border-[#e2e5df] dark:border-[#232c28] text-[#525c57] dark:text-[#94a39c]'
+            }`}
+          >
+            <Grid className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Grid</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRegionBorders((v) => !v)}
+            title="Toggle explored .mca region frames"
+            className={`min-h-[32px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+              showRegionBorders
+                ? 'border-teal-600/40 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                : 'border-[#e2e5df] dark:border-[#232c28] text-[#525c57] dark:text-[#94a39c]'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>Regions ({dimRegions.length})</span>
+          </button>
           <a
             href={chunkbaseUrl}
             target="_blank"
@@ -697,10 +803,10 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
         </div>
       </div>
 
-      {/* Main Interactive Fast Biome Outline Minimap */}
+      {/* True 1:1 Anvil .mca Satellite World Map */}
       <div
         ref={wrapRef}
-        className="relative w-full h-[390px] sm:h-[490px] rounded-2xl border border-[#e2e5df] dark:border-[#232c28] bg-[#0b1210] overflow-hidden shadow-xs"
+        className="relative w-full h-[400px] sm:h-[520px] rounded-2xl border border-[#e2e5df] dark:border-[#232c28] bg-[#080e0c] overflow-hidden shadow-xs"
       >
         <canvas
           ref={canvasRef}
@@ -712,28 +818,38 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
           className="block w-full h-full cursor-grab active:cursor-grabbing touch-none select-none"
         />
 
-        {/* Top-Left Live Biome & Coordinate HUD */}
+        {/* Top-Left Live Block, Chunk & Region Coordinate HUD */}
         <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
-          <div className="rounded-xl bg-[#0b0e0d]/80 backdrop-blur-xs border border-white/15 px-2.5 py-1 text-[11px] font-mono text-white">
-            <span className="font-bold text-teal-300">{cursorBiome.name}</span>
-            <span className="mx-1.5 text-white/40">·</span>
-            <span>
-              X {sampleTarget.x}, Z {sampleTarget.z}
+          <div className="rounded-xl bg-[#0b0e0d]/85 backdrop-blur-xs border border-white/15 px-2.5 py-1 text-[11px] font-mono text-white">
+            <span className="font-bold text-teal-300">
+              X {coordCursor.x}, Z {coordCursor.z}
+            </span>
+            <span className="mx-1.5 text-white/35">·</span>
+            <span className="text-white/80">
+              Chunk ({cxCur}, {czCur})
+            </span>
+            <span className="hidden sm:inline text-white/60">
+              {' '}
+              · r.{rxCur}.{rzCur}
             </span>
           </div>
-          <div className="rounded-xl bg-[#0b0e0d]/80 backdrop-blur-xs border border-white/15 px-2 py-1 text-[10.5px] font-mono text-white/85">
-            Span {formatSpanLabel(halfSpan)}
+          <div className="rounded-xl bg-[#0b0e0d]/85 backdrop-blur-xs border border-white/15 px-2.5 py-1 text-[10.5px] font-mono text-white/90 flex items-center gap-2">
+            <span>{scaleBar.label}</span>
+            <span
+              className="inline-block h-1.5 border-x border-b border-teal-300"
+              style={{ width: `${Math.max(24, Math.min(120, scaleBar.px))}px` }}
+            />
           </div>
         </div>
 
-        {/* Bottom-Right High-Range Zoom & Fit Controls */}
+        {/* Bottom-Right Zoom & Navigation Controls */}
         <div className="absolute bottom-3 right-3 flex flex-col gap-1.5">
           <button
             type="button"
             onClick={() => setHalfSpan((s) => clampSpan(s * 0.56))}
             disabled={halfSpan <= MIN_SPAN}
             aria-label="Zoom in"
-            title="Zoom In (down to ±24 blocks)"
+            title="Zoom In (to 1:1 block & chunk detail)"
             className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-white hover:bg-[#141816] disabled:opacity-40"
           >
             <Plus className="h-4 w-4" />
@@ -743,7 +859,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             onClick={() => setHalfSpan((s) => clampSpan(s * 1.75))}
             disabled={halfSpan >= MAX_SPAN}
             aria-label="Zoom out"
-            title="Zoom Out (up to ±16k blocks)"
+            title="Zoom Out (world view)"
             className="h-9 w-9 flex items-center justify-center rounded-xl bg-[#0b0e0d]/85 border border-white/20 text-white hover:bg-[#141816] disabled:opacity-40"
           >
             <Minus className="h-4 w-4" />
@@ -773,7 +889,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
 
         {/* Bottom-Left Selected Player / Waypoint Card */}
         {(selectedPlayer || selectedWaypoint) && (
-          <div className="absolute bottom-3 left-3 max-w-[calc(100%-70px)] rounded-xl bg-[#0b0e0d]/90 backdrop-blur-xs border border-white/20 px-3 py-2 text-xs text-white flex items-center gap-2.5 shadow-lg">
+          <div className="absolute bottom-3 left-3 max-w-[calc(100%-70px)] rounded-xl bg-[#0b0e0d]/92 backdrop-blur-xs border border-white/20 px-3 py-2 text-xs text-white flex items-center gap-2.5 shadow-lg">
             {selectedPlayer ? (
               <>
                 {(() => {
@@ -798,7 +914,9 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                     <span>{selectedPlayer.name}</span>
                     <span
                       className={`text-[10px] px-1.5 rounded ${
-                        selectedPlayer.online ? 'bg-emerald-500/25 text-emerald-300' : 'bg-slate-500/30 text-slate-300'
+                        selectedPlayer.online
+                          ? 'bg-emerald-500/25 text-emerald-300'
+                          : 'bg-slate-500/30 text-slate-300'
                       }`}
                     >
                       {selectedPlayer.online ? 'Online' : 'Offline'}
@@ -811,10 +929,10 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => focusPlayer(selectedPlayer, 48)}
+                  onClick={() => focusPlayer(selectedPlayer, 40)}
                   className="shrink-0 rounded-lg bg-teal-600 hover:bg-teal-500 px-2 py-1 text-[10.5px] font-bold text-white"
                 >
-                  Zoom 48b
+                  Zoom 1:1
                 </button>
                 {!isViewer && serverOnline && selectedPlayer.online && (
                   <button
@@ -868,7 +986,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
         )}
       </div>
 
-      {/* Clean Uncongested Bottom Strip: Quick Player Jump + Waypoints */}
+      {/* Clean Bottom Strip: Quick Player Jump + Waypoints */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
         <div className="lg:col-span-7 rounded-2xl border border-[#e2e5df] dark:border-[#232c28] bg-white dark:bg-[#151b19] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -876,7 +994,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
               <Users className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
               <span>Players ({allPlayers.length})</span>
             </span>
-            <span className="text-[11px] text-[#7a847e]">Tap to jump &amp; zoom</span>
+            <span className="text-[11px] text-[#7a847e]">Tap to focus &amp; inspect 1:1 terrain</span>
           </div>
 
           {allPlayers.length === 0 ? (
@@ -889,7 +1007,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                   <button
                     key={p.uuid}
                     type="button"
-                    onClick={() => focusPlayer(p, 128)}
+                    onClick={() => focusPlayer(p, 96)}
                     className={`inline-flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-left transition-colors ${
                       isSel
                         ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15'
@@ -905,7 +1023,8 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                       {p.name}
                     </span>
                     <span className="text-[10.5px] font-mono text-[#525c57] dark:text-[#94a39c]">
-                      {Math.round(p.x)}, {Math.round(p.z)} · {formatDimension(p.dimension).replace('The ', '')}
+                      {Math.round(p.x)}, {Math.round(p.z)} ·{' '}
+                      {formatDimension(p.dimension).replace('The ', '')}
                     </span>
                   </button>
                 );
@@ -979,7 +1098,9 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
           )}
 
           {dimWaypoints.length === 0 ? (
-            <div className="text-xs text-[#7a847e] py-1">No waypoints in {formatDimension(dimension)}.</div>
+            <div className="text-xs text-[#7a847e] py-1">
+              No waypoints in {formatDimension(dimension)}.
+            </div>
           ) : (
             <div className="flex flex-wrap gap-1.5">
               {dimWaypoints.map((w) => (
@@ -991,7 +1112,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                     type="button"
                     onClick={() => {
                       setCenter({ x: Math.round(w.x), z: Math.round(w.z) });
-                      setHalfSpan((prev) => Math.min(prev, 180));
+                      setHalfSpan((prev) => Math.min(prev, 140));
                       setSelectedWpName(w.name);
                       setSelectedName(null);
                     }}
