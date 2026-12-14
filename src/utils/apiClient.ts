@@ -182,27 +182,6 @@ async function postJson<T>(
 export const fetchRadar = (apiUrl: string, token: string, sync = false) =>
   getJson<RadarResponse>(apiUrl, token, '/api/radar', 'Failed to fetch world map data', sync ? { sync: '1' } : undefined);
 
-export async function fetchMapTileBlob(
-  apiUrl: string,
-  token: string,
-  dim: string,
-  rx: number,
-  rz: number,
-  rev = 0,
-): Promise<Blob> {
-  const res = await fetch(
-    buildUrl(apiUrl, '/api/map/tile', token, {
-      dim,
-      rx: String(rx),
-      rz: String(rz),
-      v: String(rev),
-    }),
-    { cache: 'default' },
-  );
-  if (!res.ok) throw new Error(`Map tile HTTP ${res.status}`);
-  return await res.blob();
-}
-
 export const postWaypoint = (
   apiUrl: string,
   token: string,

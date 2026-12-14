@@ -36,6 +36,7 @@ import {
   isCorsAssetUrl,
   isCurseEnchantment,
   itemMatchesSearch,
+  normalizeMapDimension,
 } from './playerFormat';
 import { ADVANCEMENT_CATEGORIES, ADVANCEMENTS_CATALOG } from './advancementsCatalog';
 
@@ -229,6 +230,9 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
 
   const cbUrl = buildChunkbaseUrl({ seed: '42', dimension: 'the_end', x: 5, z: -5 });
   assert.ok(cbUrl.includes('seed=42') && cbUrl.includes('dimension=end'));
+  assert.equal(normalizeMapDimension('minecraft:the_nether'), 'the_nether');
+  assert.equal(normalizeMapDimension(-1), 'the_nether');
+  assert.equal(normalizeMapDimension('end'), 'the_end');
 });
 
 test('Tier 2 demo helpers support world map regions, waypoints, ledger, mod manager, spark, and schedules', () => {

@@ -525,6 +525,16 @@ export interface WorldMapUrlOptions {
   view3d?: boolean;
 }
 
+export type MapDimension = 'overworld' | 'the_nether' | 'the_end';
+
+/** Normalize server dimension strings or IDs (`minecraft:overworld`, `-1`, `nether`, etc.) cleanly. */
+export function normalizeMapDimension(raw?: string | number | null): MapDimension {
+  const clean = String(raw ?? 'overworld').replace(/^minecraft:/, '').trim().toLowerCase();
+  if (clean === 'the_nether' || clean === 'nether' || clean === '-1') return 'the_nether';
+  if (clean === 'the_end' || clean === 'end' || clean === '1') return 'the_end';
+  return 'overworld';
+}
+
 function normalizeNumericSeed(raw?: string | null): string {
   const s = String(raw ?? '').trim();
   return /^-?\d+$/.test(s) ? s : '0';
