@@ -143,6 +143,7 @@ export default function App() {
   const [inspectorDetail, setInspectorDetail] = useState<PlayerDetailResponse | null>(null);
   const [restoringSnapshot, setRestoringSnapshot] = useState(false);
   const [relinking, setRelinking] = useState(false);
+  const [consoleExpanded, setConsoleExpanded] = useState(false);
 
   const pollingPausedRef = useRef(false);
   const sessionPinRef = useRef<string | null>(null);
@@ -841,7 +842,11 @@ export default function App() {
 
       {connection && (
         <div
-          className={`min-h-[100dvh] min-[841px]:h-[100dvh] min-[841px]:overflow-hidden w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-clip transition-colors ${
+          className={`${
+            activeTab === 'console' && activeState
+              ? 'h-[100dvh] overflow-hidden'
+              : 'min-h-[100dvh] min-[841px]:h-[100dvh] min-[841px]:overflow-hidden'
+          } w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-clip transition-colors ${
             showBridgeModal ? 'hidden' : 'flex'
           }`}
         >
@@ -849,7 +854,10 @@ export default function App() {
       {activeState && (
         <Sidebar
           activeTab={activeTab}
-          onSelectTab={setActiveTab}
+          onSelectTab={(tab) => {
+            if (tab !== 'console') setConsoleExpanded(false);
+            setActiveTab(tab);
+          }}
           state={activeState}
           mode={connection.mode}
           theme={theme}
@@ -865,7 +873,13 @@ export default function App() {
       )}
 
       {/* Main Content Shell */}
-      <div className="relative z-10 flex-1 min-w-0 flex flex-col min-[841px]:h-full min-[841px]:overflow-hidden">
+      <div
+        className={`flex-1 min-w-0 flex flex-col ${
+          activeTab === 'console' && activeState
+            ? 'h-full overflow-hidden'
+            : 'min-[841px]:h-full min-[841px]:overflow-hidden'
+        }`}
+      >
         {activeState && (
           <TopActionBar
             state={activeState}
@@ -1025,11 +1039,13 @@ export default function App() {
           </div>
         )}
 
-        {/* Action Feedback Toast (floating to avoid layout shift) */}
+        {/* Action Feedback Toast (floating cleanly above dock/nav) */}
         {toast && (
           <div
             role="status"
-            className="fixed right-4 bottom-20 min-[841px]:bottom-5 z-50 max-w-sm flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl"
+            className={`fixed right-4 z-[110] max-w-sm flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl ${
+              consoleExpanded ? 'bottom-20' : 'bottom-20 min-[841px]:bottom-5'
+            }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <span
@@ -1050,7 +1066,13 @@ export default function App() {
         )}
 
         {/* Main Viewport */}
-        <main className="min-[841px]:flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-24 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto">
+        <main
+          className={
+            activeTab === 'console' && activeState
+              ? 'flex-1 min-h-0 overflow-hidden flex flex-col p-2 sm:p-3.5 pb-[66px] min-[841px]:pb-3.5 max-w-[1440px] w-full mx-auto'
+              : 'flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-24 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto'
+          }
+        >
           {!activeState ? (
             <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-10 text-center space-y-3">
               {pollError ? (
@@ -1095,6 +1117,8 @@ export default function App() {
                 <ConsoleTab
                   state={activeState}
                   onAction={handleAction}
+                  expanded={consoleExpanded}
+                  onExpandedChange={setConsoleExpanded}
                   onRefresh={() => {
                     if (connection.mode === 'demo') {
                       setDemoStore((prev) => tickDemoStore(prev));
@@ -1253,8 +1277,16 @@ export default function App() {
         </main>
       </div>
 
-      {/* Mobile Bottom Nav */}
-      {activeState && <MobileNav activeTab={activeTab} onSelectTab={setActiveTab} />}
+      {/* Mobile Bottom Nav (hidden in full-screen console mode) */}
+      {activeState && !consoleExpanded && (
+        <MobileNav
+          activeTab={activeTab}
+          onSelectTab={(tab) => {
+            if (tab !== 'console') setConsoleExpanded(false);
+            setActiveTab(tab);
+          }}
+        />
+      )}
         </div>
       )}
     </ErrorBoundary>
