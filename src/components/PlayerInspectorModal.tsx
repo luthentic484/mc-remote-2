@@ -3,8 +3,8 @@ import {
   Award,
   Backpack,
   BarChart3,
-  ChevronRight,
   Compass,
+  Eye,
   Heart,
   PackageOpen,
   RefreshCw,
@@ -17,17 +17,26 @@ import {
 } from 'lucide-react';
 import type { ActionName, PlayerDetailResponse, PlayerItem } from '../types/server';
 import {
+  calcBundleFullness,
+  collectNestedContainerPaths,
   formatDimension,
+  formatEnchantmentRoman,
   formatMcId,
   formatPlaytime,
-  getItemBadge,
-  getItemTextureCandidates,
+  getDefaultMaxDamage,
   getPlayerHeadUrl,
-  getSpecialItemSvgKey,
   isBundleItem,
   isContainerItem,
   itemMatchesSearch,
 } from '../utils/playerFormat';
+import { ADVANCEMENTS_CATALOG } from '../utils/advancementsCatalog';
+import {
+  MinecraftItemSprite,
+  MinecraftTooltip,
+  NestedContainerPanel,
+  SlotCell,
+} from './MinecraftItemWidgets';
+import { PlayerAdvancementsView } from './PlayerAdvancementsView';
 
 interface PlayerInspectorModalProps {
   open: boolean;
@@ -43,194 +52,6 @@ interface PlayerInspectorModalProps {
 }
 
 type InspectorView = 'inventory' | 'stats' | 'advancements';
-
-const SpecialEntitySvg: React.FC<{ kind: 'chest' | 'ender_chest' | 'shield' | 'trident' }> = ({
-  kind,
-}) => {
-  if (kind === 'chest' || kind === 'ender_chest') {
-    const isEnder = kind === 'ender_chest';
-    const base = isEnder ? '#1f3636' : '#9c6829';
-    const trim = isEnder ? '#0f1c1c' : '#5e3c14';
-    const latch = isEnder ? '#5eead4' : '#cbd5e1';
-    return (
-      <svg viewBox="0 0 16 16" className="w-7 h-7 sm:w-8 sm:h-8" shapeRendering="crispEdges">
-        <rect x="2" y="2" width="12" height="12" fill={trim} />
-        <rect x="3" y="3" width="10" height="4" fill={base} />
-        <rect x="3" y="8" width="10" height="5" fill={base} />
-        <rect x="2" y="6" width="12" height="2" fill={trim} />
-        <rect x="7" y="6" width="2" height="3" fill={latch} />
-      </svg>
-    );
-  }
-  if (kind === 'shield') {
-    return (
-      <svg viewBox="0 0 16 16" className="w-7 h-7 sm:w-8 sm:h-8" shapeRendering="crispEdges">
-        <rect x="3" y="2" width="10" height="9" fill="#94a3b8" />
-        <rect x="4" y="3" width="8" height="8" fill="#8b5a2b" />
-        <rect x="5" y="11" width="6" height="2" fill="#94a3b8" />
-        <rect x="7" y="13" width="2" height="2" fill="#94a3b8" />
-        <rect x="6" y="4" width="4" height="6" fill="#a16a38" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="w-7 h-7 sm:w-8 sm:h-8" shapeRendering="crispEdges">
-      <rect x="10" y="2" width="1" height="4" fill="#2dd4bf" />
-      <rect x="12" y="1" width="1" height="4" fill="#2dd4bf" />
-      <rect x="13" y="3" width="1" height="4" fill="#2dd4bf" />
-      <rect x="10" y="5" width="3" height="2" fill="#5eead4" />
-      <rect x="7" y="7" width="2" height="2" fill="#14b8a6" />
-      <rect x="5" y="9" width="2" height="2" fill="#14b8a6" />
-      <rect x="3" y="11" width="2" height="2" fill="#0d9488" />
-    </svg>
-  );
-};
-
-const MinecraftItemSprite: React.FC<{ item: PlayerItem }> = ({ item }) => {
-  const special = getSpecialItemSvgKey(item.id);
-  const candidates = useMemo(() => getItemTextureCandidates(item.id), [item.id]);
-  const [idx, setIdx] = useState(0);
-
-  useEffect(() => {
-    setIdx(0);
-  }, [item.id]);
-
-  if (special) {
-    return <SpecialEntitySvg kind={special} />;
-  }
-
-  const src = candidates[idx];
-  if (src) {
-    return (
-      <img
-        src={src}
-        alt={item.name}
-        loading="lazy"
-        decoding="async"
-        draggable={false}
-        onError={() => setIdx((prev) => prev + 1)}
-        style={{ imageRendering: 'pixelated' }}
-        className="w-7 h-7 sm:w-8 sm:h-8 object-contain pointer-events-none select-none drop-shadow-[0_1px_1px_rgba(0,0,0,0.45)]"
-      />
-    );
-  }
-
-  const badge = getItemBadge(item.id);
-  return (
-    <div className="flex flex-col items-center justify-center leading-none">
-      <span className="text-sm sm:text-base">{badge.emoji}</span>
-      <span className="mt-0.5 text-[8px] font-bold font-mono" style={{ color: badge.accent }}>
-        {badge.short}
-      </span>
-    </div>
-  );
-};
-
-interface SlotCellProps {
-  item: PlayerItem | null;
-  slotLabel?: string;
-  selected: boolean;
-  dimmed?: boolean;
-  highlighted?: boolean;
-  onSelect: (item: PlayerItem | null) => void;
-  onHover?: (item: PlayerItem | null) => void;
-}
-
-const SlotCell: React.FC<SlotCellProps> = ({
-  item,
-  slotLabel,
-  selected,
-  dimmed = false,
-  highlighted = false,
-  onSelect,
-  onHover,
-}) => {
-  const enchanted = Boolean(item?.enchantments && item.enchantments.length > 0);
-  const nestedCount = item?.contents?.length ?? 0;
-  const containerLike = isContainerItem(item);
-
-  const dmgRatio = useMemo(() => {
-    if (!item?.damage || item.damage <= 0) return null;
-    const maxD = item.max_damage && item.max_damage > 0 ? item.max_damage : item.damage > 400 ? 2031 : 407;
-    return Math.max(0.05, Math.min(1, 1 - item.damage / maxD));
-  }, [item?.damage, item?.max_damage]);
-
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(item)}
-      onMouseEnter={() => onHover?.(item)}
-      onMouseLeave={() => onHover?.(null)}
-      title={
-        item
-          ? `${item.name}${item.count > 1 ? ` x${item.count}` : ''}${
-              nestedCount > 0 ? ` (${nestedCount} inside)` : ''
-            }`
-          : slotLabel ?? 'Empty slot'
-      }
-      className={`relative aspect-square min-h-[42px] sm:min-h-[50px] rounded-lg border flex flex-col items-center justify-center p-1 transition-all select-none ${
-        dimmed ? 'opacity-25' : ''
-      } ${
-        selected
-          ? 'border-teal-400 ring-2 ring-teal-500/40 bg-[#1a332f]'
-          : highlighted
-            ? 'border-amber-400 ring-2 ring-amber-400/35 bg-[#292415]'
-            : item
-              ? enchanted
-                ? 'border-purple-400/75 bg-[#221a30] hover:border-purple-300 shadow-[inset_0_0_12px_rgba(168,85,247,0.22)]'
-                : 'border-[#33403a] bg-[#1e2623] hover:border-teal-400/70'
-              : 'border-[#252e2a] bg-[#141a18] opacity-80'
-      }`}
-    >
-      {item ? (
-        <>
-          <MinecraftItemSprite item={item} />
-
-          {enchanted && (
-            <span
-              aria-hidden="true"
-              className="absolute top-1 left-1 h-1.5 w-1.5 rounded-full bg-purple-400 shadow-[0_0_6px_#c084fc]"
-            />
-          )}
-
-          {containerLike && (
-            <span
-              className={`absolute top-0.5 right-0.5 rounded px-1 py-[1px] text-[9px] font-extrabold font-mono leading-none ${
-                nestedCount > 0
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-[#2c3833] text-[#94a39c]'
-              }`}
-            >
-              {nestedCount > 0 ? `+${nestedCount}` : 'BOX'}
-            </span>
-          )}
-
-          {item.count > 1 && (
-            <span
-              className="absolute bottom-0.5 right-1 text-[11px] font-extrabold font-mono text-white leading-none"
-              style={{ textShadow: '1px 1px 0 #000, -1px -1px 0 #000' }}
-            >
-              {item.count}
-            </span>
-          )}
-
-          {dmgRatio !== null && (
-            <span className="absolute bottom-0.5 left-1 right-1 h-1 rounded-full bg-black/80 overflow-hidden">
-              <span
-                className={`block h-full ${
-                  dmgRatio > 0.55 ? 'bg-emerald-400' : dmgRatio > 0.25 ? 'bg-amber-400' : 'bg-rose-500'
-                }`}
-                style={{ width: `${Math.round(dmgRatio * 100)}%` }}
-              />
-            </span>
-          )}
-        </>
-      ) : (
-        <span className="text-[9px] font-mono text-[#526059]">{slotLabel ?? ''}</span>
-      )}
-    </button>
-  );
-};
 
 interface StatBoxProps {
   label: string;
@@ -265,6 +86,9 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   const [view, setView] = useState<InspectorView>('inventory');
   const [selectedItem, setSelectedItem] = useState<PlayerItem | null>(null);
   const [hoveredItem, setHoveredItem] = useState<PlayerItem | null>(null);
+  const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
+  const [advancedTooltips, setAdvancedTooltips] = useState(true);
+  const [containerSourceRoot, setContainerSourceRoot] = useState<string | null>(null);
   const [containerStack, setContainerStack] = useState<PlayerItem[]>([]);
   const [itemSearch, setItemSearch] = useState('');
   const [headErr, setHeadErr] = useState(false);
@@ -273,6 +97,8 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
     if (!open || inline) return;
     setSelectedItem(null);
     setHoveredItem(null);
+    setCursorPos(null);
+    setContainerSourceRoot(null);
     setContainerStack([]);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -284,9 +110,32 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   useEffect(() => {
     setSelectedItem(null);
     setHoveredItem(null);
+    setCursorPos(null);
+    setContainerSourceRoot(null);
     setContainerStack([]);
     setHeadErr(false);
   }, [detail?.uuid]);
+
+  const armorSlots: { label: string; item: PlayerItem | null }[] = useMemo(
+    () => [
+      { label: 'HELM', item: detail?.armor.helmet ?? null },
+      { label: 'CHEST', item: detail?.armor.chestplate ?? null },
+      { label: 'LEGS', item: detail?.armor.leggings ?? null },
+      { label: 'BOOTS', item: detail?.armor.boots ?? null },
+      { label: 'OFF', item: detail?.armor.offhand ?? null },
+    ],
+    [detail?.armor],
+  );
+
+  const containerTreePaths = useMemo(() => {
+    if (!detail) return [];
+    const armorItems = armorSlots.map((a) => a.item).filter((x): x is PlayerItem => Boolean(x));
+    return collectNestedContainerPaths<PlayerItem>([
+      { rootLabel: 'Armor', items: armorItems },
+      { rootLabel: 'Inventory', items: detail.inventory ?? [] },
+      { rootLabel: 'Ender Chest', items: detail.ender_chest ?? [] },
+    ]);
+  }, [detail, armorSlots]);
 
   if (!inline && !open) return null;
 
@@ -299,37 +148,42 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
     enderMap.set(it.slot, it);
   }
 
-  const armorSlots: { label: string; item: PlayerItem | null }[] = [
-    { label: 'HELM', item: detail?.armor.helmet ?? null },
-    { label: 'CHEST', item: detail?.armor.chestplate ?? null },
-    { label: 'LEGS', item: detail?.armor.leggings ?? null },
-    { label: 'BOOTS', item: detail?.armor.boots ?? null },
-    { label: 'OFF', item: detail?.armor.offhand ?? null },
-  ];
-
-  const allContainers = detail
-    ? [
-        ...armorSlots.map((a) => a.item).filter((x): x is PlayerItem => Boolean(x)),
-        ...(detail.inventory ?? []),
-        ...(detail.ender_chest ?? []),
-      ].filter((it) => isContainerItem(it))
-    : [];
-
-  const handleSelectSlot = (it: PlayerItem | null, fromContainer = false) => {
+  const handleSelectSlot = (it: PlayerItem | null, rootLabel: string, fromContainer = false) => {
     setSelectedItem(it);
     if (!it) {
-      if (!fromContainer) setContainerStack([]);
+      if (!fromContainer) {
+        setContainerSourceRoot(null);
+        setContainerStack([]);
+      }
       return;
     }
     if (isContainerItem(it)) {
       if (fromContainer) {
         setContainerStack((prev) => [...prev.filter((p) => p !== it), it]);
       } else {
+        setContainerSourceRoot(rootLabel);
         setContainerStack([it]);
       }
     } else if (!fromContainer) {
+      setContainerSourceRoot(null);
       setContainerStack([]);
     }
+  };
+
+  const handleHoverStart = (it: PlayerItem | null, e: React.MouseEvent<HTMLButtonElement>) => {
+    setHoveredItem(it);
+    setCursorPos(it ? { x: e.clientX, y: e.clientY } : null);
+  };
+
+  const handleHoverMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (hoveredItem) {
+      setCursorPos({ x: e.clientX, y: e.clientY });
+    }
+  };
+
+  const handleHoverEnd = () => {
+    setHoveredItem(null);
+    setCursorPos(null);
   };
 
   const activeContainer = containerStack[containerStack.length - 1] ?? null;
@@ -337,6 +191,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
 
   const renderSlotRange = (
     map: Map<number, PlayerItem>,
+    rootLabel: string,
     start: number,
     endInclusive: number,
     showHotbarNum = false,
@@ -354,27 +209,25 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
           dimmed={Boolean(qTrim && it && !matched)}
           highlighted={Boolean(qTrim && matched)}
           selected={selectedItem !== null && selectedItem === it}
-          onSelect={(clicked) => handleSelectSlot(clicked, false)}
-          onHover={setHoveredItem}
+          onSelect={(clicked) => handleSelectSlot(clicked, rootLabel, false)}
+          onHoverStart={handleHoverStart}
+          onHoverMove={handleHoverMove}
+          onHoverEnd={handleHoverEnd}
         />,
       );
     }
     return cells;
   };
 
-  const advPct =
-    detail && detail.advancements.total > 0
-      ? Math.round((detail.advancements.completed / detail.advancements.total) * 100)
-      : 0;
-
   const headUrl = detail && !headErr ? getPlayerHeadUrl(detail.name, detail.bedrock) : null;
+  const advTotal = detail?.advancements.total || ADVANCEMENTS_CATALOG.length;
 
   const innerCard = (
     <div
       className={
         inline
           ? 'w-full flex flex-col bg-white dark:bg-[#151b19]'
-          : 'w-full sm:max-w-3xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] shadow-2xl overflow-hidden'
+          : 'w-full sm:max-w-4xl max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] shadow-2xl overflow-hidden'
       }
       onClick={(e) => {
         if (!inline) e.stopPropagation();
@@ -483,7 +336,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
       <div className={inline ? 'p-4 sm:p-5 space-y-5' : 'flex-1 overflow-y-auto p-4 sm:p-6 space-y-5'}>
         {!loading && !detail && !error && (
           <div className="py-8 text-center text-xs text-[#525c57] dark:text-[#94a39c]">
-            Pick any player above or enter a username to view their sprites, armor, 9×4 inventory, 27-slot Ender Chest, Shulker Boxes, Bundles, stats, and advancements.
+            Pick any player above or enter a username to view classic Minecraft inventory sprites, enchantments, deep Shulker/Bundle trees, stats, and advancements.
           </div>
         )}
         {loading && !detail && (
@@ -631,7 +484,11 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                 [
                   { id: 'inventory', label: 'Inventory & Ender Chest', icon: Backpack },
                   { id: 'stats', label: 'Statistics', icon: BarChart3 },
-                  { id: 'advancements', label: `Advancements (${detail.advancements.completed})`, icon: Award },
+                  {
+                    id: 'advancements',
+                    label: `Advancements (${detail.advancements.completed}/${advTotal})`,
+                    icon: Award,
+                  },
                 ] as const
               ).map((tab) => {
                 const Icon = tab.icon;
@@ -657,39 +514,61 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
             {/* INVENTORY VIEW */}
             {view === 'inventory' && (
               <div className="space-y-4">
-                {/* Item Search + Container Quick-Open Bar */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <div className="relative flex-1 sm:max-w-xs">
-                    <Search className="h-3.5 w-3.5 text-[#7a847e] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={itemSearch}
-                      onChange={(e) => setItemSearch(e.target.value)}
-                      placeholder="Find item, enchant, or shulker contents..."
-                      aria-label="Search player items and shulker contents"
-                      className="w-full min-h-[38px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#111614] pl-8 pr-3 py-1.5 text-xs text-[#141816] dark:text-[#eef2f0] focus:outline-none focus:ring-2 focus:ring-teal-500/35"
-                    />
+                {/* Item Search + F3+H Tooltips Toggle + Nested Containers Tree Pills */}
+                <div className="space-y-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="relative flex-1 sm:max-w-sm">
+                      <Search className="h-3.5 w-3.5 text-[#7a847e] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={itemSearch}
+                        onChange={(e) => setItemSearch(e.target.value)}
+                        placeholder="Find item, enchant, shulker, or bundle contents..."
+                        aria-label="Search player items and shulker contents"
+                        className="w-full min-h-[38px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#111614] pl-8 pr-3 py-1.5 text-xs text-[#141816] dark:text-[#eef2f0] focus:outline-none focus:ring-2 focus:ring-teal-500/35"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setAdvancedTooltips((prev) => !prev)}
+                      aria-pressed={advancedTooltips}
+                      className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        advancedTooltips
+                          ? 'border-purple-400/60 bg-purple-50 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200'
+                          : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#111614] text-[#525c57] dark:text-[#94a39c]'
+                      }`}
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>F3+H Advanced Tooltips: {advancedTooltips ? 'ON' : 'OFF'}</span>
+                    </button>
                   </div>
 
-                  {allContainers.length > 0 && (
+                  {containerTreePaths.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-semibold text-[#7a847e]">Containers:</span>
-                      {allContainers.map((box, idx) => {
-                        const isOpen = activeContainer === box;
-                        const cnt = box.contents?.length ?? 0;
+                      <span className="text-[11px] font-semibold text-[#7a847e]">Nested Containers:</span>
+                      {containerTreePaths.map((entry, idx) => {
+                        const isOpen = activeContainer === entry.item;
+                        const cnt = entry.item.contents?.length ?? 0;
+                        const pathLabel = entry.breadcrumbLabels.join(' › ');
                         return (
                           <button
-                            key={`${box.id}-${box.slot}-${idx}`}
+                            key={`${entry.item.id}-${idx}`}
                             type="button"
-                            onClick={() => handleSelectSlot(box, false)}
+                            onClick={() => {
+                              setContainerSourceRoot(entry.rootLabel);
+                              setContainerStack(entry.path);
+                              setSelectedItem(entry.item);
+                            }}
+                            title={`Open ${pathLabel}`}
                             className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                               isOpen
                                 ? 'border-purple-500 bg-purple-600 text-white'
                                 : 'border-purple-300/60 dark:border-purple-500/35 bg-purple-50 dark:bg-purple-500/15 text-purple-800 dark:text-purple-200 hover:border-purple-400'
                             }`}
                           >
-                            <PackageOpen className="h-3 w-3" />
-                            <span className="truncate max-w-[120px]">{box.name}</span>
+                            <PackageOpen className="h-3 w-3 shrink-0" />
+                            <span className="truncate max-w-[230px]">{pathLabel}</span>
                             <span className="font-mono opacity-80">({cnt})</span>
                           </button>
                         );
@@ -698,17 +577,25 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                   )}
                 </div>
 
-                {/* Live Hover / Selected Item Tooltip Strip */}
-                <div className="rounded-xl border border-[#2b3430] bg-[#141918] px-3.5 py-2.5 min-h-[54px] flex flex-wrap items-center justify-between gap-2 text-[#eef2f0]">
+                {/* Selected / Hover Quick Inspection Strip */}
+                <div className="rounded-xl border border-[#2b3430] bg-[#141918] px-3.5 py-2.5 min-h-[52px] flex flex-wrap items-center justify-between gap-2 text-[#eef2f0]">
                   {activeInspectItem ? (
                     <>
                       <div className="flex items-center gap-3 min-w-0">
-                        <div className="h-9 w-9 shrink-0 rounded-lg border border-[#33403a] bg-[#1e2623] flex items-center justify-center">
-                          <MinecraftItemSprite item={activeInspectItem} />
+                        <div className="h-9 w-9 shrink-0 rounded-md mc-gui-slot flex items-center justify-center">
+                          <MinecraftItemSprite
+                            itemId={activeInspectItem.id}
+                            name={activeInspectItem.name}
+                            enchanted={Boolean(activeInspectItem.enchantments?.length)}
+                          />
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold text-white truncate">
+                            <span
+                              className={`text-sm font-bold truncate ${
+                                activeInspectItem.custom_name ? 'italic' : ''
+                              }`}
+                            >
                               {activeInspectItem.name}
                             </span>
                             {activeInspectItem.count > 1 && (
@@ -716,17 +603,21 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                                 x{activeInspectItem.count}
                               </span>
                             )}
-                            {isContainerItem(activeInspectItem) && (
-                              <span className="rounded bg-purple-500/25 border border-purple-400/35 px-1.5 py-0.5 text-[10px] font-bold text-purple-200">
-                                {activeInspectItem.contents?.length ?? 0} stacks inside
+                            {isBundleItem(activeInspectItem.id) && (
+                              <span className="rounded bg-[#5577ff]/25 border border-[#5577ff]/40 px-1.5 py-0.5 text-[10px] font-bold text-[#9bb3ff]">
+                                {calcBundleFullness(activeInspectItem.contents).usedWeight} / 64 weight
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] font-mono text-[#8da096] truncate">
                             {activeInspectItem.id}
-                            {activeInspectItem.damage !== undefined && activeInspectItem.damage > 0
-                              ? ` · -${activeInspectItem.damage} dmg`
-                              : ''}
+                            {(() => {
+                              const maxD =
+                                activeInspectItem.max_damage ?? getDefaultMaxDamage(activeInspectItem.id);
+                              if (!maxD) return '';
+                              const rem = Math.max(0, maxD - (activeInspectItem.damage ?? 0));
+                              return ` · Durability: ${rem} / ${maxD}`;
+                            })()}
                           </div>
                         </div>
                       </div>
@@ -737,7 +628,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                               key={ench}
                               className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-500/25 border border-purple-400/30 text-purple-200"
                             >
-                              {ench}
+                              {formatEnchantmentRoman(ench)}
                             </span>
                           ))}
                         </div>
@@ -745,154 +636,131 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                     </>
                   ) : (
                     <span className="text-xs text-[#8da096]">
-                      Hover any slot to inspect enchantments &amp; durability. Click any Shulker Box or Bundle to open its contents.
+                      Hover any slot for Minecraft tooltip &amp; enchantments. Click any Shulker Box or Bundle (even nested inside Ender Chest) to open it.
                     </span>
                   )}
                 </div>
 
-                {/* Shulker Box / Bundle Interactive Contents Panel */}
+                {/* Deep Recursive Container Inspector */}
                 {activeContainer && (
-                  <div className="rounded-2xl border-2 border-purple-500/45 bg-[#181322] p-3.5 sm:p-4 space-y-3 text-white shadow-lg">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
-                        <PackageOpen className="h-4 w-4 text-purple-300" />
-                        {containerStack.map((crumb, idx) => (
-                          <React.Fragment key={`${crumb.id}-${idx}`}>
-                            {idx > 0 && <ChevronRight className="h-3.5 w-3.5 text-purple-400" />}
-                            <button
-                              type="button"
-                              onClick={() => setContainerStack(containerStack.slice(0, idx + 1))}
-                              className={`hover:underline ${
-                                idx === containerStack.length - 1 ? 'text-purple-100' : 'text-purple-300'
-                              }`}
-                            >
-                              {crumb.name}
-                            </button>
-                          </React.Fragment>
-                        ))}
-                        <span className="ml-1 rounded-md bg-purple-500/25 px-2 py-0.5 text-[10px] font-mono text-purple-200">
-                          {isBundleItem(activeContainer.id)
-                            ? `Bundle · ${activeContainer.contents?.length ?? 0} stacks`
-                            : `Shulker Box · ${activeContainer.contents?.length ?? 0}/27 slots`}
-                        </span>
-                      </div>
+                  <NestedContainerPanel
+                    sourceRoot={containerSourceRoot}
+                    containerStack={containerStack}
+                    selectedItem={selectedItem}
+                    itemSearch={itemSearch}
+                    onNavigateDepth={(depthIdx) => {
+                      setContainerStack((prev) => prev.slice(0, depthIdx + 1));
+                    }}
+                    onClose={() => {
+                      setContainerSourceRoot(null);
+                      setContainerStack([]);
+                    }}
+                    onSelectItem={(clicked) =>
+                      handleSelectSlot(clicked, containerSourceRoot ?? 'Inventory', true)
+                    }
+                    onHoverStart={handleHoverStart}
+                    onHoverMove={handleHoverMove}
+                    onHoverEnd={handleHoverEnd}
+                  />
+                )}
 
-                      <button
-                        type="button"
-                        onClick={() => setContainerStack([])}
-                        className="rounded-lg border border-purple-400/30 bg-purple-950/60 px-2.5 py-1 text-[11px] font-semibold text-purple-200 hover:bg-purple-900/60"
-                      >
-                        Close Box
-                      </button>
+                {/* Classic Minecraft #C6C6C6 / #8B8B8B Inventory & Ender Chest Panels */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                  {/* Player Armor + 9x3 Inventory + 9x1 Hotbar */}
+                  <div className="lg:col-span-7 mc-gui-panel rounded-sm p-3 sm:p-3.5 space-y-2.5 text-[#3b3b3b]">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#404040]">
+                      <span>Inventory</span>
+                      <span className="font-mono text-[11px]">{detail.inventory.length}/36 slots</span>
                     </div>
 
-                    {(activeContainer.contents?.length ?? 0) === 0 ? (
-                      <div className="rounded-xl border border-dashed border-purple-400/30 py-5 text-center text-xs text-purple-300">
-                        This {isBundleItem(activeContainer.id) ? 'bundle' : 'shulker box'} is completely empty.
-                      </div>
-                    ) : isBundleItem(activeContainer.id) ? (
-                      <div className="grid grid-cols-6 sm:grid-cols-9 gap-1.5">
-                        {activeContainer.contents!.map((sub, bIdx) => (
+                    {/* Armor + Mini Head Preview + Offhand */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                      <div className="grid grid-cols-4 bg-[#555555] p-[1px]">
+                        {armorSlots.slice(0, 4).map((slot) => (
                           <SlotCell
-                            key={`${sub.id}-${bIdx}`}
-                            item={sub}
-                            dimmed={Boolean(itemSearch.trim() && !itemMatchesSearch(sub, itemSearch))}
-                            highlighted={Boolean(itemSearch.trim() && itemMatchesSearch(sub, itemSearch))}
-                            selected={selectedItem === sub}
-                            onSelect={(clicked) => handleSelectSlot(clicked, true)}
-                            onHover={setHoveredItem}
+                            key={slot.label}
+                            item={slot.item}
+                            slotLabel={slot.label}
+                            dimmed={Boolean(
+                              itemSearch.trim() && slot.item && !itemMatchesSearch(slot.item, itemSearch),
+                            )}
+                            highlighted={Boolean(
+                              itemSearch.trim() && slot.item && itemMatchesSearch(slot.item, itemSearch),
+                            )}
+                            selected={selectedItem !== null && selectedItem === slot.item}
+                            onSelect={(clicked) => handleSelectSlot(clicked, 'Armor', false)}
+                            onHoverStart={handleHoverStart}
+                            onHoverMove={handleHoverMove}
+                            onHoverEnd={handleHoverEnd}
                           />
                         ))}
                       </div>
-                    ) : (
-                      <div className="grid grid-cols-9 gap-1.5">
-                        {(() => {
-                          const shMap = new Map<number, PlayerItem>();
-                          for (const sub of activeContainer.contents ?? []) {
-                            shMap.set(sub.slot, sub);
-                          }
-                          const cells: React.ReactNode[] = [];
-                          for (let s = 0; s <= 26; s += 1) {
-                            const sub = shMap.get(s) ?? null;
-                            const qTrim = itemSearch.trim();
-                            const m = qTrim ? Boolean(sub && itemMatchesSearch(sub, qTrim)) : true;
-                            cells.push(
-                              <SlotCell
-                                key={s}
-                                item={sub}
-                                dimmed={Boolean(qTrim && sub && !m)}
-                                highlighted={Boolean(qTrim && m)}
-                                selected={selectedItem !== null && selectedItem === sub}
-                                onSelect={(clicked) => handleSelectSlot(clicked, true)}
-                                onHover={setHoveredItem}
-                              />,
-                            );
-                          }
-                          return cells;
-                        })()}
+
+                      <div className="flex items-center gap-2">
+                        <div className="h-[46px] w-[46px] bg-black border-2 border-[#373737] flex items-center justify-center overflow-hidden">
+                          {headUrl ? (
+                            <img
+                              src={headUrl}
+                              alt={detail.name}
+                              style={{ imageRendering: 'pixelated' }}
+                              className="h-9 w-9 object-contain"
+                            />
+                          ) : (
+                            <span className="text-xs font-mono font-bold text-teal-400">
+                              {detail.name.replace(/^\./, '').slice(0, 2).toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <div className="bg-[#555555] p-[1px]">
+                          <SlotCell
+                            item={armorSlots[4].item}
+                            slotLabel="OFF"
+                            dimmed={Boolean(
+                              itemSearch.trim() &&
+                                armorSlots[4].item &&
+                                !itemMatchesSearch(armorSlots[4].item, itemSearch),
+                            )}
+                            highlighted={Boolean(
+                              itemSearch.trim() &&
+                                armorSlots[4].item &&
+                                itemMatchesSearch(armorSlots[4].item, itemSearch),
+                            )}
+                            selected={selectedItem !== null && selectedItem === armorSlots[4].item}
+                            onSelect={(clicked) => handleSelectSlot(clicked, 'Armor', false)}
+                            onHoverStart={handleHoverStart}
+                            onHoverMove={handleHoverMove}
+                            onHoverEnd={handleHoverEnd}
+                          />
+                        </div>
                       </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Unified Minecraft Inventory Frame */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                  {/* Armor + Main Inventory + Hotbar */}
-                  <div className="lg:col-span-7 rounded-2xl border border-[#2a332f] bg-[#131817] p-3.5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#94a39c]">
-                        Armor &amp; Offhand
-                      </h4>
-                      <span className="text-[11px] font-mono text-[#6b7d75]">
-                        {detail.inventory.length}/36 slots filled
-                      </span>
                     </div>
 
-                    <div className="grid grid-cols-5 sm:grid-cols-9 gap-1.5">
-                      {armorSlots.map((slot) => (
-                        <SlotCell
-                          key={slot.label}
-                          item={slot.item}
-                          slotLabel={slot.label}
-                          dimmed={Boolean(
-                            itemSearch.trim() && slot.item && !itemMatchesSearch(slot.item, itemSearch),
-                          )}
-                          highlighted={Boolean(
-                            itemSearch.trim() && slot.item && itemMatchesSearch(slot.item, itemSearch),
-                          )}
-                          selected={selectedItem !== null && selectedItem === slot.item}
-                          onSelect={(clicked) => handleSelectSlot(clicked, false)}
-                          onHover={setHoveredItem}
-                        />
-                      ))}
+                    {/* 9x3 Main Inventory (slots 9-35) */}
+                    <div className="grid grid-cols-9 bg-[#555555] p-[1px]">
+                      {renderSlotRange(invMap, 'Inventory', 9, 35)}
                     </div>
 
-                    <div className="pt-1 space-y-1.5">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#94a39c]">
-                        Inventory (27) &amp; Hotbar (1–9)
-                      </h4>
-                      <div className="grid grid-cols-9 gap-1.5">{renderSlotRange(invMap, 9, 35)}</div>
-                      <div className="pt-1.5 border-t border-dashed border-[#2b3732] grid grid-cols-9 gap-1.5">
-                        {renderSlotRange(invMap, 0, 8, true)}
+                    {/* 9x1 Hotbar (slots 0-8) */}
+                    <div className="pt-1">
+                      <div className="grid grid-cols-9 bg-[#555555] p-[1px]">
+                        {renderSlotRange(invMap, 'Inventory', 0, 8, true)}
                       </div>
                     </div>
                   </div>
 
-                  {/* Ender Chest Side Panel */}
-                  <div className="lg:col-span-5 rounded-2xl border border-purple-500/30 bg-[#15131c] p-3.5 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-purple-300">
-                        Ender Chest (27 Slots)
-                      </h4>
-                      <span className="text-[11px] font-mono text-purple-300/70">
-                        {detail.ender_chest.length}/27 used
-                      </span>
+                  {/* Ender Chest (9x3 Classic Panel) */}
+                  <div className="lg:col-span-5 mc-gui-ender-panel rounded-sm p-3 sm:p-3.5 space-y-2.5 text-[#3b3b3b]">
+                    <div className="flex items-center justify-between text-xs font-bold text-[#404040]">
+                      <span>Ender Chest</span>
+                      <span className="font-mono text-[11px]">{detail.ender_chest.length}/27 used</span>
                     </div>
-                    <div className="grid grid-cols-9 lg:grid-cols-9 gap-1.5">
-                      {renderSlotRange(enderMap, 0, 26)}
+                    <div className="grid grid-cols-9 bg-[#555555] p-[1px]">
+                      {renderSlotRange(enderMap, 'Ender Chest', 0, 26)}
                     </div>
                   </div>
                 </div>
+
+                <MinecraftTooltip item={hoveredItem} pos={cursorPos} advanced={advancedTooltips} />
               </div>
             )}
 
@@ -969,42 +837,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
             )}
 
             {/* ADVANCEMENTS VIEW */}
-            {view === 'advancements' && (
-              <div className="space-y-4">
-                <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-4">
-                  <div className="flex items-center justify-between text-sm font-bold text-[#141816] dark:text-[#eef2f0]">
-                    <span>Advancement Progress</span>
-                    <span className="font-mono text-teal-700 dark:text-teal-400">
-                      {detail.advancements.completed} / {detail.advancements.total} ({advPct}%)
-                    </span>
-                  </div>
-                  <div className="mt-2.5 h-2.5 rounded-full bg-[#e2e5df] dark:bg-[#232c28] overflow-hidden">
-                    <div className="h-full bg-teal-600 dark:bg-teal-400 rounded-full" style={{ width: `${advPct}%` }} />
-                  </div>
-                </div>
-
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-2">
-                    Recent Completed Advancements
-                  </h4>
-                  {detail.advancements.recent.length === 0 ? (
-                    <p className="text-xs text-[#7a847e]">No advancements unlocked yet.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-2">
-                      {detail.advancements.recent.map((adv) => (
-                        <span
-                          key={adv}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300"
-                        >
-                          <Award className="h-3.5 w-3.5" />
-                          <span>{adv}</span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
+            {view === 'advancements' && <PlayerAdvancementsView advancements={detail.advancements} />}
           </>
         )}
       </div>

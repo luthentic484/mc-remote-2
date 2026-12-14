@@ -42,7 +42,7 @@ interface PlayersTabProps {
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
   radar?: RadarResponse | null;
   loadingRadar?: boolean;
-  onRefreshRadar?: (syncLive: boolean) => void;
+  onRefreshRadar?: (syncLive: boolean, silent?: boolean) => void;
   onSaveWaypoint?: (payload: {
     action: 'add' | 'delete';
     name: string;
@@ -196,7 +196,10 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
         <button
           type="button"
-          onClick={() => setSubView('radar')}
+          onClick={() => {
+            setSubView('radar');
+            onRefreshRadar?.(!isOffline && !isViewer, true);
+          }}
           className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors ${
             subView === 'radar'
               ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'

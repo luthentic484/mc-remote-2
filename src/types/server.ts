@@ -206,6 +206,7 @@ export interface PlayerItem {
   slot: number;
   id: string;
   name: string;
+  custom_name?: boolean;
   count: number;
   enchantments?: string[];
   damage?: number;
@@ -242,10 +243,17 @@ export interface PlayerStatsData {
   top_killed: PlayerStatEntry[];
 }
 
+export interface AdvancementProgressEntry {
+  done: boolean;
+  criteria_done: number;
+  completed_at?: string;
+}
+
 export interface PlayerAdvancementsData {
   completed: number;
   total: number;
   recent: string[];
+  entries?: Record<string, AdvancementProgressEntry>;
 }
 
 export interface PlayerDetailResponse {

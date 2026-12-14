@@ -1,27 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Box,
   Check,
   Compass,
   Crosshair,
   ExternalLink,
   Globe,
+  Layers,
   MapPin,
   Maximize2,
   Minimize2,
   Navigation,
   Plus,
+  Radio,
   RefreshCw,
+  RotateCcw,
   Trash2,
 } from 'lucide-react';
 import type { ActionName, RadarPlayer, RadarResponse, Waypoint } from '../types/server';
-import { formatDimension } from '../utils/playerFormat';
+import {
+  buildChunkbaseUrl,
+  buildMcSeedMapUrl,
+  buildWkdExplorerUrl,
+  formatDimension,
+} from '../utils/playerFormat';
 
 interface WorldRadarSectionProps {
   radar: RadarResponse | null;
   loading: boolean;
   serverOnline: boolean;
   isViewer: boolean;
-  onRefresh: (syncLive: boolean) => void;
+  onRefresh: (syncLive: boolean, silent?: boolean) => void;
   onSaveWaypoint: (payload: {
     action: 'add' | 'delete';
     name: string;
@@ -35,9 +44,12 @@ interface WorldRadarSectionProps {
 }
 
 const DIMENSIONS = ['overworld', 'the_nether', 'the_end'] as const;
+const ZOOM_PRESETS = [0.25, 0.5, 1, 2, 4] as const;
 const SEED_STORAGE_KEY = 'mc263_world_seed_override_v1';
 
 interface FocusTarget {
+  kind: 'player' | 'waypoint';
+  key: string;
   name: string;
   dimension: string;
   x: number;
@@ -58,7 +70,10 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
   const [dimension, setDimension] = useState<string>('overworld');
   const [rangeBlocks, setRangeBlocks] = useState<number>(600);
   const [panOffset, setPanOffset] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
-  const [iframeZoom, setIframeZoom] = useState<number>(1.5);
+  const [iframeZoom, setIframeZoom] = useState<number>(0.5);
+  const [wkd3dMode, setWkd3dMode] = useState<boolean>(false);
+  const [followPinned, setFollowPinned] = useState<boolean>(true);
+  const [autoSyncLive, setAutoSyncLive] = useState<boolean>(true);
   const [expandedMap, setExpandedMap] = useState(false);
   const [seedOverride, setSeedOverride] = useState<string>(() => {
     try {
@@ -67,7 +82,13 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       return '';
     }
   });
-  const [seedInput, setSeedInput] = useState<string>('');
+  const [seedInput, setSeedInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem(SEED_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [seedSavedFlash, setSeedSavedFlash] = useState(false);
   const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
 
@@ -78,81 +99,150 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
   const [savingWp, setSavingWp] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const dragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
+  const dragRef = useRef<{ active: boolean; moved: boolean; lastX: number; lastY: number }>({
     active: false,
+    moved: false,
     lastX: 0,
     lastY: 0,
   });
 
-  const effectiveSeed = (seedOverride.trim() || radar?.seed || '').trim();
+  const detectedSeed = (radar?.seed || '').trim();
+  const effectiveSeed = (seedOverride.trim() || detectedSeed).trim();
 
   useEffect(() => {
-    if (!seedInput && effectiveSeed) {
-      setSeedInput(effectiveSeed);
+    if (!seedOverride.trim() && detectedSeed) {
+      setSeedInput(detectedSeed);
     }
-  }, [effectiveSeed, seedInput]);
+  }, [detectedSeed, seedOverride]);
+
+  const allPlayers = useMemo(() => radar?.players ?? [], [radar?.players]);
+  const allWaypoints = useMemo(() => radar?.waypoints ?? [], [radar?.waypoints]);
 
   const dimPlayers = useMemo(
-    () => (radar?.players ?? []).filter((p) => p.dimension === dimension),
-    [radar?.players, dimension],
+    () => allPlayers.filter((p) => p.dimension === dimension),
+    [allPlayers, dimension],
   );
-  const allPlayers = useMemo(() => radar?.players ?? [], [radar?.players]);
   const dimWaypoints = useMemo(
-    () => (radar?.waypoints ?? []).filter((w) => w.dimension === dimension),
-    [radar?.waypoints, dimension],
+    () => allWaypoints.filter((w) => w.dimension === dimension),
+    [allWaypoints, dimension],
   );
 
-  // Auto-focus first online or first known player on initial load so map opens at real activity
+  // Periodic live coordinate refresh while World Map is actively open
   useEffect(() => {
-    if (focusTarget || allPlayers.length === 0) return;
-    const first = allPlayers.find((p) => p.online) ?? allPlayers[0];
-    if (first) {
-      setDimension(first.dimension);
-      setFocusTarget({
-        name: first.name,
-        dimension: first.dimension,
-        x: first.x,
-        y: first.y,
-        z: first.z,
-      });
-    }
-  }, [allPlayers, focusTarget]);
+    if (!autoSyncLive) return;
+    const id = window.setInterval(() => {
+      onRefresh(serverOnline && !isViewer, true);
+    }, 20000);
+    return () => window.clearInterval(id);
+  }, [autoSyncLive, serverOnline, isViewer, onRefresh]);
 
-  const focusX = Math.round(focusTarget?.x ?? 0);
-  const focusZ = Math.round(focusTarget?.z ?? 0);
-  const wkdDimId = dimension === 'the_nether' ? -1 : dimension === 'the_end' ? 1 : 0;
-  const chunkbaseDim = dimension === 'the_nether' ? 'nether' : dimension === 'the_end' ? 'end' : 'overworld';
-
-  const wkdUrl = useMemo(() => {
-    const qp = new URLSearchParams();
-    if (effectiveSeed && /^-?\d+$/.test(effectiveSeed)) {
-      qp.set('seed', effectiveSeed);
+  // Initial auto-focus + keep pinned player/waypoint synchronized whenever radar updates
+  useEffect(() => {
+    if (!focusTarget) {
+      const first = allPlayers.find((p) => p.online) ?? allPlayers[0];
+      if (first) {
+        setDimension(first.dimension);
+        setFocusTarget({
+          kind: 'player',
+          key: first.uuid || first.name,
+          name: first.name,
+          dimension: first.dimension,
+          x: first.x,
+          y: first.y,
+          z: first.z,
+        });
+        setPanOffset({ x: first.x, z: first.z });
+      }
+      return;
     }
-    qp.set('edition', 'java');
-    qp.set('version', '26.3');
-    qp.set('dimension', String(wkdDimId));
-    qp.set('x', String(focusX));
-    qp.set('z', String(focusZ));
-    qp.set('zoom', String(iframeZoom));
-    if (focusTarget) {
-      qp.set('px', String(focusX));
-      qp.set('pz', String(focusZ));
-      if (focusTarget.y !== undefined) {
-        qp.set('py', String(Math.round(focusTarget.y)));
+
+    if (focusTarget.kind === 'player') {
+      const latest = allPlayers.find(
+        (p) => (p.uuid && p.uuid === focusTarget.key) || p.name === focusTarget.name,
+      );
+      if (
+        latest &&
+        (latest.x !== focusTarget.x ||
+          latest.y !== focusTarget.y ||
+          latest.z !== focusTarget.z ||
+          latest.dimension !== focusTarget.dimension)
+      ) {
+        setFocusTarget({
+          kind: 'player',
+          key: latest.uuid || latest.name,
+          name: latest.name,
+          dimension: latest.dimension,
+          x: latest.x,
+          y: latest.y,
+          z: latest.z,
+        });
+        if (followPinned) {
+          setDimension(latest.dimension);
+          setPanOffset({ x: latest.x, z: latest.z });
+        }
+      }
+    } else {
+      const latestWp = allWaypoints.find(
+        (w) => `${w.dimension}:${w.name}` === focusTarget.key || w.name === focusTarget.name,
+      );
+      if (
+        latestWp &&
+        (latestWp.x !== focusTarget.x ||
+          latestWp.y !== focusTarget.y ||
+          latestWp.z !== focusTarget.z ||
+          latestWp.dimension !== focusTarget.dimension)
+      ) {
+        setFocusTarget({
+          kind: 'waypoint',
+          key: `${latestWp.dimension}:${latestWp.name}`,
+          name: latestWp.name,
+          dimension: latestWp.dimension,
+          x: latestWp.x,
+          y: latestWp.y,
+          z: latestWp.z,
+        });
+        if (followPinned) {
+          setDimension(latestWp.dimension);
+          setPanOffset({ x: latestWp.x, z: latestWp.z });
+        }
       }
     }
-    return `https://wkd.gg/minecraft/world-explorer/?${qp.toString()}`;
-  }, [effectiveSeed, wkdDimId, focusX, focusZ, iframeZoom, focusTarget]);
+  }, [allPlayers, allWaypoints, focusTarget, followPinned]);
 
-  const mcSeedMapUrl = useMemo(() => {
-    const sPart = effectiveSeed && /^-?\d+$/.test(effectiveSeed) ? effectiveSeed : '0';
-    return `https://mcseedmap.net/1.21.5-Java/${encodeURIComponent(sPart)}?x=${focusX}&z=${focusZ}`;
-  }, [effectiveSeed, focusX, focusZ]);
+  // Attach non-passive wheel listener to overlay canvas so page doesn't scroll
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (mapMode !== 'overlay' || !canvas) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setRangeBlocks((r) => Math.max(80, Math.min(8000, r + (e.deltaY > 0 ? 80 : -80))));
+    };
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, [mapMode]);
 
-  const chunkbaseUrl = useMemo(() => {
-    const sPart = effectiveSeed && /^-?\d+$/.test(effectiveSeed) ? `seed=${encodeURIComponent(effectiveSeed)}&` : '';
-    return `https://www.chunkbase.com/apps/seed-map#${sPart}platform=java_1_21&dimension=${chunkbaseDim}&x=${focusX}&z=${focusZ}&zoom=1`;
-  }, [effectiveSeed, chunkbaseDim, focusX, focusZ]);
+  const pinInActiveDim = focusTarget && focusTarget.dimension === dimension ? focusTarget : null;
+  const focusX = Math.round(pinInActiveDim?.x ?? panOffset.x ?? 0);
+  const focusZ = Math.round(pinInActiveDim?.z ?? panOffset.z ?? 0);
+  const focusY = pinInActiveDim?.y;
+
+  const mapUrlOpts = useMemo(
+    () => ({
+      seed: effectiveSeed,
+      dimension,
+      x: focusX,
+      y: focusY,
+      z: focusZ,
+      zoom: iframeZoom,
+      pinSelected: Boolean(pinInActiveDim),
+      view3d: wkd3dMode,
+    }),
+    [effectiveSeed, dimension, focusX, focusY, focusZ, iframeZoom, pinInActiveDim, wkd3dMode],
+  );
+
+  const wkdUrl = useMemo(() => buildWkdExplorerUrl(mapUrlOpts), [mapUrlOpts]);
+  const mcSeedMapUrl = useMemo(() => buildMcSeedMapUrl(mapUrlOpts), [mapUrlOpts]);
+  const chunkbaseUrl = useMemo(() => buildChunkbaseUrl(mapUrlOpts), [mapUrlOpts]);
 
   // Zoomable & pannable player coordinate overlay
   useEffect(() => {
@@ -162,10 +252,17 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const size = 500;
+    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+    const size = 520;
+    if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
+      canvas.width = size * dpr;
+      canvas.height = size * dpr;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
     const cx = size / 2;
     const cy = size / 2;
-    const radiusPx = 215;
+    const radiusPx = 220;
 
     ctx.fillStyle = '#0f1413';
     ctx.fillRect(0, 0, size, size);
@@ -175,15 +272,15 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       pz: cy + ((wz - panOffset.z) / rangeBlocks) * radiusPx,
     });
 
-    // Optional chunk grid lines when zoomed in cleanly
-    if (rangeBlocks <= 1200) {
-      const step = rangeBlocks <= 400 ? 16 : 64;
+    // Subtle chunk/region grid
+    if (rangeBlocks <= 2400) {
+      const step = rangeBlocks <= 300 ? 16 : rangeBlocks <= 900 ? 64 : 128;
       ctx.strokeStyle = 'rgba(43, 60, 54, 0.45)';
       ctx.lineWidth = 0.75;
-      const minX = Math.floor((panOffset.x - rangeBlocks * 1.2) / step) * step;
-      const maxX = Math.ceil((panOffset.x + rangeBlocks * 1.2) / step) * step;
-      const minZ = Math.floor((panOffset.z - rangeBlocks * 1.2) / step) * step;
-      const maxZ = Math.ceil((panOffset.z + rangeBlocks * 1.2) / step) * step;
+      const minX = Math.floor((panOffset.x - rangeBlocks * 1.25) / step) * step;
+      const maxX = Math.ceil((panOffset.x + rangeBlocks * 1.25) / step) * step;
+      const minZ = Math.floor((panOffset.z - rangeBlocks * 1.25) / step) * step;
+      const maxZ = Math.ceil((panOffset.z + rangeBlocks * 1.25) / step) * step;
       for (let gx = minX; gx <= maxX; gx += step) {
         const { px } = worldToPx(gx, 0);
         if (px >= 0 && px <= size) {
@@ -204,7 +301,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       }
     }
 
-    // Origin axes & rings around (0,0)
+    // Distance rings & origin axes
     const origin = worldToPx(0, 0);
     ctx.strokeStyle = '#1f2b27';
     ctx.lineWidth = 1;
@@ -222,14 +319,31 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     ctx.lineTo(origin.px, size);
     ctx.stroke();
 
+    // Cardinal direction labels
     ctx.fillStyle = '#6b7d75';
     ctx.font = 'bold 11px monospace';
-    ctx.fillText(`Center: (${Math.round(panOffset.x)}, ${Math.round(panOffset.z)}) · ±${rangeBlocks}m`, 12, 18);
+    ctx.fillText('N (-Z)', cx - 22, 16);
+    ctx.fillText('S (+Z)', cx - 22, size - 8);
+    ctx.fillText('W', 10, cy + 4);
+    ctx.fillText('E', size - 18, cy + 4);
+    ctx.fillText(
+      `Center: (${Math.round(panOffset.x)}, ${Math.round(panOffset.z)}) · ±${rangeBlocks}m · ${formatDimension(dimension)}`,
+      12,
+      32,
+    );
 
     // Draw waypoints
     for (const wp of dimWaypoints) {
       const { px, pz } = worldToPx(wp.x, wp.z);
-      if (px < -20 || px > size + 20 || pz < -20 || pz > size + 20) continue;
+      if (px < -24 || px > size + 24 || pz < -24 || pz > size + 24) continue;
+      const isFocused = focusTarget?.kind === 'waypoint' && focusTarget.name === wp.name;
+      if (isFocused) {
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, pz, 12, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.fillStyle = wp.color || '#f59e0b';
       ctx.beginPath();
       ctx.moveTo(px, pz - 7);
@@ -246,16 +360,16 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       ctx.fillText(`${wp.name} (${Math.round(wp.x)},${Math.round(wp.z)})`, px + 10, pz + 4);
     }
 
-    // Draw players (online emerald, offline slate)
+    // Draw players
     for (const pl of dimPlayers) {
       const { px, pz } = worldToPx(pl.x, pl.z);
-      if (px < -20 || px > size + 20 || pz < -20 || pz > size + 20) continue;
-      const isFocused = focusTarget?.name === pl.name;
+      if (px < -24 || px > size + 24 || pz < -24 || pz > size + 24) continue;
+      const isFocused = focusTarget?.kind === 'player' && focusTarget.name === pl.name;
       if (isFocused) {
         ctx.strokeStyle = '#14b8a6';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(px, pz, 11, 0, Math.PI * 2);
+        ctx.arc(px, pz, 12, 0, Math.PI * 2);
         ctx.stroke();
       }
       ctx.fillStyle = pl.online ? '#10b981' : '#94a3b8';
@@ -269,7 +383,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
       ctx.font = 'bold 11px monospace';
       ctx.fillText(`${pl.name} (${Math.round(pl.x)},${Math.round(pl.z)})`, px + 10, pz - 4);
     }
-  }, [mapMode, dimPlayers, dimWaypoints, rangeBlocks, panOffset, focusTarget]);
+  }, [mapMode, dimension, dimPlayers, dimWaypoints, rangeBlocks, panOffset, focusTarget]);
 
   const handleSaveSeedOverride = (e: React.FormEvent) => {
     e.preventDefault();
@@ -285,10 +399,99 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     setTimeout(() => setSeedSavedFlash(false), 1800);
   };
 
+  const handleClearSeedOverride = () => {
+    setSeedOverride('');
+    setSeedInput(detectedSeed);
+    try {
+      localStorage.removeItem(SEED_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const focusOnMap = (target: FocusTarget) => {
     setDimension(target.dimension);
     setFocusTarget(target);
     setPanOffset({ x: target.x, z: target.z });
+  };
+
+  const handleSwitchDimension = (nextDim: string) => {
+    setDimension(nextDim);
+    const dimPl = allPlayers.find((p) => p.dimension === nextDim && p.online)
+      ?? allPlayers.find((p) => p.dimension === nextDim);
+    if (dimPl) {
+      setFocusTarget({
+        kind: 'player',
+        key: dimPl.uuid || dimPl.name,
+        name: dimPl.name,
+        dimension: dimPl.dimension,
+        x: dimPl.x,
+        y: dimPl.y,
+        z: dimPl.z,
+      });
+      setPanOffset({ x: dimPl.x, z: dimPl.z });
+      return;
+    }
+    const dimWp = allWaypoints.find((w) => w.dimension === nextDim);
+    if (dimWp) {
+      setFocusTarget({
+        kind: 'waypoint',
+        key: `${dimWp.dimension}:${dimWp.name}`,
+        name: dimWp.name,
+        dimension: dimWp.dimension,
+        x: dimWp.x,
+        y: dimWp.y,
+        z: dimWp.z,
+      });
+      setPanOffset({ x: dimWp.x, z: dimWp.z });
+      return;
+    }
+    setPanOffset({ x: 0, z: 0 });
+  };
+
+  const handleCanvasClickPick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssSize = 520;
+    const clickX = ((e.clientX - rect.left) / rect.width) * cssSize;
+    const clickZ = ((e.clientY - rect.top) / rect.height) * cssSize;
+    const cx = cssSize / 2;
+    const cy = cssSize / 2;
+    const radiusPx = 220;
+
+    for (const pl of dimPlayers) {
+      const px = cx + ((pl.x - panOffset.x) / rangeBlocks) * radiusPx;
+      const pz = cy + ((pl.z - panOffset.z) / rangeBlocks) * radiusPx;
+      if (Math.hypot(px - clickX, pz - clickZ) <= 15) {
+        focusOnMap({
+          kind: 'player',
+          key: pl.uuid || pl.name,
+          name: pl.name,
+          dimension: pl.dimension,
+          x: pl.x,
+          y: pl.y,
+          z: pl.z,
+        });
+        return;
+      }
+    }
+    for (const wp of dimWaypoints) {
+      const px = cx + ((wp.x - panOffset.x) / rangeBlocks) * radiusPx;
+      const pz = cy + ((wp.z - panOffset.z) / rangeBlocks) * radiusPx;
+      if (Math.hypot(px - clickX, pz - clickZ) <= 15) {
+        focusOnMap({
+          kind: 'waypoint',
+          key: `${wp.dimension}:${wp.name}`,
+          name: wp.name,
+          dimension: wp.dimension,
+          x: wp.x,
+          y: wp.y,
+          z: wp.z,
+        });
+        return;
+      }
+    }
   };
 
   const handleAddWaypoint = async (e: React.FormEvent) => {
@@ -310,6 +513,8 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
     }
   };
 
+  const activeIframeUrl = mapMode === 'wkd' ? wkdUrl : mcSeedMapUrl;
+
   return (
     <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden">
       {/* Header */}
@@ -321,12 +526,26 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
               World Map &amp; Player Login Explorer
             </h2>
             <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
-              Zoomable WKD.gg World Explorer + Seed Map pinned where players logged in, paired with live coordinate overlay.
+              Live WKD.gg World Explorer (2D &amp; 3D), MCSeedMap 26.3, and interactive coordinate radar.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAutoSyncLive((v) => !v)}
+            aria-pressed={autoSyncLive}
+            title="Automatically sync coordinates every 20 seconds while World Map is open"
+            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+              autoSyncLive
+                ? 'border-emerald-400/60 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+            }`}
+          >
+            <Radio className={`h-3.5 w-3.5 ${autoSyncLive ? 'animate-pulse' : ''}`} />
+            <span>Auto 20s: {autoSyncLive ? 'ON' : 'OFF'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setExpandedMap((v) => !v)}
@@ -354,7 +573,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             {(
               [
                 { id: 'wkd', label: 'WKD.gg Explorer (Iframe)' },
-                { id: 'mcseedmap', label: 'MCSeedMap (Iframe)' },
+                { id: 'mcseedmap', label: 'MCSeedMap 26.3 (Iframe)' },
                 { id: 'overlay', label: 'All-Players Grid' },
               ] as const
             ).map((m) => (
@@ -378,7 +597,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
               <button
                 key={d}
                 type="button"
-                onClick={() => setDimension(d)}
+                onClick={() => handleSwitchDimension(d)}
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
                   dimension === d
                     ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
@@ -400,7 +619,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             type="text"
             value={seedInput}
             onChange={(e) => setSeedInput(e.target.value)}
-            placeholder={radar?.seed ? radar.seed : 'Auto-detect or enter seed...'}
+            placeholder={detectedSeed || 'Auto-detect or enter seed...'}
             className="w-44 min-h-[34px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-mono text-[#141816] dark:text-[#eef2f0]"
           />
           <button
@@ -409,12 +628,22 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
           >
             {seedSavedFlash ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : 'Apply'}
           </button>
+          {seedOverride && (
+            <button
+              type="button"
+              onClick={handleClearSeedOverride}
+              title="Reset back to server auto-detected seed"
+              className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#525c57] dark:text-[#94a39c] hover:text-rose-500"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          )}
           {!effectiveSeed && !isViewer && serverOnline && (
             <button
               type="button"
               onClick={async () => {
                 await onAction('cmd', 'seed');
-                setTimeout(() => onRefresh(false), 700);
+                setTimeout(() => onRefresh(true), 900);
               }}
               className="min-h-[34px] rounded-xl bg-teal-700 text-white px-2.5 py-1 text-xs font-bold hover:bg-teal-800"
             >
@@ -432,12 +661,12 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             <ExternalLink className="h-3 w-3" />
           </a>
           <a
-            href={wkdUrl}
+            href={activeIframeUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="min-h-[34px] inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2.5 py-1 text-xs font-semibold text-[#525c57] dark:text-[#94a39c] hover:text-teal-700"
           >
-            <span>WKD</span>
+            <span>Open {mapMode === 'mcseedmap' ? 'MCSeedMap' : 'WKD'}</span>
             <ExternalLink className="h-3 w-3" />
           </a>
         </form>
@@ -450,8 +679,20 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
           {mapMode === 'overlay' ? (
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#525c57] dark:text-[#94a39c]">
-                <span>Drag canvas to pan · Scroll wheel or slider to zoom</span>
-                <div className="flex items-center gap-2 font-mono">
+                <span>Drag to pan · Scroll to zoom · Click any dot or diamond to pin</span>
+                <div className="flex flex-wrap items-center gap-2 font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setFollowPinned((v) => !v)}
+                    aria-pressed={followPinned}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-semibold ${
+                      followPinned
+                        ? 'border-teal-500/60 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                        : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320]'
+                    }`}
+                  >
+                    Follow Pin: {followPinned ? 'ON' : 'OFF'}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setPanOffset({ x: 0, z: 0 })}
@@ -462,9 +703,9 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                   <span>±{rangeBlocks}m</span>
                   <input
                     type="range"
-                    min={100}
+                    min={80}
                     max={6000}
-                    step={50}
+                    step={40}
                     value={rangeBlocks}
                     onChange={(e) => setRangeBlocks(Number(e.target.value))}
                     aria-label="Map zoom range"
@@ -476,32 +717,34 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
               <div className="rounded-2xl border border-[#232c28] overflow-hidden bg-[#0f1413] flex justify-center">
                 <canvas
                   ref={canvasRef}
-                  width={500}
-                  height={500}
+                  style={{ width: 520, height: 520 }}
                   onMouseDown={(e) => {
-                    dragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+                    dragRef.current = { active: true, moved: false, lastX: e.clientX, lastY: e.clientY };
                   }}
                   onMouseMove={(e) => {
                     if (!dragRef.current.active) return;
                     const dx = e.clientX - dragRef.current.lastX;
                     const dy = e.clientY - dragRef.current.lastY;
+                    if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+                      dragRef.current.moved = true;
+                    }
                     dragRef.current.lastX = e.clientX;
                     dragRef.current.lastY = e.clientY;
-                    const scale = rangeBlocks / 215;
+                    const scale = rangeBlocks / 220;
                     setPanOffset((prev) => ({
                       x: prev.x - dx * scale,
                       z: prev.z - dy * scale,
                     }));
                   }}
-                  onMouseUp={() => {
+                  onMouseUp={(e) => {
+                    const wasMoved = dragRef.current.moved;
                     dragRef.current.active = false;
+                    if (!wasMoved) {
+                      handleCanvasClickPick(e);
+                    }
                   }}
                   onMouseLeave={() => {
                     dragRef.current.active = false;
-                  }}
-                  onWheel={(e) => {
-                    e.preventDefault();
-                    setRangeBlocks((r) => Math.max(100, Math.min(8000, r + (e.deltaY > 0 ? 100 : -100))));
                   }}
                   className="w-full max-w-[540px] aspect-square block cursor-grab active:cursor-grabbing"
                 />
@@ -513,43 +756,63 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                 <div className="flex items-center gap-2">
                   <Compass className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
                   <span>
-                    {focusTarget ? (
+                    {pinInActiveDim ? (
                       <>
-                        Pinned on <strong className="text-[#141816] dark:text-white">{focusTarget.name}</strong> at{' '}
+                        Pinned on <strong className="text-[#141816] dark:text-white">{pinInActiveDim.name}</strong> at{' '}
                         <code className="font-mono">({focusX}, {focusZ})</code>
                       </>
                     ) : (
-                      'Pick a player on the right to drop a pin at their login location'
+                      `Viewing ${formatDimension(dimension)} at (${focusX}, ${focusZ}) — click Pin on any player`
                     )}
                   </span>
                 </div>
-                {mapMode === 'wkd' && (
-                  <div className="flex items-center gap-2 font-mono">
-                    <span>Zoom {iframeZoom}x</span>
-                    <input
-                      type="range"
-                      min={0.25}
-                      max={6}
-                      step={0.25}
-                      value={iframeZoom}
-                      onChange={(e) => setIframeZoom(Number(e.target.value))}
-                      aria-label="WKD map initial zoom"
-                      className="w-24 accent-teal-600"
-                    />
+
+                <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                  {mapMode === 'wkd' && (
+                    <button
+                      type="button"
+                      onClick={() => setWkd3dMode((v) => !v)}
+                      aria-pressed={wkd3dMode}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-sans font-bold transition-colors ${
+                        wkd3dMode
+                          ? 'border-purple-500 bg-purple-600 text-white'
+                          : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
+                      }`}
+                    >
+                      {wkd3dMode ? <Box className="h-3 w-3" /> : <Layers className="h-3 w-3" />}
+                      <span>{wkd3dMode ? '3D Terrain' : '2D Biomes'}</span>
+                    </button>
+                  )}
+
+                  <div className="inline-flex rounded-lg bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28]">
+                    {ZOOM_PRESETS.map((zVal) => (
+                      <button
+                        key={zVal}
+                        type="button"
+                        onClick={() => setIframeZoom(zVal)}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors ${
+                          iframeZoom === zVal
+                            ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
+                            : 'text-[#525c57] dark:text-[#94a39c]'
+                        }`}
+                      >
+                        {zVal}x
+                      </button>
+                    ))}
                   </div>
-                )}
+                </div>
               </div>
 
               {!effectiveSeed && (
                 <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
-                  World seed not found yet in NBT. Click <strong>Get /seed</strong> (while online) or paste your numeric seed above to sync biomes &amp; structures with your server.
+                  World seed not detected yet — previewing coordinates on seed <code className="font-mono font-bold">0</code>. Click <strong>Sync Coords</strong> or <strong>Get /seed</strong> (while online) or paste your numeric seed above.
                 </div>
               )}
 
               <div className="rounded-2xl border border-[#232c28] overflow-hidden bg-[#0f1413]">
                 <iframe
-                  key={mapMode === 'wkd' ? wkdUrl : mcSeedMapUrl}
-                  src={mapMode === 'wkd' ? wkdUrl : mcSeedMapUrl}
+                  key={activeIframeUrl}
+                  src={activeIframeUrl}
                   title={mapMode === 'wkd' ? 'WKD.gg Minecraft World Explorer' : 'MCSeedMap World Viewer'}
                   className={`w-full border-0 ${expandedMap ? 'h-[640px]' : 'h-[480px] sm:h-[560px]'}`}
                   allow="fullscreen"
@@ -563,9 +826,16 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
         {/* Side Column: Player Login Positions & Saved Waypoints */}
         <div className={`${expandedMap ? '' : 'xl:col-span-4'} space-y-4`}>
           <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              Player Login Locations ({allPlayers.length})
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                Player Login Locations ({allPlayers.length})
+              </h3>
+              {radar?.seed && (
+                <span className="text-[10px] font-mono text-teal-700 dark:text-teal-400">
+                  Seed: {radar.seed}
+                </span>
+              )}
+            </div>
             {allPlayers.length === 0 ? (
               <p className="text-xs text-[#7a847e]">
                 No saved player positions found yet. Click Sync Coords while players are online.
@@ -573,7 +843,7 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
             ) : (
               <div className="space-y-2 max-h-[280px] overflow-y-auto pr-1">
                 {allPlayers.map((pl: RadarPlayer) => {
-                  const isFocused = focusTarget?.name === pl.name;
+                  const isFocused = focusTarget?.kind === 'player' && focusTarget.name === pl.name;
                   return (
                     <div
                       key={pl.uuid}
@@ -602,6 +872,8 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                           type="button"
                           onClick={() =>
                             focusOnMap({
+                              kind: 'player',
+                              key: pl.uuid || pl.name,
                               name: pl.name,
                               dimension: pl.dimension,
                               x: pl.x,
@@ -664,6 +936,8 @@ export const WorldRadarSection: React.FC<WorldRadarSectionProps> = ({
                       type="button"
                       onClick={() =>
                         focusOnMap({
+                          kind: 'waypoint',
+                          key: `${wp.dimension}:${wp.name}`,
                           name: wp.name,
                           dimension: wp.dimension,
                           x: wp.x,

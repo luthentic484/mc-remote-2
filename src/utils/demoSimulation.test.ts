@@ -17,16 +17,28 @@ import {
   applyDemoSchedules,
 } from './demoSimulation';
 import {
+  MC_GLINT_TEXTURE_URL,
+  buildChunkbaseUrl,
+  buildMcSeedMapUrl,
+  buildWkdExplorerUrl,
+  calcBundleFullness,
+  collectNestedContainerPaths,
   formatDimension,
+  formatEnchantmentRoman,
   formatMcId,
   formatPlaytime,
+  getDefaultMaxDamage,
   getItemBadge,
+  getItemRarityColor,
   getItemTextureCandidates,
   getPlayerHeadUrl,
   getSpecialItemSvgKey,
   isContainerItem,
+  isCorsAssetUrl,
+  isCurseEnchantment,
   itemMatchesSearch,
 } from './playerFormat';
+import { ADVANCEMENT_CATEGORIES, ADVANCEMENTS_CATALOG } from './advancementsCatalog';
 
 test('demoSimulation starts ONLINE with Java and Bedrock players and ticks metrics', () => {
   const initial = createInitialDemoStore();
@@ -124,10 +136,37 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
   assert.equal(formatDimension('minecraft:the_nether'), 'The Nether');
   assert.equal(getItemBadge('minecraft:elytra').short, 'ELY');
   assert.equal(getSpecialItemSvgKey('minecraft:ender_chest'), 'ender_chest');
-  assert.ok(getItemTextureCandidates('minecraft:crossbow')[0].includes('crossbow_standby.png'));
+  const crossbowCands = getItemTextureCandidates('minecraft:crossbow');
+  assert.ok(crossbowCands[0].includes('/26.3/') && crossbowCands[0].includes('crossbow_standby.png'));
+  assert.equal(isCorsAssetUrl(MC_GLINT_TEXTURE_URL), true);
+  assert.ok(getItemTextureCandidates('minecraft:red_shulker_box').some((u) => u.includes('mc.nerothe.com')));
   assert.ok(getItemTextureCandidates('minecraft:red_shulker_box').some((u) => u.includes('/block/red_shulker_box.png')));
   assert.equal(getPlayerHeadUrl('Luth', false)?.includes('mc-heads.net/avatar/Luth'), true);
   assert.equal(getPlayerHeadUrl('.Nav_desu', true), null);
+
+  // Roman numeral enchantments, rarity colors, durability, and bundle fullness
+  assert.equal(formatEnchantmentRoman('Unbreaking 3'), 'Unbreaking III');
+  assert.equal(formatEnchantmentRoman('Protection 4'), 'Protection IV');
+  assert.equal(formatEnchantmentRoman('Silk Touch 1'), 'Silk Touch');
+  assert.equal(formatEnchantmentRoman('Mending 1'), 'Mending');
+  assert.equal(formatEnchantmentRoman('Curse of Vanishing 1'), 'Curse of Vanishing');
+  assert.equal(isCurseEnchantment('Curse of Binding 1'), true);
+  assert.equal(isCurseEnchantment('Efficiency 5'), false);
+  assert.equal(getDefaultMaxDamage('minecraft:diamond_pickaxe'), 1561);
+  assert.equal(getDefaultMaxDamage('minecraft:netherite_sword'), 2031);
+  assert.equal(getDefaultMaxDamage('minecraft:elytra'), 432);
+  assert.equal(
+    getItemRarityColor({ id: 'minecraft:diamond_pickaxe', enchantments: ['Silk Touch 1'] }),
+    '#55FFFF',
+  );
+  assert.equal(getItemRarityColor({ id: 'minecraft:enchanted_golden_apple' }), '#FF55FF');
+  assert.deepEqual(
+    calcBundleFullness([
+      { id: 'minecraft:diamond', count: 32 },
+      { id: 'minecraft:ender_pearl', count: 4 },
+    ]),
+    { usedWeight: 48, ratio: 0.75 },
+  );
 
   const luth = getDemoPlayerDetail(createInitialDemoStore(), { name: 'Luth' });
   const shulker = luth.inventory.find((it) => it.id.includes('shulker_box'));
@@ -137,6 +176,60 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
   assert.equal(itemMatchesSearch(shulker!, 'Tunnel Silk'), true);
   assert.equal(itemMatchesSearch(bundle!, 'Amethyst'), true);
   assert.equal(itemMatchesSearch(bundle!, 'Bedrock'), false);
+
+  // Deep recursive path discovery: Ender Chest -> Shulker Box -> Bundle
+  const tree = collectNestedContainerPaths([
+    { rootLabel: 'Inventory', items: luth.inventory },
+    { rootLabel: 'Ender Chest', items: luth.ender_chest },
+  ]);
+  const deepBundle = tree.find(
+    (n) =>
+      n.rootLabel === 'Ender Chest' &&
+      n.depth === 1 &&
+      n.item.name === 'Trim Templates',
+  );
+  assert.ok(deepBundle, 'Expected nested Bundle inside Shulker Box inside Ender Chest');
+  assert.deepEqual(deepBundle!.breadcrumbLabels, ['Ender Chest', 'Beacon & Valuables', 'Trim Templates']);
+
+  // Advancements catalog coverage (127 advancements across 5 Vanilla tabs + per-player entries)
+  assert.equal(ADVANCEMENT_CATEGORIES.length, 5);
+  assert.equal(ADVANCEMENTS_CATALOG.length, 127);
+  assert.ok((luth.advancements.entries?.['minecraft:adventure/adventuring_time']?.criteria_done ?? 0) > 0);
+  assert.equal(luth.advancements.entries?.['minecraft:story/root']?.done, true);
+
+  // World Map iframe URL builders (WKD.gg & MCSeedMap 26.3 + Chunkbase)
+  const wkd2d = buildWkdExplorerUrl({
+    seed: '-3691007458655063350',
+    dimension: 'the_nether',
+    x: 142.6,
+    y: 64.2,
+    z: -312.8,
+    zoom: 1,
+    pinSelected: true,
+    view3d: false,
+  });
+  const wkdQp = new URL(wkd2d).searchParams;
+  assert.equal(wkdQp.get('seed'), '-3691007458655063350');
+  assert.equal(wkdQp.get('dimension'), '-1');
+  assert.equal(wkdQp.get('px'), '143');
+  assert.equal(wkdQp.get('pz'), '-313');
+  assert.equal(wkdQp.get('py'), null);
+
+  const wkdFallbackSeed = new URL(buildWkdExplorerUrl({ seed: '', dimension: 'overworld', x: 10, z: 20 })).searchParams;
+  assert.equal(wkdFallbackSeed.get('seed'), '0');
+
+  const wkd3d = new URL(
+    buildWkdExplorerUrl({ seed: '123', dimension: 'the_end', x: 10, y: 70, z: 20, view3d: true }),
+  ).searchParams;
+  assert.equal(wkd3d.get('dimension'), '1');
+  assert.equal(wkd3d.get('distance'), '140');
+  assert.equal(wkd3d.get('py'), '70');
+
+  const msUrl = buildMcSeedMapUrl({ seed: '-3691007458655063350', dimension: 'the_nether', x: 120, z: -45, zoom: 1 });
+  assert.equal(msUrl, 'https://mcseedmap.net/26.3-Java/-3691007458655063350/nether#x=120&z=-45&l=0');
+
+  const cbUrl = buildChunkbaseUrl({ seed: '42', dimension: 'the_end', x: 5, z: -5 });
+  assert.ok(cbUrl.includes('seed=42') && cbUrl.includes('dimension=end'));
 });
 
 test('Tier 2 demo helpers support radar waypoints, ledger, mod manager, spark, and schedules', () => {

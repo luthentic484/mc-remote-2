@@ -1162,12 +1162,14 @@ export default function App() {
                   onAction={handleAction}
                   radar={connection.mode === 'demo' ? getDemoRadar(demoStore) : realRadar}
                   loadingRadar={connection.mode === 'real' && loadingRadar}
-                  onRefreshRadar={(syncLive) => {
+                  onRefreshRadar={(syncLive, silent) => {
                     if (connection.mode === 'demo') {
-                      showNotice(
-                        syncLive ? 'Demo radar positions synced' : 'Demo radar refreshed',
-                        '#0284c7',
-                      );
+                      if (!silent) {
+                        showNotice(
+                          syncLive ? 'Demo radar positions synced' : 'Demo radar refreshed',
+                          '#0284c7',
+                        );
+                      }
                     } else {
                       loadRadar(syncLive);
                     }

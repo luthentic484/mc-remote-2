@@ -44,6 +44,62 @@
   background: #3c4b47;
 }
 
+/* Classic Minecraft GUI Inventory & Tooltip Styles */
+.mc-gui-panel {
+  background-color: #c6c6c6;
+  border: 2px solid #000000;
+  box-shadow: inset 2px 2px 0 #ffffff, inset -2px -2px 0 #555555;
+}
+
+.mc-gui-ender-panel {
+  background-color: #c6c6c6;
+  border: 2px solid #000000;
+  box-shadow: inset 2px 2px 0 #e9d5ff, inset -2px -2px 0 #555555;
+}
+
+.mc-gui-slot {
+  background-color: #8b8b8b;
+  box-shadow: inset 2px 2px 0 #373737, inset -2px -2px 0 #ffffff;
+}
+
+.mc-gui-slot:hover {
+  background-color: #a6a6a6;
+}
+
+.mc-count-shadow {
+  text-shadow: 2px 2px 0 #3f3f3f;
+}
+
+.mc-tooltip-box {
+  background:
+    linear-gradient(180deg, rgba(16, 0, 16, 0.96), rgba(16, 0, 16, 0.96)) padding-box,
+    linear-gradient(180deg, #5000ff, #28007f) border-box;
+  border: 2px solid transparent;
+  box-shadow: 0 0 0 2px #100010, 0 10px 28px rgba(0, 0, 0, 0.78);
+}
+
+.mc-tooltip-shadow {
+  text-shadow: 1.5px 1.5px 0 #1f1f1f;
+}
+
+@keyframes mc-glint-scroll {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 64px 64px;
+  }
+}
+
+.mc-glint-overlay {
+  background-size: 64px 64px;
+  background-repeat: repeat;
+  mix-blend-mode: screen;
+  opacity: 0.78;
+  filter: saturate(1.45) brightness(1.18);
+  animation: mc-glint-scroll 2.4s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
