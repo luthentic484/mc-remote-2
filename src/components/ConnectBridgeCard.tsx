@@ -38,6 +38,7 @@ interface ConnectBridgeCardProps {
     conn: ActiveConnection,
     metaUpdate?: Partial<SavedBridgeMeta>,
     sessionPin?: string,
+    gistSnapshot?: CachedServerSnapshot | null,
   ) => void;
   onStartDemo: () => void;
   cachedSnapshot?: CachedServerSnapshot | null;
@@ -181,7 +182,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
         );
         const unlockedPin = pinEnv.k;
         try {
-          const { endpoint } = await fetchGistAndDecrypt(savedMeta.gistId, unlockedPin);
+          const { endpoint, snapshot } = await fetchGistAndDecrypt(savedMeta.gistId, unlockedPin);
           onConnect(
             {
               mode: 'real',
@@ -189,11 +190,14 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
               token: endpoint.k,
               gistId: savedMeta.gistId,
             },
-            {
-              apiUrl: endpoint.url,
-              token: endpoint.k,
-            },
+            endpoint.url !== 'offline://cached' && endpoint.k
+              ? {
+                  apiUrl: endpoint.url,
+                  token: endpoint.k,
+                }
+              : undefined,
             unlockedPin,
+            snapshot,
           );
           return;
         } catch (gistErr) {
@@ -261,7 +265,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
     setLoading(true);
     try {
       const cleanPin = pin.trim();
-      const { gistId, endpoint } = await fetchGistAndDecrypt(sanitizedPreview, cleanPin);
+      const { gistId, endpoint, snapshot } = await fetchGistAndDecrypt(sanitizedPreview, cleanPin);
       let credId = savedMeta?.webAuthnCredentialId;
       if (webAuthnEnabled && !credId) {
         credId = await registerWebAuthnCredential();
@@ -284,13 +288,14 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
         },
         {
           gistId,
-          apiUrl: endpoint.url,
-          token: endpoint.k,
+          apiUrl: endpoint.url !== 'offline://cached' ? endpoint.url : savedMeta?.apiUrl,
+          token: endpoint.k || savedMeta?.token,
           webAuthnEnabled: nextWebAuthnEnabled,
           webAuthnCredentialId: nextWebAuthnEnabled ? credId : undefined,
           wrappedPin,
         },
         cleanPin,
+        snapshot,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to connect via Gist.');

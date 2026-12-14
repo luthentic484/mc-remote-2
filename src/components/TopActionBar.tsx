@@ -368,16 +368,17 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="w-[min(86vw,340px)] h-full bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] p-4 flex flex-col justify-between gap-4 overflow-y-auto shadow-2xl"
+            className="w-[min(86vw,340px)] h-[100dvh] bg-white dark:bg-[#111614] border-r border-[#e2e5df] dark:border-[#232c28] px-3 py-2.5 flex flex-col justify-between gap-2 overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="space-y-4">
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#e2e5df] dark:border-[#232c28]">
-                <div>
-                  <div className="text-sm font-bold text-[#141816] dark:text-[#eef2f0]">
-                    MC 26.3 Server Menu
+            {/* Top: Compact Header + Unified Telemetry + Server Controls */}
+            <div className="flex flex-col gap-2.5 min-h-0">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#e2e5df] dark:border-[#232c28]">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#141816] dark:text-[#eef2f0] truncate">
+                    MC 26.3 Server
                   </div>
-                  <div className="text-xs text-[#525c57] dark:text-[#94a39c]">
+                  <div className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
                     {mode === 'demo' ? 'Interactive Demo Mode' : 'Fabric · Crossplay Bridge'}
                   </div>
                 </div>
@@ -385,98 +386,102 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
                   aria-label="Close mobile menu"
-                  className="h-9 w-9 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] text-[#525c57] dark:text-[#94a39c]"
+                  className="h-8 w-8 shrink-0 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] text-[#525c57] dark:text-[#94a39c]"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Full Telemetry Status Details */}
-              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] p-3 space-y-2">
-                <div className="grid grid-cols-2 gap-2">
+              {/* Unified Telemetry, RAM, TPS, Ports & Online Players Card */}
+              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] p-2.5 space-y-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {serviceBadge('Java', javaOnline ? String(state.port) : state.status, javaOnline, javaBooting)}
                   {serviceBadge('Bedrock', bedrockOnline ? 'NetherNet' : state.bedrock_state, bedrockOnline)}
-                  {serviceBadge('Playit', playitOnline ? `${state.tunnels} tunnels` : state.playit_state, playitOnline)}
+                  {serviceBadge('Playit', playitOnline ? `${state.tunnels} tun` : state.playit_state, playitOnline)}
                   {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
                 </div>
 
-                <div className="pt-2 border-t border-[#e2e5df] dark:border-[#232c28] flex flex-wrap gap-2 text-[11px] font-mono">
-                  <button
-                    type="button"
-                    onClick={() => handleCopyText(String(state.port), 'java')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-2.5 py-1 text-[#141816] dark:text-[#eef2f0]"
-                  >
-                    {copiedPort === 'java' ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                    <span>Java Port: {state.port}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyText(String(state.bedrock_port), 'bedrock')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-2.5 py-1 text-[#141816] dark:text-[#eef2f0]"
-                  >
-                    {copiedPort === 'bedrock' ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                    <span>PE Port: {state.bedrock_port}</span>
-                  </button>
-                </div>
-
-                <div className="text-[11px] font-mono text-[#525c57] dark:text-[#94a39c] space-y-0.5">
-                  <div>Uptime: {state.uptime} · Auto-Stop: {state.rem_stop}</div>
-                  <div>World: {state.world_mb.toFixed(1)} MB · Last Sync: {state.last_sync}</div>
-                </div>
-              </div>
-
-              {/* Live Memory, Performance & Active Players Card (fills drawer naturally) */}
-              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] p-3 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="font-bold text-[#141816] dark:text-[#eef2f0]">
-                    TPS{' '}
-                    <span className={getTpsColorClass(state.tps)}>
-                      {formatMetric(state.tps, 1)}
+                <div className="space-y-1 pt-1 border-t border-[#e2e5df] dark:border-[#232c28]">
+                  <div className="flex items-center justify-between text-[11px] font-mono">
+                    <span className="font-bold text-[#141816] dark:text-[#eef2f0]">
+                      TPS <span className={getTpsColorClass(state.tps)}>{formatMetric(state.tps, 1)}</span>
                     </span>
-                  </span>
-                  <span className={getRamBarTone(state.vm_pct).textClass}>
-                    RAM {state.vm_pct.toFixed(0)}% ({state.vm_used.toFixed(1)}/{state.vm_total.toFixed(1)}G)
+                    <span className={getRamBarTone(state.vm_pct).textClass}>
+                      RAM {state.vm_pct.toFixed(0)}% ({state.vm_used.toFixed(1)}/{state.vm_total.toFixed(1)}G)
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full rounded-full bg-[#e2e5df] dark:bg-[#0b0e0d] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all ${getRamBarTone(state.vm_pct).barClass}`}
+                      style={{ width: `${Math.min(100, Math.max(3, state.vm_pct))}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-1.5 text-[10px] font-mono">
+                  <div className="flex items-center gap-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(String(state.port), 'java')}
+                      className="inline-flex items-center gap-1 rounded-md bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-1.5 py-0.5 text-[#141816] dark:text-[#eef2f0]"
+                    >
+                      {copiedPort === 'java' ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
+                      <span>J:{state.port}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyText(String(state.bedrock_port), 'bedrock')}
+                      className="inline-flex items-center gap-1 rounded-md bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-1.5 py-0.5 text-[#141816] dark:text-[#eef2f0]"
+                    >
+                      {copiedPort === 'bedrock' ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
+                      <span>PE:{state.bedrock_port}</span>
+                    </button>
+                  </div>
+                  <span className="text-[#525c57] dark:text-[#94a39c] truncate">
+                    {state.world_mb.toFixed(0)}MB · {state.uptime}
                   </span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-[#e2e5df] dark:bg-[#0b0e0d] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all ${getRamBarTone(state.vm_pct).barClass}`}
-                    style={{ width: `${Math.min(100, Math.max(3, state.vm_pct))}%` }}
-                  />
-                </div>
-                <div className="pt-1 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mr-0.5">
+
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
                     Online ({state.online}):
                   </span>
                   {state.players.length > 0 ? (
-                    state.players.slice(0, 6).map((p) => {
-                      const br = isBedrockPlayer(p);
-                      return (
-                        <span
-                          key={p}
-                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono font-semibold border ${
-                            br
-                              ? 'border-teal-500/30 bg-teal-500/15 text-teal-700 dark:text-teal-300'
-                              : 'border-sky-500/30 bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                          }`}
-                        >
-                          {p}
+                    <>
+                      {state.players.slice(0, 4).map((p) => {
+                        const br = isBedrockPlayer(p);
+                        return (
+                          <span
+                            key={p}
+                            className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono font-semibold border ${
+                              br
+                                ? 'border-teal-500/30 bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                                : 'border-sky-500/30 bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                            }`}
+                          >
+                            {p}
+                          </span>
+                        );
+                      })}
+                      {state.players.length > 4 && (
+                        <span className="text-[10px] font-mono text-[#7a847e]">
+                          +{state.players.length - 4}
                         </span>
-                      );
-                    })
+                      )}
+                    </>
                   ) : (
-                    <span className="text-[11px] text-[#7a847e]">No players online</span>
+                    <span className="text-[10px] text-[#7a847e]">Empty</span>
                   )}
                 </div>
               </div>
 
-              {/* Labeled Quick Power Actions */}
+              {/* Compact 2-Row Power Controls */}
               {!isViewer && (
-                <div className="space-y-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
                     Server Controls
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -484,7 +489,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('start');
                       }}
                       disabled={busyAction !== null}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] text-xs font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] text-xs font-bold"
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span>Start</span>
@@ -496,11 +501,13 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('restart');
                       }}
                       disabled={busyAction !== null}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold"
                     >
                       <RotateCw className="h-3.5 w-3.5" />
                       <span>Restart</span>
                     </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -508,7 +515,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('stop');
                       }}
                       disabled={busyAction !== null}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-xs font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[11px] font-bold"
                     >
                       <Power className="h-3.5 w-3.5" />
                       <span>Stop</span>
@@ -520,33 +527,33 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('backup');
                       }}
                       disabled={busyAction !== null}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-xs font-bold"
+                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 text-[11px] font-bold"
                     >
                       <Save className="h-3.5 w-3.5" />
-                      <span>Save World</span>
+                      <span>Save</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onAction('stop_sync');
+                      }}
+                      disabled={busyAction !== null}
+                      className="h-9 inline-flex items-center justify-center gap-1 rounded-xl border border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 text-[11px] font-bold"
+                    >
+                      <PowerOff className="h-3.5 w-3.5" />
+                      <span>Stop+Sync</span>
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onAction('stop_sync');
-                    }}
-                    disabled={busyAction !== null}
-                    className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-50 dark:bg-rose-500/15 text-rose-800 dark:text-rose-300 text-xs font-bold"
-                  >
-                    <PowerOff className="h-4 w-4" />
-                    <span>Stop Server &amp; Sync to Drive</span>
-                  </button>
                 </div>
               )}
             </div>
 
             {/* Footer: 3x2 Page Navigation Grid + Separated Bridge, Relink, Theme, PWA */}
-            <div className="space-y-3 pt-2 border-t border-[#e2e5df] dark:border-[#232c28]">
+            <div className="space-y-2 pt-2 border-t border-[#e2e5df] dark:border-[#232c28] shrink-0">
               {onSelectTab && (
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1">
                     Navigate
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
@@ -562,14 +569,14 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                             setMobileMenuOpen(false);
                           }}
                           aria-current={isCurrent ? 'page' : undefined}
-                          className={`min-h-[48px] flex flex-col items-center justify-center gap-1 rounded-xl border px-1.5 py-1.5 text-[11px] transition-colors ${
+                          className={`h-10 flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10.5px] transition-colors ${
                             isCurrent
                               ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-bold shadow-xs'
                               : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
                           }`}
                         >
-                          <Icon className="h-4 w-4 shrink-0" />
-                          <span className="truncate max-w-full">{tab.label}</span>
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="truncate max-w-full leading-none">{tab.label}</span>
                         </button>
                       );
                     })}
@@ -577,13 +584,13 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 </div>
               )}
 
-              <div className="pt-2.5 border-t border-[#e2e5df] dark:border-[#232c28] space-y-2">
+              <div className="pt-2 border-t border-[#e2e5df] dark:border-[#232c28] space-y-1.5">
                 <PWAInstallButton compact />
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={onToggleTheme}
-                    className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+                    className="h-9 flex items-center justify-center gap-1 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
                   >
                     {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
                     <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
@@ -596,7 +603,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onRelink();
                       }}
                       disabled={!hasGist || relinking}
-                      className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] disabled:opacity-45"
+                      className="h-9 flex items-center justify-center gap-1 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] disabled:opacity-45"
                     >
                       <RefreshCw className={`h-3.5 w-3.5 ${relinking ? 'animate-spin' : ''}`} />
                       <span>Re-link</span>
@@ -608,7 +615,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                       setMobileMenuOpen(false);
                       onOpenBridge();
                     }}
-                    className="min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                    className="h-9 flex items-center justify-center gap-1 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
                   >
                     <Link2 className="h-3.5 w-3.5" />
                     <span>Bridge</span>

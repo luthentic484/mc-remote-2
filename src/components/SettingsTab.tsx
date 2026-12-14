@@ -744,7 +744,7 @@ export const SettingsTab: React.FC<SettingsTabProps> = ({
                 6. Read-Only Friend Viewer Link
               </h2>
               <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
-                Share this URL with friends to let them inspect TPS, online players, world radar, and inventory — with all admin controls disabled server-side.
+                Share this URL with friends to let them inspect TPS, online players, world map, and inventory — with all admin controls disabled server-side.
               </p>
             </div>
           </div>

@@ -561,18 +561,6 @@ export function buildWkdExplorerUrl(opts: WorldMapUrlOptions): string {
   return `https://wkd.gg/minecraft/world-explorer/?${qp.toString()}`;
 }
 
-/** Build a valid MCSeedMap 26.3 URL with dimension path and `#x=&z=&l=` hash params. */
-export function buildMcSeedMapUrl(opts: WorldMapUrlOptions): string {
-  const dimClean = String(opts.dimension || 'overworld').replace(/^minecraft:/, '').toLowerCase();
-  const dimPath = dimClean === 'the_nether' ? '/nether' : dimClean === 'the_end' ? '/end' : '';
-  const rx = Math.round(Number(opts.x) || 0);
-  const rz = Math.round(Number(opts.z) || 0);
-  const z = Number(opts.zoom) || 0.5;
-  const hashLevel = z <= 0.35 ? -2 : z <= 0.75 ? -1 : z <= 1.5 ? 0 : 1;
-  const seedVal = normalizeNumericSeed(opts.seed);
-  return `https://mcseedmap.net/26.3-Java/${encodeURIComponent(seedVal)}${dimPath}#x=${rx}&z=${rz}&l=${hashLevel}`;
-}
-
 /** Build a direct external Chunkbase Seed Map URL for the focused location. */
 export function buildChunkbaseUrl(opts: WorldMapUrlOptions): string {
   const dimClean = String(opts.dimension || 'overworld').replace(/^minecraft:/, '').toLowerCase();

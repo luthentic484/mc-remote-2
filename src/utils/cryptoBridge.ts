@@ -1,3 +1,5 @@
+import type { CachedServerSnapshot } from './offlineSnapshotCache';
+
 export interface EncryptedEnvelope {
   v: number;
   salt: string;
@@ -117,10 +119,11 @@ async function deriveAesKey(pin: string, salt: Uint8Array): Promise<CryptoKey> {
   );
 }
 
-export async function decryptGistEnvelope(
+async function decryptGistEnvelopeJson<T>(
   envelopeText: string,
   pin: string,
-): Promise<DecryptedEndpoint> {
+  fileLabel = 'mc_endpoint.json',
+): Promise<T> {
   if (!pin.trim()) {
     throw new Error('Master PIN is required to decrypt the Gist bridge.');
   }
@@ -129,11 +132,11 @@ export async function decryptGistEnvelope(
   try {
     env = JSON.parse(envelopeText) as EncryptedEnvelope;
   } catch {
-    throw new Error('Invalid mc_endpoint.json format in Gist.');
+    throw new Error(`Invalid ${fileLabel} format in Gist.`);
   }
 
   if (env.v !== 1 || !env.salt || !env.iv || !env.ct) {
-    throw new Error('Unsupported or incomplete bridge envelope.');
+    throw new Error(`Unsupported or incomplete ${fileLabel} envelope.`);
   }
 
   const salt = base64ToBytes(env.salt);
@@ -154,7 +157,18 @@ export async function decryptGistEnvelope(
   }
 
   const plainText = new TextDecoder().decode(plainBuf);
-  const payload = JSON.parse(plainText) as DecryptedEndpoint;
+  return JSON.parse(plainText) as T;
+}
+
+export async function decryptGistEnvelope(
+  envelopeText: string,
+  pin: string,
+): Promise<DecryptedEndpoint> {
+  const payload = await decryptGistEnvelopeJson<DecryptedEndpoint>(
+    envelopeText,
+    pin,
+    'mc_endpoint.json',
+  );
   if (!payload.url || !payload.k) {
     throw new Error('Decrypted payload is missing endpoint URL or API token.');
   }
@@ -189,15 +203,34 @@ export async function encryptGistEnvelope(
   return JSON.stringify(envelope);
 }
 
+interface GitHubGistFile {
+  content?: string;
+  truncated?: boolean;
+  raw_url?: string;
+}
+
 interface GitHubGistResponse {
-  files?: Record<string, { content?: string }>;
+  files?: Record<string, GitHubGistFile>;
   message?: string;
+}
+
+async function readGistFileContent(file?: GitHubGistFile): Promise<string | null> {
+  if (!file) return null;
+  if (file.truncated && file.raw_url) {
+    const rawRes = await fetch(file.raw_url, { cache: 'no-store' });
+    if (rawRes.ok) return await rawRes.text();
+  }
+  return file.content ?? null;
 }
 
 export async function fetchGistAndDecrypt(
   rawGistId: string,
   pin: string,
-): Promise<{ gistId: string; endpoint: DecryptedEndpoint }> {
+): Promise<{
+  gistId: string;
+  endpoint: DecryptedEndpoint;
+  snapshot: CachedServerSnapshot | null;
+}> {
   const gistId = sanitizeGistId(rawGistId);
   if (!gistId || !/^[a-zA-Z0-9_-]{6,64}$/.test(gistId)) {
     throw new Error('Please enter a valid GitHub Gist ID or Gist URL.');
@@ -219,11 +252,41 @@ export async function fetchGistAndDecrypt(
   }
 
   const data = (await res.json()) as GitHubGistResponse;
-  const content = data.files?.['mc_endpoint.json']?.content;
-  if (!content) {
-    throw new Error('Gist does not contain mc_endpoint.json.');
+  const endpointContent = await readGistFileContent(data.files?.['mc_endpoint.json']);
+  const snapshotContent = await readGistFileContent(data.files?.['mc_snapshot.json']);
+
+  let snapshot: CachedServerSnapshot | null = null;
+  if (snapshotContent) {
+    try {
+      const parsed = await decryptGistEnvelopeJson<CachedServerSnapshot>(
+        snapshotContent,
+        pin,
+        'mc_snapshot.json',
+      );
+      if (parsed && typeof parsed === 'object' && parsed.state && typeof parsed.state === 'object') {
+        snapshot = parsed;
+      }
+    } catch (err) {
+      if (!endpointContent) throw err;
+    }
   }
 
-  const endpoint = await decryptGistEnvelope(content, pin);
-  return { gistId, endpoint };
+  if (endpointContent) {
+    const endpoint = await decryptGistEnvelope(endpointContent, pin);
+    return { gistId, endpoint, snapshot };
+  }
+
+  if (snapshot) {
+    return {
+      gistId,
+      endpoint: {
+        url: 'offline://cached',
+        k: '',
+        ts: Date.parse(snapshot.recordedAt || '') || Date.now(),
+      },
+      snapshot,
+    };
+  }
+
+  throw new Error('Gist does not contain mc_endpoint.json or mc_snapshot.json.');
 }

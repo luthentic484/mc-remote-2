@@ -101,3 +101,19 @@ export function formatSnapshotAge(recordedAtIso: string, nowMs = Date.now()): st
   const diffDay = Math.floor(diffHr / 24);
   return `${diffDay}d ago`;
 }
+
+/** Return whichever cached server snapshot has the newer valid `recordedAt` timestamp. */
+export function pickNewerSnapshot(
+  a?: CachedServerSnapshot | null,
+  b?: CachedServerSnapshot | null,
+): CachedServerSnapshot | null {
+  if (!a?.state && !b?.state) return null;
+  if (!a?.state) return b ?? null;
+  if (!b?.state) return a ?? null;
+  const tsA = Date.parse(a.recordedAt || '');
+  const tsB = Date.parse(b.recordedAt || '');
+  if (!Number.isFinite(tsA) && !Number.isFinite(tsB)) return b;
+  if (!Number.isFinite(tsA)) return b;
+  if (!Number.isFinite(tsB)) return a;
+  return tsB >= tsA ? b : a;
+}

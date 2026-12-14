@@ -29,6 +29,7 @@ import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
   formatSnapshotAge,
   loadCachedSnapshot,
+  pickNewerSnapshot,
   saveCachedSnapshot,
   type CachedServerSnapshot,
 } from './utils/offlineSnapshotCache';
@@ -581,19 +582,24 @@ export default function App() {
     conn: ActiveConnection,
     metaUpdate?: Partial<SavedBridgeMeta>,
     sessionPin?: string,
+    gistSnapshot?: CachedServerSnapshot | null,
   ) => {
     if (sessionPin) {
       sessionPinRef.current = sessionPin;
     }
     pollAbortRef.current?.abort();
-    pollingPausedRef.current = false;
+    pollingPausedRef.current = conn.apiUrl === 'offline://cached';
     setStoppedCleanlyBanner(null);
     setPollError(null);
     setBridgeError(null);
     setIsCachedOffline(false);
     const prevSnap = cachedSnapshotRef.current;
-    if (prevSnap?.state) {
-      hydrateFromCachedSnapshot(prevSnap);
+    const bestSnap = pickNewerSnapshot(prevSnap, gistSnapshot);
+    if (bestSnap?.state) {
+      if (gistSnapshot && bestSnap === gistSnapshot) {
+        persistSnapshotPatch(gistSnapshot, gistSnapshot.apiUrl || conn.apiUrl);
+      }
+      hydrateFromCachedSnapshot(bestSnap);
     } else {
       setRealState(null);
       setRealSettings(null);
@@ -958,10 +964,17 @@ export default function App() {
 
     setRelinking(true);
     try {
-      const { endpoint } = await fetchGistAndDecrypt(gistId, sessionPinRef.current);
-      pollingPausedRef.current = false;
+      const { endpoint, snapshot } = await fetchGistAndDecrypt(gistId, sessionPinRef.current);
+      pollingPausedRef.current = endpoint.url === 'offline://cached';
       setStoppedCleanlyBanner(null);
       setPollError(null);
+      const bestSnap = pickNewerSnapshot(cachedSnapshotRef.current, snapshot);
+      if (bestSnap?.state) {
+        if (snapshot && bestSnap === snapshot) {
+          persistSnapshotPatch(snapshot, endpoint.url !== 'offline://cached' ? endpoint.url : snapshot.apiUrl);
+        }
+        hydrateFromCachedSnapshot(bestSnap);
+      }
       const nextConn: ActiveConnection = {
         mode: 'real',
         apiUrl: endpoint.url,
@@ -969,12 +982,17 @@ export default function App() {
         gistId,
       };
       setConnection(nextConn);
-      if (savedMeta) {
+      if (savedMeta && endpoint.url !== 'offline://cached' && endpoint.k) {
         const updated = { ...savedMeta, apiUrl: endpoint.url, token: endpoint.k };
         setSavedMeta(updated);
         saveBridgeMeta(updated);
       }
-      showNotice('Bridge endpoint refreshed from Secret Gist', '#10b981');
+      showNotice(
+        endpoint.url === 'offline://cached'
+          ? 'Loaded offline snapshot from Secret Gist'
+          : 'Bridge endpoint refreshed from Secret Gist',
+        '#10b981',
+      );
     } catch (err) {
       setBridgeError(err instanceof Error ? err.message : 'Re-link failed.');
       setShowBridgeModal(true);
@@ -1093,7 +1111,7 @@ export default function App() {
             <span>
               Your running Google Colab notebook is an older version — upload &amp; re-run the updated{' '}
               <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.ipynb</code> in Colab to enable Minecraft 26.3{' '}
-              <code className="font-mono">players/data</code> inventory reading, World Radar, Ledger Audit, Spark &amp; Modrinth.
+              <code className="font-mono">players/data</code> inventory reading, World Map, Ledger Audit, Spark &amp; Modrinth.
             </span>
           </div>
         )}
@@ -1107,7 +1125,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <Eye className="h-4 w-4 shrink-0 text-sky-700 dark:text-sky-300" />
               <span className="font-semibold">
-                Read-Only Friend Mode — View status, TPS, players, inventory &amp; world radar. Admin controls are locked.
+                Read-Only Friend Mode — View status, TPS, players, inventory &amp; world map. Admin controls are locked.
               </span>
             </div>
             {connection.mode === 'demo' && (

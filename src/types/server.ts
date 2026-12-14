@@ -308,6 +308,7 @@ export interface RadarResponse {
   seed?: string;
   players: RadarPlayer[];
   waypoints: Waypoint[];
+  regions?: Record<string, [number, number][]>;
 }
 
 export interface LedgerEvent {

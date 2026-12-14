@@ -1138,7 +1138,24 @@ export function getDemoRadar(store: DemoStore): RadarResponse {
       health: p.health,
       last_seen: p.last_seen,
     }));
-  return { seed: '-3691007458655063350', players, waypoints: [...store.waypoints] };
+  return {
+    seed: '-3691007458655063350',
+    players,
+    waypoints: [...store.waypoints],
+    regions: {
+      overworld: [
+        [-1, -1],
+        [0, -1],
+        [-1, 0],
+        [0, 0],
+      ],
+      the_nether: [[0, 0]],
+      the_end: [
+        [0, -1],
+        [0, 0],
+      ],
+    },
+  };
 }
 
 export function applyDemoWaypoint(

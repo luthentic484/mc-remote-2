@@ -19,7 +19,6 @@ import {
 import {
   MC_GLINT_TEXTURE_URL,
   buildChunkbaseUrl,
-  buildMcSeedMapUrl,
   buildWkdExplorerUrl,
   calcBundleFullness,
   collectNestedContainerPaths,
@@ -228,17 +227,15 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
   assert.equal(wkd3d.get('distance'), '140');
   assert.equal(wkd3d.get('py'), '70');
 
-  const msUrl = buildMcSeedMapUrl({ seed: '-3691007458655063350', dimension: 'the_nether', x: 120, z: -45, zoom: 1 });
-  assert.equal(msUrl, 'https://mcseedmap.net/26.3-Java/-3691007458655063350/nether#x=120&z=-45&l=0');
-
   const cbUrl = buildChunkbaseUrl({ seed: '42', dimension: 'the_end', x: 5, z: -5 });
   assert.ok(cbUrl.includes('seed=42') && cbUrl.includes('dimension=end'));
 });
 
-test('Tier 2 demo helpers support radar waypoints, ledger, mod manager, spark, and schedules', () => {
+test('Tier 2 demo helpers support world map regions, waypoints, ledger, mod manager, spark, and schedules', () => {
   let store = createInitialDemoStore();
   const rad1 = getDemoRadar(store);
   assert.ok(rad1.players.length >= 3);
+  assert.ok((rad1.regions?.overworld?.length ?? 0) >= 1);
   store = applyDemoWaypoint(store, { action: 'add', name: 'Nether Hub', dimension: 'the_nether', x: 10, y: 120, z: -15 }).store;
   assert.equal(getDemoRadar(store).waypoints.some((w) => w.name === 'Nether Hub'), true);
 

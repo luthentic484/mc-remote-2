@@ -5,8 +5,11 @@ import {
   parseDirectHash,
   encryptGistEnvelope,
   decryptGistEnvelope,
+  fetchGistAndDecrypt,
   normalizeApiUrl,
 } from './cryptoBridge';
+import { createInitialDemoStore } from './demoSimulation';
+import type { CachedServerSnapshot } from './offlineSnapshotCache';
 
 test('sanitizeGistId strips full URLs, #file fragments, query strings, and trailing slashes', () => {
   assert.equal(sanitizeGistId('a1b2c3d4e5f6'), 'a1b2c3d4e5f6');
@@ -52,4 +55,50 @@ test('PBKDF2 + AES-GCM roundtrip encrypts and decrypts endpoint payload', async 
     () => decryptGistEnvelope(envelope, 'wrong-pin'),
     /Incorrect Master PIN/,
   );
+});
+
+test('fetchGistAndDecrypt decodes mc_endpoint.json + mc_snapshot.json and supports snapshot-only fallback', async () => {
+  const demo = createInitialDemoStore();
+  const snapPayload: CachedServerSnapshot = {
+    recordedAt: '2026-12-15T00:00:00.000Z',
+    apiUrl: 'https://saved-tunnel.trycloudflare.com',
+    state: demo.state,
+  };
+  const epEnv = await encryptGistEnvelope(
+    { url: 'https://saved-tunnel.trycloudflare.com', k: 'tok_abc', ts: 1765700000 },
+    'pin-99',
+  );
+  const snapEnv = await encryptGistEnvelope(snapPayload as unknown as { url: string; k: string; ts: number }, 'pin-99');
+
+  const origFetch = globalThis.fetch;
+  try {
+    let mode: 'both' | 'snapshotOnly' = 'both';
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          files:
+            mode === 'both'
+              ? {
+                  'mc_endpoint.json': { content: epEnv },
+                  'mc_snapshot.json': { content: snapEnv },
+                }
+              : {
+                  'mc_snapshot.json': { content: snapEnv },
+                },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    const both = await fetchGistAndDecrypt('abc123def456', 'pin-99');
+    assert.equal(both.endpoint.url, 'https://saved-tunnel.trycloudflare.com');
+    assert.equal(both.snapshot?.recordedAt, '2026-12-15T00:00:00.000Z');
+    assert.equal(both.snapshot?.state.status, 'ONLINE');
+
+    mode = 'snapshotOnly';
+    const snapOnly = await fetchGistAndDecrypt('abc123def456', 'pin-99');
+    assert.equal(snapOnly.endpoint.url, 'offline://cached');
+    assert.equal(snapOnly.snapshot?.state.players.length, demo.state.players.length);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });
