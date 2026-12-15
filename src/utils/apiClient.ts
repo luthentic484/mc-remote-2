@@ -2,6 +2,8 @@ import type {
   ActionName,
   ActionResponse,
   LedgerResponse,
+  MapBlockInfo,
+  MapSource,
   ModSearchResponse,
   PlayerDetailResponse,
   PlayersOverviewResponse,
@@ -216,8 +218,60 @@ async function postJson<T>(
   return parseJsonOrThrow<T>(res, fallbackMsg);
 }
 
+export async function fetchWorldMap(
+  apiUrl: string,
+  token: string,
+  opts?: { sync?: boolean; flush?: boolean; source?: MapSource },
+): Promise<RadarResponse> {
+  const q: Record<string, string> = {};
+  if (opts?.sync) q.sync = '1';
+  if (opts?.flush) q.flush = '1';
+  if (opts?.source) q.source = opts.source;
+  const res = await fetch(buildUrl(apiUrl, '/api/map', token, q), { cache: 'no-store' });
+  if (res.status === 404) {
+    // Fallback for older Colab notebooks exposing /api/radar only
+    return getJson<RadarResponse>(apiUrl, token, '/api/radar', 'Failed to fetch world map data', q);
+  }
+  return parseJsonOrThrow<RadarResponse>(res, 'Failed to fetch world map data');
+}
+
 export const fetchRadar = (apiUrl: string, token: string, sync = false) =>
-  getJson<RadarResponse>(apiUrl, token, '/api/radar', 'Failed to fetch world map data', sync ? { sync: '1' } : undefined);
+  fetchWorldMap(apiUrl, token, { sync });
+
+export function buildMapTileUrl(
+  apiUrl: string,
+  token: string,
+  opts: { dim: string; rx: number; rz: number; source?: MapSource; rev?: number },
+): string {
+  const q: Record<string, string> = {
+    dim: opts.dim,
+    rx: String(opts.rx),
+    rz: String(opts.rz),
+  };
+  if (opts.source) q.source = opts.source;
+  if (opts.rev !== undefined) q.rev = String(opts.rev);
+  return buildUrl(apiUrl, '/api/map/tile', token, q);
+}
+
+export const fetchMapBlock = (
+  apiUrl: string,
+  token: string,
+  opts: { dim: string; x: number; z: number; source?: MapSource },
+) => {
+  const q: Record<string, string> = {
+    dim: opts.dim,
+    x: String(Math.trunc(opts.x)),
+    z: String(Math.trunc(opts.z)),
+  };
+  if (opts.source) q.source = opts.source;
+  return getJson<MapBlockInfo>(apiUrl, token, '/api/map/block', 'Failed to inspect block', q);
+};
+
+export const postTrailAction = (
+  apiUrl: string,
+  token: string,
+  payload: { action: 'clear'; player?: string },
+) => postJson<ActionResponse>(apiUrl, token, '/api/map/trails', payload, 'Failed to update trails');
 
 export const postWaypoint = (
   apiUrl: string,

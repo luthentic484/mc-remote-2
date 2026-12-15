@@ -514,17 +514,6 @@ export function collectNestedContainerPaths<T extends ContainerTreeItem>(
   return results;
 }
 
-export interface WorldMapUrlOptions {
-  seed?: string | null;
-  dimension: string;
-  x: number;
-  y?: number;
-  z: number;
-  zoom?: number;
-  pinSelected?: boolean;
-  view3d?: boolean;
-}
-
 export type MapDimension = 'overworld' | 'the_nether' | 'the_end';
 
 /** Normalize server dimension strings or IDs (`minecraft:overworld`, `-1`, `nether`, etc.) cleanly. */
@@ -535,49 +524,53 @@ export function normalizeMapDimension(raw?: string | number | null): MapDimensio
   return 'overworld';
 }
 
-function normalizeNumericSeed(raw?: string | null): string {
-  const s = String(raw ?? '').trim();
-  return /^-?\d+$/.test(s) ? s : '0';
+export function blockToChunk(blockCoord: number): number {
+  return Math.floor(blockCoord / 16);
 }
 
-/** Build a valid WKD.gg World Explorer URL without orphan `py` params or missing `seed`. */
-export function buildWkdExplorerUrl(opts: WorldMapUrlOptions): string {
-  const dimClean = String(opts.dimension || 'overworld').replace(/^minecraft:/, '').toLowerCase();
-  const dimId = dimClean === 'the_nether' ? -1 : dimClean === 'the_end' ? 1 : 0;
-  const rx = Math.round(Number(opts.x) || 0);
-  const rz = Math.round(Number(opts.z) || 0);
-  const zoom = Math.max(0.0625, Math.min(8, Number(opts.zoom) || 0.5));
-  const qp = new URLSearchParams();
-  // `wkd.gg` requires `seed` for link params (`x`, `z`, `px`, `pz`, `dimension`, `zoom`) to take effect.
-  qp.set('seed', normalizeNumericSeed(opts.seed));
-  qp.set('edition', 'java');
-  qp.set('version', '26.3');
-  qp.set('dimension', String(dimId));
-  qp.set('x', String(rx));
-  qp.set('z', String(rz));
-  qp.set('zoom', String(zoom));
-  if (opts.pinSelected !== false) {
-    qp.set('px', String(rx));
-    qp.set('pz', String(rz));
-    if (opts.view3d) {
-      // `wkd.gg` throws "A 3D link needs its distance." if `py` is sent without `yaw` + `distance`.
-      qp.set('yaw', '0.6');
-      qp.set('distance', '140');
-      if (opts.y !== undefined && Number.isFinite(opts.y)) {
-        qp.set('py', String(Math.round(opts.y)));
-      }
-    }
+export function blockToRegion(blockCoord: number): number {
+  return Math.floor(blockCoord / 512);
+}
+
+export function formatBiomeId(raw?: string | null): string {
+  const clean = String(raw || '').trim();
+  if (!clean) return 'Unknown Biome';
+  return formatMcId(clean);
+}
+
+const TRAIL_PALETTE = [
+  '#10b981', // emerald
+  '#38bdf8', // sky
+  '#f59e0b', // amber
+  '#a855f7', // violet
+  '#f43f5e', // rose
+  '#22d3ee', // cyan
+  '#84cc16', // lime
+  '#fb923c', // orange
+] as const;
+
+export function pickPlayerTrailColor(name: string): string {
+  let h = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    h = (h * 33 + name.charCodeAt(i)) | 0;
   }
-  return `https://wkd.gg/minecraft/world-explorer/?${qp.toString()}`;
+  return TRAIL_PALETTE[Math.abs(h) % TRAIL_PALETTE.length];
 }
 
-/** Build a direct external Chunkbase Seed Map URL for the focused location. */
-export function buildChunkbaseUrl(opts: WorldMapUrlOptions): string {
-  const dimClean = String(opts.dimension || 'overworld').replace(/^minecraft:/, '').toLowerCase();
-  const dim = dimClean === 'the_nether' ? 'nether' : dimClean === 'the_end' ? 'end' : 'overworld';
-  const rx = Math.round(Number(opts.x) || 0);
-  const rz = Math.round(Number(opts.z) || 0);
-  const hasSeed = Boolean(opts.seed && /^-?\d+$/.test(opts.seed.trim()));
-  const sPart = hasSeed ? `seed=${encodeURIComponent(opts.seed!.trim())}&` : '';
-  return `https://www.chunkbase.com/apps/seed-map#${sPart}platform=java_1_21_5&dimension=${dim}&x=${rx}&z=${rz}&zoom=0.5`;
+export function calculateTrailDistanceBlocks(
+  points: readonly { dim: string; x: number; y?: number; z: number }[],
+  dimFilter?: MapDimension,
+): number {
+  if (!points || points.length < 2) return 0;
+  let total = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const da = normalizeMapDimension(a.dim);
+    const db = normalizeMapDimension(b.dim);
+    if (da !== db) continue;
+    if (dimFilter && da !== dimFilter) continue;
+    total += Math.hypot(b.x - a.x, b.z - a.z);
+  }
+  return Math.round(total);
 }

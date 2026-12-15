@@ -8,6 +8,7 @@ import {
   Eye,
   HardDriveDownload,
   Link2,
+  Map as MapIcon,
   Menu,
   Moon,
   Play,
@@ -60,6 +61,7 @@ const DRAWER_TABS: {
   { id: 'console', label: 'Console', icon: Terminal },
   { id: 'health', label: 'Health', icon: Activity },
   { id: 'players', label: 'Players', icon: Users },
+  { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'mods', label: 'Mods', icon: Boxes },
   { id: 'settings', label: 'Settings', icon: Sliders },
   { id: 'backups', label: 'Backups', icon: ArchiveRestore },
@@ -639,7 +641,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                       <span>Restart</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -688,7 +690,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1">
                     Navigate
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-4 gap-1.5">
                     {DRAWER_TABS.map((tab) => {
                       const Icon = tab.icon;
                       const isCurrent = activeTab === tab.id;

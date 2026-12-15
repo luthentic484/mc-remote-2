@@ -143,7 +143,7 @@ export interface SnapshotDownloadCheck {
   size_bytes: number;
 }
 
-export type TabId = 'console' | 'health' | 'players' | 'mods' | 'settings' | 'backups';
+export type TabId = 'console' | 'health' | 'players' | 'map' | 'mods' | 'settings' | 'backups';
 
 export type ConnectionMode = 'real' | 'demo';
 
@@ -288,6 +288,29 @@ export interface PlayerDetailResponse {
   advancements: PlayerAdvancementsData;
 }
 
+export interface MapPinCoord {
+  dimension: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface TrailPoint {
+  t: number;
+  dim: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type MapSource = 'live' | 'backup';
+
+export interface LatestBackupMeta {
+  name: string;
+  time: string;
+  size_mb: number;
+}
+
 export interface RadarPlayer {
   uuid: string;
   name: string;
@@ -299,6 +322,8 @@ export interface RadarPlayer {
   z: number;
   health?: number | null;
   last_seen?: string;
+  death_pos?: MapPinCoord | null;
+  spawn_pos?: MapPinCoord | null;
 }
 
 export interface Waypoint {
@@ -316,6 +341,26 @@ export interface RadarResponse {
   waypoints: Waypoint[];
   regions?: Record<string, [number, number][]>;
   region_revs?: Record<string, Record<string, number>>;
+  trails?: Record<string, TrailPoint[]>;
+  active_source?: 'live' | 'drive' | 'backup' | string;
+  source_label?: string;
+  latest_backup?: LatestBackupMeta | null;
+  has_live_world?: boolean;
+  last_sync?: string;
+}
+
+export interface MapBlockInfo {
+  found: boolean;
+  x: number;
+  y: number | null;
+  z: number;
+  block_id: string;
+  block_name: string;
+  biome: string;
+  water_depth: number;
+  color: string;
+  chunk: [number, number];
+  region: [number, number];
 }
 
 export interface LedgerEvent {

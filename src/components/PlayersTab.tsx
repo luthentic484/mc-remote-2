@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Backpack,
   Ban,
-  Compass,
   Eye,
   History,
   ListChecks,
@@ -19,14 +18,12 @@ import type {
   LedgerResponse,
   PlayerDetailResponse,
   PlayersOverviewResponse,
-  RadarResponse,
   ServerState,
 } from '../types/server';
 import { formatPlaytime } from '../utils/playerFormat';
 import { ConfirmModal } from './ConfirmModal';
 import { LedgerAuditSection } from './LedgerAuditSection';
 import { PlayerInspectorModal } from './PlayerInspectorModal';
-import { WorldRadarSection } from './WorldRadarSection';
 
 interface PlayersTabProps {
   state: ServerState;
@@ -40,18 +37,6 @@ interface PlayersTabProps {
   inspectorDetail: PlayerDetailResponse | null;
   onCloseInspector: () => void;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
-  radar?: RadarResponse | null;
-  loadingRadar?: boolean;
-  onRefreshRadar?: (syncLive: boolean, silent?: boolean) => void;
-  onSaveWaypoint?: (payload: {
-    action: 'add' | 'delete';
-    name: string;
-    dimension?: string;
-    x?: number;
-    y?: number;
-    z?: number;
-    color?: string;
-  }) => Promise<void> | void;
   ledger?: LedgerResponse | null;
   loadingLedger?: boolean;
   onQueryLedger?: (player: string, action: string, playersOnly?: boolean) => void;
@@ -75,18 +60,14 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   inspectorDetail,
   onCloseInspector,
   onAction,
-  radar = null,
-  loadingRadar = false,
-  onRefreshRadar,
-  onSaveWaypoint,
   ledger = null,
   loadingLedger = false,
   onQueryLedger,
 }) => {
-  const [subView, setSubView] = useState<'players' | 'radar' | 'ledger'>('players');
+  const [subView, setSubView] = useState<'players' | 'ledger'>('players');
   const [subViewDir, setSubViewDir] = useState<'next' | 'prev' | 'none'>('none');
-  const changeSubView = (next: 'players' | 'radar' | 'ledger') => {
-    const order: ('players' | 'radar' | 'ledger')[] = ['players', 'radar', 'ledger'];
+  const changeSubView = (next: 'players' | 'ledger') => {
+    const order: ('players' | 'ledger')[] = ['players', 'ledger'];
     const fromIdx = order.indexOf(subView);
     const toIdx = order.indexOf(next);
     setSubViewDir(toIdx > fromIdx ? 'next' : toIdx < fromIdx ? 'prev' : 'none');
@@ -198,7 +179,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Sub-View Switcher: Players/Inventory | World Radar | Ledger Audit */}
+      {/* Sub-View Switcher: Players/Inventory | Ledger Audit */}
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2">
         <button
           type="button"
@@ -211,22 +192,6 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
         >
           <Users className="h-3.5 w-3.5" />
           <span>Players &amp; Inventory</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            changeSubView('radar');
-            onRefreshRadar?.(!isOffline && !isViewer, true);
-          }}
-          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
-            subView === 'radar'
-              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
-              : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
-          }`}
-        >
-          <Compass className="h-3.5 w-3.5" />
-          <span>World Map</span>
         </button>
 
         {!isViewer && (
@@ -244,29 +209,6 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           </button>
         )}
       </div>
-
-      {subView === 'radar' && onRefreshRadar && onSaveWaypoint && (
-        <div
-          key="sub-radar"
-          className={
-            subViewDir === 'next'
-              ? 'mc-anim-tab-next'
-              : subViewDir === 'prev'
-                ? 'mc-anim-tab-prev'
-                : 'mc-anim-fade-up'
-          }
-        >
-          <WorldRadarSection
-            radar={radar}
-            loading={loadingRadar}
-            serverOnline={!isOffline}
-            isViewer={isViewer}
-            onRefresh={onRefreshRadar}
-            onSaveWaypoint={onSaveWaypoint}
-            onAction={onAction}
-          />
-        </div>
-      )}
 
       {subView === 'ledger' && onQueryLedger && (
         <div

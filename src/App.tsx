@@ -15,6 +15,7 @@ import type {
   ActionName,
   ActiveConnection,
   LedgerResponse,
+  MapSource,
   ModSearchHit,
   PlayerDetailResponse,
   PlayersOverviewResponse,
@@ -39,19 +40,21 @@ import {
   buildSnapshotDownloadUrl,
   checkSnapshotDownload,
   fetchLedger,
+  fetchMapBlock,
   fetchPlayerDetail,
   fetchPlayersOverview,
-  fetchRadar,
   fetchSchedules,
   fetchServerSettings,
   fetchServerState,
   fetchSnapshots,
   fetchSparkReport,
+  fetchWorldMap,
   postModAction,
   postRestoreSnapshot,
   postSchedules,
   postServerAction,
   postServerSettings,
+  postTrailAction,
   postWaypoint,
   searchModrinthMods,
 } from './utils/apiClient';
@@ -62,6 +65,7 @@ import {
 } from './utils/backupDownload';
 import {
   applyDemoAction,
+  applyDemoClearTrails,
   applyDemoModOp,
   applyDemoSchedules,
   applyDemoSettings,
@@ -77,6 +81,7 @@ import {
   tickDemoStore,
   type DemoStore,
 } from './utils/demoSimulation';
+import { getDemoMapBlock } from './utils/demoWorldMap';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import {
   TAB_LABELS,
@@ -96,6 +101,7 @@ import { TopActionBar } from './components/TopActionBar';
 import { ConsoleTab } from './components/ConsoleTab';
 import { HealthTab } from './components/HealthTab';
 import { PlayersTab } from './components/PlayersTab';
+import { WorldMapTab } from './components/WorldMapTab';
 import { ModsTab } from './components/ModsTab';
 import { SettingsTab } from './components/SettingsTab';
 import { BackupsTab } from './components/BackupsTab';
@@ -160,6 +166,7 @@ export default function App() {
   const [realPlayersOverview, setRealPlayersOverview] = useState<PlayersOverviewResponse | null>(null);
   const [realSpark, setRealSpark] = useState<SparkReport | null>(null);
   const [realRadar, setRealRadar] = useState<RadarResponse | null>(null);
+  const [mapSource, setMapSource] = useState<MapSource>('live');
   const [realLedger, setRealLedger] = useState<LedgerResponse | null>(null);
   const [realSchedules, setRealSchedules] = useState<ScheduleConfig | null>(null);
   const [modSearchResults, setModSearchResults] = useState<ModSearchHit[]>([]);
@@ -477,17 +484,24 @@ export default function App() {
   );
 
   const loadRadar = useCallback(
-    async (syncLive = false) => {
+    async (syncLive = false, opts?: { flush?: boolean; source?: MapSource }) => {
       if (!connection || connection.mode === 'demo' || connection.apiUrl === 'offline://cached') return;
       setLoadingRadar(true);
       try {
-        const data = await fetchRadar(connection.apiUrl, connection.token, syncLive);
+        const src = opts?.source ?? mapSource;
+        const data = await fetchWorldMap(connection.apiUrl, connection.token, {
+          sync: syncLive,
+          flush: opts?.flush,
+          source: src,
+        });
         setRealRadar(data);
-        persistSnapshotPatch({ radar: data }, connection.apiUrl);
+        if (src === 'live') {
+          persistSnapshotPatch({ radar: data }, connection.apiUrl);
+        }
       } catch (err) {
         if (!cachedSnapshotRef.current?.radar) {
           showNotice(
-            err instanceof Error ? err.message : 'Failed to load world radar',
+            err instanceof Error ? err.message : 'Failed to load world map',
             '#ef4444',
           );
         }
@@ -495,7 +509,7 @@ export default function App() {
         setLoadingRadar(false);
       }
     },
-    [connection, showNotice, persistSnapshotPatch],
+    [connection, mapSource, showNotice, persistSnapshotPatch],
   );
 
   const loadLedger = useCallback(
@@ -617,7 +631,11 @@ export default function App() {
       }
     } else if (activeTab === 'players') {
       loadPlayersOverview();
-      loadRadar(false);
+      if (!isViewerRole) {
+        loadLedger('', 'all');
+      }
+    } else if (activeTab === 'map') {
+      loadRadar(false, { source: mapSource });
       if (!isViewerRole) {
         loadLedger('', 'all');
       }
@@ -626,6 +644,7 @@ export default function App() {
     activeTab,
     connection,
     realState?.role,
+    mapSource,
     loadSettings,
     loadSchedules,
     loadSnapshots,
@@ -922,9 +941,34 @@ export default function App() {
       }
       const res = await postWaypoint(connection.apiUrl, connection.token, payload);
       showNotice(res.msg, res.col);
-      await loadRadar(false);
+      await loadRadar(false, { source: mapSource });
     } catch (err) {
       showNotice(err instanceof Error ? err.message : 'Waypoint update failed', '#ef4444');
+    }
+  };
+
+  const handleClearTrails = async (player?: string) => {
+    if (!connection) return;
+    const role = connection.mode === 'demo' ? demoStore.state.role : realState?.role;
+    if (role === 'viewer') {
+      showNotice('Read-Only Friend Mode: trail edits are disabled.', '#ef4444');
+      return;
+    }
+    try {
+      if (connection.mode === 'demo') {
+        const { store: nextStore, response } = applyDemoClearTrails(demoStore, player);
+        setDemoStore(nextStore);
+        showNotice(response.msg, response.col);
+        return;
+      }
+      const res = await postTrailAction(connection.apiUrl, connection.token, {
+        action: 'clear',
+        player,
+      });
+      showNotice(res.msg, res.col);
+      await loadRadar(false, { source: mapSource });
+    } catch (err) {
+      showNotice(err instanceof Error ? err.message : 'Failed to clear trails', '#ef4444');
     }
   };
 
@@ -1765,21 +1809,6 @@ export default function App() {
                   inspectorDetail={inspectorDetail}
                   onCloseInspector={() => setInspectorOpen(false)}
                   onAction={handleAction}
-                  radar={connection.mode === 'demo' ? getDemoRadar(demoStore) : realRadar}
-                  loadingRadar={connection.mode === 'real' && loadingRadar}
-                  onRefreshRadar={(syncLive, silent) => {
-                    if (connection.mode === 'demo') {
-                      if (!silent) {
-                        showNotice(
-                          syncLive ? 'Demo radar positions synced' : 'Demo radar refreshed',
-                          '#0284c7',
-                        );
-                      }
-                    } else {
-                      loadRadar(syncLive);
-                    }
-                  }}
-                  onSaveWaypoint={handleSaveWaypoint}
                   ledger={
                     connection.mode === 'demo'
                       ? getDemoLedger(
@@ -1798,6 +1827,72 @@ export default function App() {
                       loadLedger(player, action, playersOnly);
                     }
                   }}
+                />
+              )}
+
+              {activeTab === 'map' && (
+                <WorldMapTab
+                  radar={
+                    connection.mode === 'demo'
+                      ? getDemoRadar(demoStore, mapSource)
+                      : realRadar
+                  }
+                  ledger={
+                    connection.mode === 'demo'
+                      ? getDemoLedger(demoStore, '', 'all', false)
+                      : realLedger
+                  }
+                  loading={connection.mode === 'real' && loadingRadar}
+                  serverOnline={activeState.status !== 'OFFLINE'}
+                  isViewer={activeState.role === 'viewer'}
+                  mode={connection.mode}
+                  apiUrl={connection.apiUrl}
+                  token={connection.token}
+                  source={mapSource}
+                  onChangeSource={(nextSrc) => {
+                    setMapSource(nextSrc);
+                    if (connection.mode === 'real') {
+                      void loadRadar(false, { source: nextSrc });
+                    }
+                  }}
+                  onRefresh={({ syncLive, flush, silent, source: reqSrc }) => {
+                    const useSrc = reqSrc ?? mapSource;
+                    if (connection.mode === 'demo') {
+                      if (syncLive) {
+                        setDemoStore((prev) => tickDemoStore(prev));
+                      }
+                      if (!silent) {
+                        showNotice(
+                          flush
+                            ? 'Demo chunks flushed & tiles updated'
+                            : syncLive
+                              ? 'Demo player positions & trails synced'
+                              : 'Demo map refreshed',
+                          '#0284c7',
+                        );
+                      }
+                    } else {
+                      void loadRadar(syncLive, { flush, source: useSrc });
+                    }
+                  }}
+                  onInspectBlock={async ({ dim, x, z, source: reqSrc }) => {
+                    if (connection.mode === 'demo' || connection.apiUrl === 'offline://cached') {
+                      return getDemoMapBlock(dim, x, z, reqSrc);
+                    }
+                    return fetchMapBlock(connection.apiUrl, connection.token, {
+                      dim,
+                      x,
+                      z,
+                      source: reqSrc,
+                    });
+                  }}
+                  onSaveWaypoint={handleSaveWaypoint}
+                  onClearTrails={handleClearTrails}
+                  onInspectPlayer={(pl) => {
+                    void handleInspectPlayer(pl);
+                    selectTab('players');
+                  }}
+                  onAction={handleAction}
                 />
               )}
 

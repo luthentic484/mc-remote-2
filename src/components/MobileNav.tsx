@@ -3,6 +3,7 @@ import {
   Activity,
   ArchiveRestore,
   Boxes,
+  Map as MapIcon,
   Sliders,
   Terminal,
   Users,
@@ -23,6 +24,7 @@ const MOBILE_TABS: {
   { id: 'console', label: 'Console', icon: Terminal },
   { id: 'health', label: 'Health', icon: Activity },
   { id: 'players', label: 'Players', icon: Users },
+  { id: 'map', label: 'Map', icon: MapIcon },
   { id: 'mods', label: 'Mods', icon: Boxes },
   { id: 'settings', label: 'Settings', icon: Sliders },
   { id: 'backups', label: 'Backups', icon: ArchiveRestore },
@@ -78,15 +80,15 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) 
           scrubStartXRef.current = null;
           scrubbingRef.current = false;
         }}
-        className="relative grid grid-cols-6 items-center h-[58px] touch-pan-y select-none"
+        className="relative grid grid-cols-7 items-center h-[58px] touch-pan-y select-none"
       >
         {/* Sliding Spring Top Bar + Active Glow Track */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/6 transition-transform duration-300 mc-spring-transition flex justify-center"
+          className="pointer-events-none absolute inset-y-0 left-0 w-[14.285714%] transition-transform duration-300 mc-spring-transition flex justify-center"
           style={{ transform: `translate3d(${activeIdx * 100}%, 0, 0)` }}
         >
-          <span className="h-[2.5px] w-8 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_8px_rgba(20,184,166,0.55)]" />
+          <span className="h-[2.5px] w-7 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_8px_rgba(20,184,166,0.55)]" />
         </div>
 
         {MOBILE_TABS.map((tab) => {
@@ -117,7 +119,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) 
                   }`}
                 />
               </span>
-              <span className="text-[10.5px] leading-tight tracking-tight truncate max-w-full">
+              <span className="text-[10px] leading-tight tracking-tight truncate max-w-full">
                 {tab.label}
               </span>
             </button>

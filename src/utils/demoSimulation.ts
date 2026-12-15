@@ -4,6 +4,7 @@ import type {
   BanEntry,
   LedgerEvent,
   LedgerResponse,
+  MapSource,
   ModSearchResponse,
   OpEntry,
   PlayerDetailResponse,
@@ -16,6 +17,7 @@ import type {
   ServerState,
   SnapshotInfo,
   SparkReport,
+  TrailPoint,
   Waypoint,
   WhitelistEntry,
 } from '../types/server';
@@ -31,6 +33,7 @@ export interface DemoStore {
   banned: BanEntry[];
   playerProfiles: PlayerDetailResponse[];
   waypoints: Waypoint[];
+  trails: Record<string, TrailPoint[]>;
   ledgerEvents: LedgerEvent[];
   schedules: ScheduleConfig;
   uptimeSeconds: number;
@@ -642,6 +645,28 @@ export function createInitialDemoStore(): DemoStore {
       { name: 'Blaze Farm', dimension: 'the_nether', x: -92, y: 54, z: 215, color: '#f59e0b' },
       { name: 'End Stronghold', dimension: 'overworld', x: -840, y: 38, z: 610, color: '#a855f7' },
     ],
+    trails: {
+      Luth: [
+        { t: 1765658000, dim: 'overworld', x: 4, y: 64, z: -8 },
+        { t: 1765658060, dim: 'overworld', x: 28, y: 66, z: -64 },
+        { t: 1765658120, dim: 'overworld', x: 56, y: 67, z: -135 },
+        { t: 1765658180, dim: 'overworld', x: 88, y: 68, z: -212 },
+        { t: 1765658240, dim: 'overworld', x: 118, y: 68, z: -286 },
+        { t: 1765658300, dim: 'overworld', x: 142.5, y: 68, z: -312.8 },
+      ],
+      '.Nav_desu': [
+        { t: 1765657800, dim: 'the_nether', x: -92, y: 54, z: 162 },
+        { t: 1765657890, dim: 'the_nether', x: -92, y: 54, z: 188 },
+        { t: 1765657980, dim: 'the_nether', x: -92, y: 54, z: 204 },
+        { t: 1765658070, dim: 'the_nether', x: -90, y: 54, z: 214.2 },
+      ],
+      Arnav: [
+        { t: 1765657100, dim: 'overworld', x: -45, y: 64, z: 22 },
+        { t: 1765657220, dim: 'overworld', x: 120, y: 68, z: -280 },
+        { t: 1765657340, dim: 'overworld', x: 210, y: 66, z: -240 },
+        { t: 1765657460, dim: 'overworld', x: 262, y: 65, z: -185 },
+      ],
+    },
     ledgerEvents: [
       { id: 106, time: '12-14 14:55', action: 'entity-kill', player: '@Lava', is_player: false, world: 'overworld', x: 257, y: -55, z: 265, object: 'Sulfur Cube', old_object: '', rolled_back: false },
       { id: 105, time: '12-14 14:52', action: 'item-remove', player: 'Arnav', is_player: true, world: 'overworld', x: 142, y: 68, z: -310, object: 'Diamond', old_object: '', rolled_back: false },
@@ -695,10 +720,48 @@ export function tickDemoStore(store: DemoStore): DemoStore {
     },
   };
 
+  const nextProfiles = store.playerProfiles.map((prof) => {
+    const isOnline = store.state.players.some((p) => p.toLowerCase() === prof.name.toLowerCase());
+    if (!isOnline || !prof.pos) return prof;
+    const stepAngle = nextSec * 0.11 + prof.name.length;
+    const dx = Math.cos(stepAngle) * 3.8;
+    const dz = Math.sin(stepAngle) * 3.8;
+    return {
+      ...prof,
+      pos: [
+        Number((prof.pos[0] + dx).toFixed(1)),
+        prof.pos[1],
+        Number((prof.pos[2] + dz).toFixed(1)),
+      ] as [number, number, number],
+    };
+  });
+
+  const nextTrails: Record<string, TrailPoint[]> = { ...store.trails };
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const prof of nextProfiles) {
+    const isOnline = store.state.players.some((p) => p.toLowerCase() === prof.name.toLowerCase());
+    if (!isOnline || !prof.pos) continue;
+    const prevPts = nextTrails[prof.name] ?? [];
+    const lastPt = prevPts[prevPts.length - 1];
+    const dim = prof.dimension ?? 'overworld';
+    const moved =
+      !lastPt ||
+      lastPt.dim !== dim ||
+      Math.hypot(prof.pos[0] - lastPt.x, prof.pos[2] - lastPt.z) >= 3.0;
+    if (moved) {
+      nextTrails[prof.name] = [
+        ...prevPts.slice(-299),
+        { t: nowSec, dim, x: prof.pos[0], y: prof.pos[1], z: prof.pos[2] },
+      ];
+    }
+  }
+
   return {
     ...store,
     uptimeSeconds: nextSec,
     state: nextState,
+    playerProfiles: nextProfiles,
+    trails: nextTrails,
   };
 }
 
@@ -1124,22 +1187,29 @@ export function getDemoPlayerDetail(
   };
 }
 
-export function getDemoRadar(store: DemoStore): RadarResponse {
+export function getDemoRadar(store: DemoStore, source: MapSource = 'live'): RadarResponse {
   const onlineSet = new Set(store.state.players.map((p) => p.toLowerCase()));
+  const latestSnap = store.snapshots[0] ?? null;
   const players: RadarPlayer[] = store.playerProfiles
     .filter((p) => Array.isArray(p.pos) && p.pos.length >= 3)
-    .map((p) => ({
-      uuid: p.uuid,
-      name: p.name,
-      bedrock: p.bedrock,
-      online: onlineSet.has(p.name.toLowerCase()),
-      dimension: p.dimension ?? 'overworld',
-      x: p.pos![0],
-      y: p.pos![1],
-      z: p.pos![2],
-      health: p.health,
-      last_seen: p.last_seen,
-    }));
+    .map((p, idx) => {
+      const px = source === 'backup' ? Number((p.pos![0] - 18).toFixed(1)) : p.pos![0];
+      const pz = source === 'backup' ? Number((p.pos![2] + 14).toFixed(1)) : p.pos![2];
+      return {
+        uuid: p.uuid,
+        name: p.name,
+        bedrock: p.bedrock,
+        online: source === 'live' && onlineSet.has(p.name.toLowerCase()),
+        dimension: p.dimension ?? 'overworld',
+        x: px,
+        y: p.pos![1],
+        z: pz,
+        health: p.health,
+        last_seen: p.last_seen,
+        spawn_pos: idx === 0 ? { dimension: 'overworld', x: 120, y: 72, z: -290 } : null,
+        death_pos: idx === 2 ? { dimension: 'overworld', x: 257, y: -55, z: 265 } : null,
+      };
+    });
   return {
     seed: '-3691007458655063350',
     players,
@@ -1151,12 +1221,45 @@ export function getDemoRadar(store: DemoStore): RadarResponse {
         [-1, 0],
         [0, 0],
       ],
-      the_nether: [[0, 0]],
+      the_nether: [[0, 0], [-1, 0]],
       the_end: [
+        [-1, -1],
         [0, -1],
+        [-1, 0],
         [0, 0],
       ],
     },
+    region_revs: {
+      overworld: { '-1,-1': 1, '0,-1': 1, '-1,0': 1, '0,0': 1 },
+      the_nether: { '0,0': 1, '-1,0': 1 },
+      the_end: { '-1,-1': 1, '0,-1': 1, '-1,0': 1, '0,0': 1 },
+    },
+    trails: store.trails,
+    active_source: source,
+    source_label: source === 'backup' && latestSnap ? `Backup: ${latestSnap.name}` : 'Live SSD World',
+    latest_backup: latestSnap,
+    has_live_world: true,
+    last_sync: store.state.last_sync,
+  };
+}
+
+export function applyDemoClearTrails(
+  store: DemoStore,
+  player?: string,
+): { store: DemoStore; response: ActionResponse } {
+  const clean = (player ?? '').trim();
+  if (!clean || clean.toLowerCase() === 'all') {
+    return {
+      store: { ...store, trails: {} },
+      response: { msg: 'Cleared all saved player trails (Demo).', col: '#fbbf24' },
+    };
+  }
+  const trails = Object.fromEntries(
+    Object.entries(store.trails).filter(([k]) => k.toLowerCase() !== clean.toLowerCase()),
+  );
+  return {
+    store: { ...store, trails },
+    response: { msg: `Cleared trail for '${clean}' (Demo).`, col: '#fbbf24' },
   };
 }
 

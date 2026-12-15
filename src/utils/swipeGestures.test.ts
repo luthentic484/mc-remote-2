@@ -19,6 +19,9 @@ test('getAdjacentTab and getTabTransitionDirection follow navigation order', () 
   assert.equal(getAdjacentTab('backups', 'next'), null);
 
   assert.equal(getTabTransitionDirection('console', 'players'), 'next');
+  assert.equal(getTabTransitionDirection('players', 'map'), 'next');
+  assert.equal(getAdjacentTab('players', 'next'), 'map');
+  assert.equal(getAdjacentTab('map', 'next'), 'mods');
   assert.equal(getTabTransitionDirection('settings', 'health'), 'prev');
   assert.equal(getTabTransitionDirection('mods', 'mods'), 'none');
 });

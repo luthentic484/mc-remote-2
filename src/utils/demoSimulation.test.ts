@@ -9,6 +9,7 @@ import {
   getDemoPlayersOverview,
   getDemoPlayerDetail,
   getDemoRadar,
+  applyDemoClearTrails,
   applyDemoWaypoint,
   getDemoLedger,
   searchDemoMods,
@@ -16,12 +17,15 @@ import {
   getDemoSparkReport,
   applyDemoSchedules,
 } from './demoSimulation';
+import { getDemoMapBlock } from './demoWorldMap';
 import {
   MC_GLINT_TEXTURE_URL,
-  buildChunkbaseUrl,
-  buildWkdExplorerUrl,
+  blockToChunk,
+  blockToRegion,
   calcBundleFullness,
+  calculateTrailDistanceBlocks,
   collectNestedContainerPaths,
+  formatBiomeId,
   formatDimension,
   formatEnchantmentRoman,
   formatMcId,
@@ -37,6 +41,7 @@ import {
   isCurseEnchantment,
   itemMatchesSearch,
   normalizeMapDimension,
+  pickPlayerTrailColor,
 } from './playerFormat';
 import { ADVANCEMENT_CATEGORIES, ADVANCEMENTS_CATALOG } from './advancementsCatalog';
 
@@ -200,46 +205,45 @@ test('playerFormat helpers format IDs, dimensions, playtime, and item badges', (
   assert.ok((luth.advancements.entries?.['minecraft:adventure/adventuring_time']?.criteria_done ?? 0) > 0);
   assert.equal(luth.advancements.entries?.['minecraft:story/root']?.done, true);
 
-  // World Map iframe URL builders (WKD.gg & MCSeedMap 26.3 + Chunkbase)
-  const wkd2d = buildWkdExplorerUrl({
-    seed: '-3691007458655063350',
-    dimension: 'the_nether',
-    x: 142.6,
-    y: 64.2,
-    z: -312.8,
-    zoom: 1,
-    pinSelected: true,
-    view3d: false,
-  });
-  const wkdQp = new URL(wkd2d).searchParams;
-  assert.equal(wkdQp.get('seed'), '-3691007458655063350');
-  assert.equal(wkdQp.get('dimension'), '-1');
-  assert.equal(wkdQp.get('px'), '143');
-  assert.equal(wkdQp.get('pz'), '-313');
-  assert.equal(wkdQp.get('py'), null);
-
-  const wkdFallbackSeed = new URL(buildWkdExplorerUrl({ seed: '', dimension: 'overworld', x: 10, z: 20 })).searchParams;
-  assert.equal(wkdFallbackSeed.get('seed'), '0');
-
-  const wkd3d = new URL(
-    buildWkdExplorerUrl({ seed: '123', dimension: 'the_end', x: 10, y: 70, z: 20, view3d: true }),
-  ).searchParams;
-  assert.equal(wkd3d.get('dimension'), '1');
-  assert.equal(wkd3d.get('distance'), '140');
-  assert.equal(wkd3d.get('py'), '70');
-
-  const cbUrl = buildChunkbaseUrl({ seed: '42', dimension: 'the_end', x: 5, z: -5 });
-  assert.ok(cbUrl.includes('seed=42') && cbUrl.includes('dimension=end'));
+  // World Map coordinates, trails, and block-by-block sampler
+  assert.equal(blockToChunk(16), 1);
+  assert.equal(blockToChunk(-1), -1);
+  assert.equal(blockToRegion(511), 0);
+  assert.equal(blockToRegion(-1), -1);
+  assert.equal(formatBiomeId('minecraft:cherry_grove'), 'Cherry Grove');
+  assert.equal(pickPlayerTrailColor('Luth'), pickPlayerTrailColor('Luth'));
+  assert.equal(
+    calculateTrailDistanceBlocks(
+      [
+        { dim: 'overworld', x: 0, z: 0 },
+        { dim: 'overworld', x: 3, z: 4 },
+        { dim: 'the_nether', x: 100, z: 100 },
+      ],
+      'overworld',
+    ),
+    5,
+  );
+  const demoBlk = getDemoMapBlock('overworld', 120, -290, 'live');
+  assert.equal(demoBlk.found, true);
+  assert.equal(demoBlk.block_id, 'minecraft:spruce_planks');
   assert.equal(normalizeMapDimension('minecraft:the_nether'), 'the_nether');
   assert.equal(normalizeMapDimension(-1), 'the_nether');
   assert.equal(normalizeMapDimension('end'), 'the_end');
 });
 
-test('Tier 2 demo helpers support world map regions, waypoints, ledger, mod manager, spark, and schedules', () => {
+test('Tier 2 demo helpers support world map regions, trails, backup source, waypoints, ledger, mod manager, spark, and schedules', () => {
   let store = createInitialDemoStore();
-  const rad1 = getDemoRadar(store);
+  const rad1 = getDemoRadar(store, 'live');
   assert.ok(rad1.players.length >= 3);
   assert.ok((rad1.regions?.overworld?.length ?? 0) >= 1);
+  assert.equal(rad1.active_source, 'live');
+  assert.ok((rad1.trails?.Luth?.length ?? 0) >= 3);
+  const radBk = getDemoRadar(store, 'backup');
+  assert.equal(radBk.active_source, 'backup');
+  const ticked = tickDemoStore(store);
+  assert.ok((ticked.trails.Luth?.length ?? 0) >= (store.trails.Luth?.length ?? 0));
+  store = applyDemoClearTrails(store, 'Arnav').store;
+  assert.equal(store.trails.Arnav, undefined);
   store = applyDemoWaypoint(store, { action: 'add', name: 'Nether Hub', dimension: 'the_nether', x: 10, y: 120, z: -15 }).store;
   assert.equal(getDemoRadar(store).waypoints.some((w) => w.name === 'Nether Hub'), true);
 
