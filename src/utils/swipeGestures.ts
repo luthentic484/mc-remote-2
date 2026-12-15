@@ -3,20 +3,30 @@ import type { TabId } from '../types/server';
 export const TAB_ORDER: readonly TabId[] = [
   'console',
   'health',
-  'players',
   'map',
+  'players',
+  'audit',
   'mods',
-  'settings',
+  'network',
+  'world',
+  'runtime',
+  'schedules',
+  'discord',
   'backups',
 ];
 
 export const TAB_LABELS: Record<TabId, string> = {
   console: 'Console',
   health: 'Health',
-  players: 'Players',
   map: 'World Map',
+  players: 'Players',
+  audit: 'Grief Audit',
   mods: 'Mods',
-  settings: 'Settings',
+  network: 'Network',
+  world: 'Gameplay',
+  runtime: 'JVM & Idle',
+  schedules: 'Automation',
+  discord: 'Discord',
   backups: 'Backups',
 };
 

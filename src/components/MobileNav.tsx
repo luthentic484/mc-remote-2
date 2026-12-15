@@ -1,40 +1,26 @@
 import React, { useRef } from 'react';
-import {
-  Activity,
-  ArchiveRestore,
-  Boxes,
-  Map as MapIcon,
-  Sliders,
-  Terminal,
-  Users,
-} from 'lucide-react';
+import { LayoutGrid } from 'lucide-react';
 import type { TabId } from '../types/server';
-import { getTabIndex } from '../utils/swipeGestures';
+import { MOBILE_BAR_TABS } from '../utils/navConfig';
 
 interface MobileNavProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  onOpenMenu: () => void;
 }
 
-const MOBILE_TABS: {
-  id: TabId;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'console', label: 'Console', icon: Terminal },
-  { id: 'health', label: 'Health', icon: Activity },
-  { id: 'players', label: 'Players', icon: Users },
-  { id: 'map', label: 'Map', icon: MapIcon },
-  { id: 'mods', label: 'Mods', icon: Boxes },
-  { id: 'settings', label: 'Settings', icon: Sliders },
-  { id: 'backups', label: 'Backups', icon: ArchiveRestore },
-];
-
-export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) => {
+export const MobileNav: React.FC<MobileNavProps> = ({
+  activeTab,
+  onSelectTab,
+  onOpenMenu,
+}) => {
   const gridRef = useRef<HTMLDivElement | null>(null);
   const scrubStartXRef = useRef<number | null>(null);
   const scrubbingRef = useRef(false);
-  const activeIdx = getTabIndex(activeTab);
+
+  const primaryIdx = MOBILE_BAR_TABS.findIndex((t) => t.id === activeTab);
+  const isMoreActive = primaryIdx === -1;
+  const activeSlotIdx = primaryIdx !== -1 ? primaryIdx : 5;
 
   const pickTabFromClientX = (clientX: number) => {
     const grid = gridRef.current;
@@ -42,8 +28,9 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) 
     const rect = grid.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = Math.max(0, Math.min(0.999, (clientX - rect.left) / rect.width));
-    const idx = Math.floor(ratio * MOBILE_TABS.length);
-    const target = MOBILE_TABS[idx];
+    const idx = Math.floor(ratio * 6);
+    if (idx >= MOBILE_BAR_TABS.length) return;
+    const target = MOBILE_BAR_TABS[idx];
     if (target && target.id !== activeTab) {
       onSelectTab(target.id);
     }
@@ -80,18 +67,18 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) 
           scrubStartXRef.current = null;
           scrubbingRef.current = false;
         }}
-        className="relative grid grid-cols-7 items-center h-[58px] touch-pan-y select-none"
+        className="relative grid grid-cols-6 items-center h-[58px] touch-pan-y select-none"
       >
         {/* Sliding Spring Top Bar + Active Glow Track */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-[14.285714%] transition-transform duration-300 mc-spring-transition flex justify-center"
-          style={{ transform: `translate3d(${activeIdx * 100}%, 0, 0)` }}
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/6 transition-transform duration-300 mc-spring-transition flex justify-center"
+          style={{ transform: `translate3d(${activeSlotIdx * 100}%, 0, 0)` }}
         >
-          <span className="h-[2.5px] w-7 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_8px_rgba(20,184,166,0.55)]" />
+          <span className="h-[2.5px] w-8 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_8px_rgba(20,184,166,0.55)]" />
         </div>
 
-        {MOBILE_TABS.map((tab) => {
+        {MOBILE_BAR_TABS.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (
@@ -119,12 +106,44 @@ export const MobileNav: React.FC<MobileNavProps> = ({ activeTab, onSelectTab }) 
                   }`}
                 />
               </span>
-              <span className="text-[10px] leading-tight tracking-tight truncate max-w-full">
-                {tab.label}
+              <span className="text-[10.5px] leading-tight tracking-tight truncate max-w-full">
+                {tab.shortLabel}
               </span>
             </button>
           );
         })}
+
+        {/* More / All Sections Drawer Trigger */}
+        <button
+          type="button"
+          onClick={onOpenMenu}
+          aria-label="More panels and configuration"
+          className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 transition-all duration-200 mc-spring-transition active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+            isMoreActive
+              ? 'text-teal-700 dark:text-teal-400 font-bold'
+              : 'text-[#525c57] dark:text-[#94a39c] font-medium hover:text-[#141816] dark:hover:text-white'
+          }`}
+        >
+          <span
+            className={`relative flex items-center justify-center rounded-xl px-2.5 py-1 transition-all duration-200 mc-spring-transition ${
+              isMoreActive
+                ? 'bg-teal-700/10 dark:bg-teal-400/15 -translate-y-[1px]'
+                : 'bg-transparent'
+            }`}
+          >
+            <LayoutGrid
+              className={`h-[19px] w-[19px] shrink-0 transition-transform duration-200 mc-spring-transition ${
+                isMoreActive ? 'scale-110' : 'scale-100'
+              }`}
+            />
+            {isMoreActive && (
+              <span className="absolute -top-0.5 right-0.5 h-2 w-2 rounded-full bg-teal-600 dark:bg-teal-400" />
+            )}
+          </span>
+          <span className="text-[10.5px] leading-tight tracking-tight truncate max-w-full">
+            More
+          </span>
+        </button>
       </div>
     </nav>
   );

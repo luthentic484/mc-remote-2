@@ -19,10 +19,11 @@ test('getAdjacentTab and getTabTransitionDirection follow navigation order', () 
   assert.equal(getAdjacentTab('backups', 'next'), null);
 
   assert.equal(getTabTransitionDirection('console', 'players'), 'next');
-  assert.equal(getTabTransitionDirection('players', 'map'), 'next');
-  assert.equal(getAdjacentTab('players', 'next'), 'map');
-  assert.equal(getAdjacentTab('map', 'next'), 'mods');
-  assert.equal(getTabTransitionDirection('settings', 'health'), 'prev');
+  assert.equal(getTabTransitionDirection('health', 'map'), 'next');
+  assert.equal(getAdjacentTab('health', 'next'), 'map');
+  assert.equal(getAdjacentTab('map', 'next'), 'players');
+  assert.equal(getAdjacentTab('players', 'next'), 'audit');
+  assert.equal(getTabTransitionDirection('discord', 'world'), 'prev');
   assert.equal(getTabTransitionDirection('mods', 'mods'), 'none');
 });
 

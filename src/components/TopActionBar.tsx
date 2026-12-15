@@ -1,14 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  ArchiveRestore,
-  Boxes,
   Check,
   Copy,
   Eye,
   HardDriveDownload,
   Link2,
-  Map as MapIcon,
+  Lock,
   Menu,
   Moon,
   Play,
@@ -17,16 +14,14 @@ import {
   RefreshCw,
   RotateCw,
   Save,
-  Sliders,
   Square,
   Sun,
-  Terminal,
-  Users,
   X,
 } from 'lucide-react';
 import type { ActionName, ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatMetric, getRamBarTone, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
+import { NAV_GROUPS } from '../utils/navConfig';
 import {
   detectSwipeAxisLock,
   evaluateDrawerGesture,
@@ -52,20 +47,6 @@ interface TopActionBarProps {
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
 }
-
-const DRAWER_TABS: {
-  id: TabId;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: 'console', label: 'Console', icon: Terminal },
-  { id: 'health', label: 'Health', icon: Activity },
-  { id: 'players', label: 'Players', icon: Users },
-  { id: 'map', label: 'Map', icon: MapIcon },
-  { id: 'mods', label: 'Mods', icon: Boxes },
-  { id: 'settings', label: 'Settings', icon: Sliders },
-  { id: 'backups', label: 'Backups', icon: ArchiveRestore },
-];
 
 export const TopActionBar: React.FC<TopActionBarProps> = ({
   state,
@@ -683,38 +664,51 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               )}
             </div>
 
-            {/* Footer: 3x2 Page Navigation Grid + Separated Bridge, Relink, Theme, PWA */}
-            <div className="space-y-2 pt-2 border-t border-[#e2e5df] dark:border-[#232c28] shrink-0">
+            {/* Footer: Categorized Navigation Grid + Bridge, Relink, Theme, PWA */}
+            <div className="space-y-2.5 pt-2 border-t border-[#e2e5df] dark:border-[#232c28] shrink-0">
               {onSelectTab && (
-                <div>
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1">
-                    Navigate
-                  </div>
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {DRAWER_TABS.map((tab) => {
-                      const Icon = tab.icon;
-                      const isCurrent = activeTab === tab.id;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => {
-                            onSelectTab(tab.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          aria-current={isCurrent ? 'page' : undefined}
-                          className={`h-10 flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10.5px] active:scale-95 transition-all duration-150 mc-spring-transition ${
-                            isCurrent
-                              ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-bold shadow-xs'
-                              : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
-                          }`}
-                        >
-                          <Icon className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate max-w-full leading-none">{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="space-y-2">
+                  {NAV_GROUPS.map((group) => (
+                    <div key={group.label}>
+                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#7a847e] dark:text-[#6e7e77] mb-1">
+                        {group.label}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {group.items.map((tab) => {
+                          const Icon = tab.icon;
+                          const isCurrent = activeTab === tab.id;
+                          const locked = Boolean(tab.adminOnly && isViewer);
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => {
+                                onSelectTab(tab.id);
+                                setMobileMenuOpen(false);
+                              }}
+                              aria-current={isCurrent ? 'page' : undefined}
+                              className={`relative h-10 flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10px] active:scale-95 transition-all duration-150 mc-spring-transition ${
+                                isCurrent
+                                  ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-bold shadow-xs'
+                                  : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
+                              }`}
+                            >
+                              <Icon className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate max-w-full leading-none">
+                                {tab.shortLabel}
+                              </span>
+                              {locked && (
+                                <Lock
+                                  className="h-2.5 w-2.5 absolute top-1 right-1 opacity-55"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
 

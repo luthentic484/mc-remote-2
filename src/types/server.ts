@@ -143,7 +143,19 @@ export interface SnapshotDownloadCheck {
   size_bytes: number;
 }
 
-export type TabId = 'console' | 'health' | 'players' | 'map' | 'mods' | 'settings' | 'backups';
+export type TabId =
+  | 'console'
+  | 'health'
+  | 'map'
+  | 'players'
+  | 'audit'
+  | 'mods'
+  | 'network'
+  | 'world'
+  | 'runtime'
+  | 'schedules'
+  | 'discord'
+  | 'backups';
 
 export type ConnectionMode = 'real' | 'demo';
 

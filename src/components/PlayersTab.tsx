@@ -3,7 +3,6 @@ import {
   Backpack,
   Ban,
   Eye,
-  History,
   ListChecks,
   RefreshCw,
   Search,
@@ -15,14 +14,12 @@ import {
 } from 'lucide-react';
 import type {
   ActionName,
-  LedgerResponse,
   PlayerDetailResponse,
   PlayersOverviewResponse,
   ServerState,
 } from '../types/server';
 import { formatPlaytime } from '../utils/playerFormat';
 import { ConfirmModal } from './ConfirmModal';
-import { LedgerAuditSection } from './LedgerAuditSection';
 import { PlayerInspectorModal } from './PlayerInspectorModal';
 
 interface PlayersTabProps {
@@ -37,9 +34,6 @@ interface PlayersTabProps {
   inspectorDetail: PlayerDetailResponse | null;
   onCloseInspector: () => void;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
-  ledger?: LedgerResponse | null;
-  loadingLedger?: boolean;
-  onQueryLedger?: (player: string, action: string, playersOnly?: boolean) => void;
 }
 
 type DirectoryTab = 'known' | 'whitelist' | 'ops' | 'banned';
@@ -60,19 +54,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   inspectorDetail,
   onCloseInspector,
   onAction,
-  ledger = null,
-  loadingLedger = false,
-  onQueryLedger,
 }) => {
-  const [subView, setSubView] = useState<'players' | 'ledger'>('players');
-  const [subViewDir, setSubViewDir] = useState<'next' | 'prev' | 'none'>('none');
-  const changeSubView = (next: 'players' | 'ledger') => {
-    const order: ('players' | 'ledger')[] = ['players', 'ledger'];
-    const fromIdx = order.indexOf(subView);
-    const toIdx = order.indexOf(next);
-    setSubViewDir(toIdx > fromIdx ? 'next' : toIdx < fromIdx ? 'prev' : 'none');
-    setSubView(next);
-  };
   const [target, setTarget] = useState('');
   const [inspectInput, setInspectInput] = useState('');
   const [wlMode, setWlMode] = useState<'java' | 'bedrock'>('java');
@@ -179,71 +161,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Sub-View Switcher: Players/Inventory | Ledger Audit */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2">
-        <button
-          type="button"
-          onClick={() => changeSubView('players')}
-          className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
-            subView === 'players'
-              ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
-              : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
-          }`}
-        >
-          <Users className="h-3.5 w-3.5" />
-          <span>Players &amp; Inventory</span>
-        </button>
-
-        {!isViewer && (
-          <button
-            type="button"
-            onClick={() => changeSubView('ledger')}
-            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition ${
-              subView === 'ledger'
-                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
-                : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320]'
-            }`}
-          >
-            <History className="h-3.5 w-3.5" />
-            <span>Ledger Grief Audit</span>
-          </button>
-        )}
-      </div>
-
-      {subView === 'ledger' && onQueryLedger && (
-        <div
-          key="sub-ledger"
-          className={
-            subViewDir === 'next'
-              ? 'mc-anim-tab-next'
-              : subViewDir === 'prev'
-                ? 'mc-anim-tab-prev'
-                : 'mc-anim-fade-up'
-          }
-        >
-          <LedgerAuditSection
-            ledger={ledger}
-            loading={loadingLedger}
-            serverOnline={!isOffline}
-            isViewer={isViewer}
-            onQuery={onQueryLedger}
-            onAction={onAction}
-          />
-        </div>
-      )}
-
-      {subView === 'players' && (
-        <div
-          key="sub-players"
-          className={`space-y-4 ${
-            subViewDir === 'next'
-              ? 'mc-anim-tab-next'
-              : subViewDir === 'prev'
-                ? 'mc-anim-tab-prev'
-                : ''
-          }`}
-        >
-          {/* Online Players Card */}
+      {/* Online Players Card */}
           <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
@@ -877,8 +795,6 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           await runCmd(cmd);
         }}
       />
-        </div>
-      )}
     </div>
   );
 };

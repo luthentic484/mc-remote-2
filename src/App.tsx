@@ -101,9 +101,14 @@ import { TopActionBar } from './components/TopActionBar';
 import { ConsoleTab } from './components/ConsoleTab';
 import { HealthTab } from './components/HealthTab';
 import { PlayersTab } from './components/PlayersTab';
+import { LedgerAuditSection } from './components/LedgerAuditSection';
 import { WorldMapTab } from './components/WorldMapTab';
 import { ModsTab } from './components/ModsTab';
-import { SettingsTab } from './components/SettingsTab';
+import { NetworkTab } from './components/NetworkTab';
+import { GameplayTab } from './components/GameplayTab';
+import { RuntimeTab } from './components/RuntimeTab';
+import { AutomationTab } from './components/AutomationTab';
+import { DiscordTab } from './components/DiscordTab';
 import { BackupsTab } from './components/BackupsTab';
 
 const BRIDGE_STORAGE_KEY = 'mc263_bridge_meta_v1';
@@ -620,9 +625,12 @@ export default function App() {
     const isViewerRole = realState?.role === 'viewer';
     if (activeTab === 'health') {
       loadSpark(false);
-    } else if (activeTab === 'settings') {
+    } else if (activeTab === 'world' || activeTab === 'runtime' || activeTab === 'discord') {
       if (!isViewerRole) {
         loadSettings();
+      }
+    } else if (activeTab === 'schedules') {
+      if (!isViewerRole) {
         loadSchedules();
       }
     } else if (activeTab === 'backups') {
@@ -631,6 +639,7 @@ export default function App() {
       }
     } else if (activeTab === 'players') {
       loadPlayersOverview();
+    } else if (activeTab === 'audit') {
       if (!isViewerRole) {
         loadLedger('', 'all');
       }
@@ -1809,6 +1818,11 @@ export default function App() {
                   inspectorDetail={inspectorDetail}
                   onCloseInspector={() => setInspectorOpen(false)}
                   onAction={handleAction}
+                />
+              )}
+
+              {activeTab === 'audit' && (
+                <LedgerAuditSection
                   ledger={
                     connection.mode === 'demo'
                       ? getDemoLedger(
@@ -1819,14 +1833,17 @@ export default function App() {
                         )
                       : realLedger
                   }
-                  loadingLedger={connection.mode === 'real' && loadingLedger}
-                  onQueryLedger={(player, action, playersOnly = false) => {
+                  loading={connection.mode === 'real' && loadingLedger}
+                  serverOnline={activeState.status !== 'OFFLINE'}
+                  isViewer={activeState.role === 'viewer'}
+                  onQuery={(player, action, playersOnly = false) => {
                     if (connection.mode === 'demo') {
                       setDemoLedgerFilter({ player, action, playersOnly });
                     } else {
                       loadLedger(player, action, playersOnly);
                     }
                   }}
+                  onAction={handleAction}
                 />
               )}
 
@@ -1899,7 +1916,6 @@ export default function App() {
               {activeTab === 'mods' && (
                 <ModsTab
                   state={activeState}
-                  onAction={handleAction}
                   modResults={modSearchResults}
                   searchingMods={searchingMods}
                   modBusy={modBusy}
@@ -1908,28 +1924,75 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'settings' && (
-                <SettingsTab
+              {activeTab === 'network' && (
+                <NetworkTab
+                  state={activeState}
+                  onAction={handleAction}
+                  viewerUrl={activeState.viewer_url}
+                />
+              )}
+
+              {activeTab === 'world' && (
+                <GameplayTab
                   settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
                   loading={connection.mode === 'real' && loadingSettings}
                   saving={savingSettings}
                   serverStatus={activeState.status}
                   onReload={() => {
                     if (connection.mode === 'demo') {
-                      showNotice('Demo settings synced', '#0284c7');
+                      showNotice('Demo gameplay settings synced', '#0284c7');
                     } else {
                       loadSettings();
-                      loadSchedules();
+                    }
+                  }}
+                  onSave={handleSaveSettings}
+                  isViewer={activeState.role === 'viewer'}
+                />
+              )}
+
+              {activeTab === 'runtime' && (
+                <RuntimeTab
+                  state={activeState}
+                  settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
+                  loading={connection.mode === 'real' && loadingSettings}
+                  saving={savingSettings}
+                  onReload={() => {
+                    if (connection.mode === 'demo') {
+                      showNotice('Demo runtime settings synced', '#0284c7');
+                    } else {
+                      loadSettings();
+                    }
+                  }}
+                  onSave={handleSaveSettings}
+                  isViewer={activeState.role === 'viewer'}
+                />
+              )}
+
+              {activeTab === 'schedules' && (
+                <AutomationTab
+                  schedules={
+                    connection.mode === 'demo' ? demoStore.schedules : realSchedules
+                  }
+                  saving={savingSchedules}
+                  onSave={handleSaveSchedules}
+                  isViewer={activeState.role === 'viewer'}
+                />
+              )}
+
+              {activeTab === 'discord' && (
+                <DiscordTab
+                  settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
+                  loading={connection.mode === 'real' && loadingSettings}
+                  saving={savingSettings}
+                  onReload={() => {
+                    if (connection.mode === 'demo') {
+                      showNotice('Demo Discord alert settings synced', '#0284c7');
+                    } else {
+                      loadSettings();
                     }
                   }}
                   onSave={handleSaveSettings}
                   onTestDiscord={() => handleAction('discord_test')}
-                  schedules={
-                    connection.mode === 'demo' ? demoStore.schedules : realSchedules
-                  }
-                  savingSchedules={savingSchedules}
-                  onSaveSchedules={handleSaveSchedules}
-                  viewerUrl={activeState.viewer_url}
                   isViewer={activeState.role === 'viewer'}
                 />
               )}
@@ -1963,6 +2026,7 @@ export default function App() {
         <MobileNav
           activeTab={activeTab}
           onSelectTab={selectTab}
+          onOpenMenu={() => setMobileDrawerOpen(true)}
         />
       )}
         </div>

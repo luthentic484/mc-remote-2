@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { History, RefreshCw, RotateCcw, Search, ShieldAlert } from 'lucide-react';
 import type { ActionName, LedgerResponse } from '../types/server';
 import { ConfirmModal } from './ConfirmModal';
+import { AdminOnlyCard } from './SettingsShared';
 
 interface LedgerAuditSectionProps {
   ledger: LedgerResponse | null;
@@ -36,9 +37,10 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
 
   if (isViewer) {
     return (
-      <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-6 text-center text-xs text-[#7a847e]">
-        Ledger Grief &amp; Chest Audit logs are restricted to server admins.
-      </section>
+      <AdminOnlyCard
+        title="Ledger Grief &amp; Chest Audit Is Admin-Only"
+        description="You are connected with a Read-Only Friend Link. Detailed block break/place logs, chest audits, and rollback tools are restricted to server admins."
+      />
     );
   }
 

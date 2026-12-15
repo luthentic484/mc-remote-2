@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Boxes, Globe, Network, RotateCw, Search } from 'lucide-react';
-import type { ActionName, ServerState } from '../types/server';
+import { Boxes, Search } from 'lucide-react';
+import type { ServerState } from '../types/server';
 
 interface ModsTabProps {
   state: ServerState;
-  onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
   modResults?: import('../types/server').ModSearchHit[];
   searchingMods?: boolean;
   modBusy?: boolean;
@@ -14,7 +13,6 @@ interface ModsTabProps {
 
 export const ModsTab: React.FC<ModsTabProps> = ({
   state,
-  onAction,
   modResults = [],
   searchingMods = false,
   modBusy = false,
@@ -54,99 +52,6 @@ export const ModsTab: React.FC<ModsTabProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Playit & Geyser Summary Strip */}
-      <section
-        aria-label="Playit and Geyser network summary"
-        className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
-      >
-        <div className="px-4 sm:px-5 py-3.5 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Network className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
-            <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
-              Playit.gg &amp; Geyser Crossplay
-            </h2>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onAction('playit')}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/30 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-2 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.98] transition-all whitespace-nowrap"
-          >
-            <RotateCw className="h-3.5 w-3.5" />
-            <span>Reconnect Playit</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 lg:divide-x divide-[#e2e5df] dark:divide-[#232c28]">
-          <div className="p-4 border-r sm:border-r-0 border-[#e2e5df] dark:border-[#232c28]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              Playit State
-            </div>
-            <div
-              className={`mt-1 text-sm sm:text-base font-bold ${
-                state.playit_state === 'Connected'
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-300'
-              }`}
-            >
-              {state.playit_state}
-            </div>
-          </div>
-
-          <div className="p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              Active Tunnels
-            </div>
-            <div className="mt-1 text-sm sm:text-base font-mono font-bold text-[#141816] dark:text-white tabular-nums">
-              {state.tunnels}
-            </div>
-          </div>
-
-          <div className="p-4 border-r sm:border-r-0 border-[#e2e5df] dark:border-[#232c28]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              Java Port
-            </div>
-            <div className="mt-1 text-sm sm:text-base font-mono font-bold text-blue-700 dark:text-sky-300 tabular-nums">
-              {state.port}
-            </div>
-          </div>
-
-          <div className="p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              Bedrock Port
-            </div>
-            <div className="mt-1 text-sm sm:text-base font-mono font-bold text-teal-700 dark:text-teal-300 tabular-nums">
-              {state.bedrock_port}
-            </div>
-          </div>
-
-          <div className="p-4 border-r sm:border-r-0 border-[#e2e5df] dark:border-[#232c28]">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              NetherNet Status
-            </div>
-            <div
-              className={`mt-1 text-sm sm:text-base font-bold truncate ${
-                state.bedrock_state === 'NetherNet Online'
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-amber-700 dark:text-amber-300'
-              }`}
-            >
-              {state.bedrock_state}
-            </div>
-          </div>
-
-          <div className="p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-              Transport
-            </div>
-            <div className="mt-1 text-sm font-mono font-bold text-[#141816] dark:text-[#eef2f0] flex items-center gap-1.5">
-              <Globe className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-              <span className="truncate">{state.transport}</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Searchable Fabric 26.3 Mods Grid */}
       <section
         aria-label="Installed Fabric 26.3 mods"
