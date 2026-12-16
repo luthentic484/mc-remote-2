@@ -21,7 +21,8 @@ import {
 import type { ActionName, ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatMetric, getRamBarTone, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
-import { NAV_GROUPS } from '../utils/navConfig';
+import { formatIstDateTime } from '../utils/istTime';
+import { NAV_ITEMS } from '../utils/navConfig';
 import {
   detectSwipeAxisLock,
   evaluateDrawerGesture,
@@ -310,7 +311,9 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               </span>
             </div>
             <span className="shrink-0">
-              {mode === 'demo' ? 'DEMO' : `Sync ${state.last_sync}`}
+              {mode === 'demo'
+                ? 'DEMO'
+                : `Sync ${formatIstDateTime(state.last_sync, { includeSeconds: false })}`}
             </span>
           </div>
         </div>
@@ -664,51 +667,60 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               )}
             </div>
 
-            {/* Footer: Categorized Navigation Grid + Bridge, Relink, Theme, PWA */}
+            {/* Footer: Clean 6-Button Grid + Bridge, Relink, Theme, PWA */}
             <div className="space-y-2.5 pt-2 border-t border-[#e2e5df] dark:border-[#232c28] shrink-0">
               {onSelectTab && (
-                <div className="space-y-2">
-                  {NAV_GROUPS.map((group) => (
-                    <div key={group.label}>
-                      <div className="text-[9.5px] font-bold uppercase tracking-wider text-[#7a847e] dark:text-[#6e7e77] mb-1">
-                        {group.label}
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {group.items.map((tab) => {
-                          const Icon = tab.icon;
-                          const isCurrent = activeTab === tab.id;
-                          const locked = Boolean(tab.adminOnly && isViewer);
-                          return (
-                            <button
-                              key={tab.id}
-                              type="button"
-                              onClick={() => {
-                                onSelectTab(tab.id);
-                                setMobileMenuOpen(false);
-                              }}
-                              aria-current={isCurrent ? 'page' : undefined}
-                              className={`relative h-10 flex flex-col items-center justify-center gap-0.5 rounded-xl border px-1 py-1 text-[10px] active:scale-95 transition-all duration-150 mc-spring-transition ${
-                                isCurrent
-                                  ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-bold shadow-xs'
-                                  : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
-                              }`}
-                            >
-                              <Icon className="h-3.5 w-3.5 shrink-0" />
-                              <span className="truncate max-w-full leading-none">
-                                {tab.shortLabel}
-                              </span>
-                              {locked && (
-                                <Lock
-                                  className="h-2.5 w-2.5 absolute top-1 right-1 opacity-55"
-                                  aria-hidden="true"
-                                />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                <div>
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#7a847e] dark:text-[#6e7e77] mb-1.5">
+                    Panels (6)
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {NAV_ITEMS.map((tab) => {
+                      const Icon = tab.icon;
+                      const isCurrent = activeTab === tab.id;
+                      const locked = Boolean(tab.adminOnly && isViewer);
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            onSelectTab(tab.id);
+                            setMobileMenuOpen(false);
+                          }}
+                          aria-current={isCurrent ? 'page' : undefined}
+                          className={`relative min-h-[52px] flex items-center gap-2.5 rounded-2xl border px-3 py-2 text-left active:scale-95 transition-all duration-150 mc-spring-transition ${
+                            isCurrent
+                              ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 shadow-xs'
+                              : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                          }`}
+                        >
+                          <span
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                              isCurrent
+                                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+                                : 'bg-white dark:bg-[#1b2320]'
+                            }`}
+                          >
+                            <Icon className="h-4 w-4 shrink-0" />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold leading-tight truncate">
+                              {tab.shortLabel}
+                            </div>
+                            <div className="text-[10px] opacity-75 leading-tight truncate">
+                              {tab.subtitle}
+                            </div>
+                          </div>
+                          {locked && (
+                            <Lock
+                              className="h-3 w-3 shrink-0 opacity-55"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 

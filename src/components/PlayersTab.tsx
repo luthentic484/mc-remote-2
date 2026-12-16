@@ -3,7 +3,9 @@ import {
   Backpack,
   Ban,
   Eye,
+  History,
   ListChecks,
+  Lock,
   RefreshCw,
   Search,
   Shield,
@@ -14,12 +16,15 @@ import {
 } from 'lucide-react';
 import type {
   ActionName,
+  LedgerResponse,
   PlayerDetailResponse,
   PlayersOverviewResponse,
   ServerState,
 } from '../types/server';
 import { formatPlaytime } from '../utils/playerFormat';
+import { formatIstDateTime } from '../utils/istTime';
 import { ConfirmModal } from './ConfirmModal';
+import { LedgerAuditSection } from './LedgerAuditSection';
 import { PlayerInspectorModal } from './PlayerInspectorModal';
 
 interface PlayersTabProps {
@@ -34,6 +39,9 @@ interface PlayersTabProps {
   inspectorDetail: PlayerDetailResponse | null;
   onCloseInspector: () => void;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
+  ledger?: LedgerResponse | null;
+  loadingLedger?: boolean;
+  onQueryLedger?: (player: string, action: string, playersOnly: boolean) => void;
 }
 
 type DirectoryTab = 'known' | 'whitelist' | 'ops' | 'banned';
@@ -54,7 +62,11 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   inspectorDetail,
   onCloseInspector,
   onAction,
+  ledger = null,
+  loadingLedger = false,
+  onQueryLedger,
 }) => {
+  const [section, setSection] = useState<'roster' | 'audit'>('roster');
   const [target, setTarget] = useState('');
   const [inspectInput, setInspectInput] = useState('');
   const [wlMode, setWlMode] = useState<'java' | 'bedrock'>('java');
@@ -161,6 +173,56 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
   return (
     <div className="space-y-4">
+      <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2">
+        <div role="tablist" aria-label="Player sections" className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'roster'}
+            onClick={() => setSection('roster')}
+            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all active:scale-95 ${
+              section === 'roster'
+                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
+                : 'bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+            }`}
+          >
+            <Users className="h-4 w-4 shrink-0" />
+            <span>Roster &amp; Access</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={section === 'audit'}
+            onClick={() => {
+              setSection('audit');
+              if (!isViewer && !ledger && onQueryLedger) {
+                onQueryLedger('', 'all', false);
+              }
+            }}
+            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all active:scale-95 ${
+              section === 'audit'
+                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
+                : 'bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+            }`}
+          >
+            <History className="h-4 w-4 shrink-0" />
+            <span>Grief Audit</span>
+            {isViewer && <Lock className="h-3 w-3 shrink-0 opacity-70" />}
+          </button>
+        </div>
+      </div>
+
+      {section === 'audit' ? (
+        <LedgerAuditSection
+          ledger={ledger}
+          loading={loadingLedger}
+          serverOnline={!isOffline}
+          isViewer={isViewer}
+          onQuery={(pl, act, po) => onQueryLedger?.(pl, act, po)}
+          onAction={onAction}
+        />
+      ) : (
+        <>
       {/* Online Players Card */}
           <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -600,7 +662,11 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                         <span>Kills: {player.mob_kills}</span>
                         <span>Deaths: {player.deaths}</span>
                         <span>Mined: {player.blocks_mined.toLocaleString()}</span>
-                        {player.last_seen && <span>Seen: {player.last_seen}</span>}
+                        {player.last_seen && (
+                          <span>
+                            Seen: {formatIstDateTime(player.last_seen, { includeSeconds: false })}
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -742,7 +808,8 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                       {entry.name}
                     </div>
                     <div className="text-xs text-rose-700 dark:text-rose-300">
-                      Reason: {entry.reason} · Expires: {entry.expires}
+                      Reason: {entry.reason} · Expires:{' '}
+                      {formatIstDateTime(entry.expires, { includeSeconds: false })}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
@@ -795,6 +862,8 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           await runCmd(cmd);
         }}
       />
+        </>
+      )}
     </div>
   );
 };

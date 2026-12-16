@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
+  Box,
   Check,
   Compass,
   Copy,
@@ -43,6 +45,7 @@ import type {
 } from '../types/server';
 import { buildMapTileUrl } from '../utils/apiClient';
 import { renderDemoRegionTileCanvas } from '../utils/demoWorldMap';
+import { formatIstDateTime, formatIstFromEpoch } from '../utils/istTime';
 import {
   blockToChunk,
   blockToRegion,
@@ -92,8 +95,12 @@ const ZOOM_PRESETS: readonly { label: string; zoom: number }[] = [
 
 type TileEntry =
   | { status: 'loading' }
-  | { status: 'error' }
+  | { status: 'error'; msg?: string }
   | { status: 'ready'; drawable: CanvasImageSource };
+
+const LazyWorldMap3DCanvas = React.lazy(() =>
+  import('./WorldMap3DCanvas').then((m) => ({ default: m.WorldMap3DCanvas })),
+);
 
 type SidePanelTab = 'players' | 'waypoints' | 'layers';
 
@@ -122,10 +129,19 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   onAction,
 }) => {
   const [dimension, setDimension] = useState<MapDimension>('overworld');
+  const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [sideTab, setSideTab] = useState<SidePanelTab>('players');
   const [fullscreen, setFullscreen] = useState(false);
   const [autoSyncLive, setAutoSyncLive] = useState(true);
   const [flushingBlocks, setFlushingBlocks] = useState(false);
+  const [flushSeq, setFlushSeq] = useState(0);
+  const [tileDiagError, setTileDiagError] = useState<string | null>(null);
+  const [cameraGoal, setCameraGoal] = useState<{
+    x: number;
+    z: number;
+    distance?: number;
+    seq: number;
+  } | null>(null);
 
   // Layer toggles
   const [showTrails, setShowTrails] = useState(true);
@@ -314,23 +330,37 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
       if (!apiUrl || apiUrl === 'offline://cached') return null;
 
       tileCacheRef.current.set(key, { status: 'loading' });
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => {
-        tileCacheRef.current.set(key, { status: 'ready', drawable: img });
-        scheduleDraw();
-      };
-      img.onerror = () => {
-        tileCacheRef.current.set(key, { status: 'error' });
-        scheduleDraw();
-      };
-      img.src = buildMapTileUrl(apiUrl, token, {
+      const tileUrl = buildMapTileUrl(apiUrl, token, {
         dim: dimension,
         rx,
         rz,
         source,
         rev,
       });
+      fetch(tileUrl, { mode: 'cors', cache: 'default' })
+        .then(async (res) => {
+          if (!res.ok) {
+            let errMsg = `HTTP ${res.status}`;
+            try {
+              const j = (await res.json()) as { msg?: string };
+              if (j?.msg) errMsg = j.msg;
+            } catch {
+              // ignore non-JSON body
+            }
+            throw new Error(errMsg);
+          }
+          const blob = await res.blob();
+          const bitmap = await createImageBitmap(blob);
+          tileCacheRef.current.set(key, { status: 'ready', drawable: bitmap });
+          setTileDiagError(null);
+          scheduleDraw();
+        })
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : 'Tile load error';
+          tileCacheRef.current.set(key, { status: 'error', msg });
+          setTileDiagError((prev) => prev ?? msg);
+          scheduleDraw();
+        });
       return tileCacheRef.current.get(key) ?? null;
     },
     [mode, source, dimension, apiUrl, token, scheduleDraw],
@@ -624,9 +654,15 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
             ctx.moveTo(sx + 5, sy - 5);
             ctx.lineTo(sx - 5, sy + 5);
             ctx.stroke();
-            ctx.fillStyle = 'rgba(15, 23, 21, 0.86)';
             ctx.font = '600 10px "JetBrains Mono", monospace';
-            ctx.fillText(`${pl.name} Death`, sx + 9, sy + 3);
+            const dl = `${pl.name} Death`;
+            const dlw = ctx.measureText(dl).width;
+            ctx.fillStyle = 'rgba(24, 12, 16, 0.88)';
+            ctx.beginPath();
+            ctx.roundRect(sx + 7, sy - 7, dlw + 8, 14, 4);
+            ctx.fill();
+            ctx.fillStyle = '#fecdd3';
+            ctx.fillText(dl, sx + 11, sy + 3);
           }
         }
       }
@@ -741,6 +777,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     scheduleDraw();
   }, [
     scheduleDraw,
+    viewMode,
     dimension,
     exploredRegions,
     dimPlayers,
@@ -797,7 +834,43 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     const nextZoom = targetZoom ?? camRef.current.zoom;
     camRef.current = { x, z, zoom: nextZoom };
     setZoomHud(Number(nextZoom.toFixed(2)));
+    setCameraGoal((prev) => ({
+      x,
+      z,
+      distance: targetZoom && targetZoom >= 2 ? 48 : undefined,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
     scheduleDraw();
+  };
+
+  const triggerInspectCoord = async (bx: number, bz: number) => {
+    setSelectedCoord({ x: bx, z: bz });
+    setWpX(String(bx));
+    setWpZ(String(bz));
+    setInspectingBlock(true);
+    try {
+      const info = await onInspectBlock({ dim: dimension, x: bx, z: bz, source });
+      setInspectedBlock(info);
+      if (info.y !== null && Number.isFinite(info.y)) {
+        setWpY(String(info.y + 1));
+      }
+    } catch {
+      setInspectedBlock({
+        found: false,
+        x: bx,
+        y: null,
+        z: bz,
+        block_id: 'minecraft:unknown',
+        block_name: 'Coordinates Selected',
+        biome: '',
+        water_depth: 0,
+        color: '#2dd4bf',
+        chunk: [blockToChunk(bx), blockToChunk(bz)],
+        region: [blockToRegion(bx), blockToRegion(bz)],
+      });
+    } finally {
+      setInspectingBlock(false);
+    }
   };
 
   const screenToWorld = (clientX: number, clientY: number) => {
@@ -849,33 +922,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     // 3. Inspect exact 1x1 block at tapped world coordinate
     const bx = Math.floor(wx);
     const bz = Math.floor(wz);
-    setSelectedCoord({ x: bx, z: bz });
-    setWpX(String(bx));
-    setWpZ(String(bz));
-    setInspectingBlock(true);
-    try {
-      const info = await onInspectBlock({ dim: dimension, x: bx, z: bz, source });
-      setInspectedBlock(info);
-      if (info.y !== null && Number.isFinite(info.y)) {
-        setWpY(String(info.y + 1));
-      }
-    } catch {
-      setInspectedBlock({
-        found: false,
-        x: bx,
-        y: null,
-        z: bz,
-        block_id: 'minecraft:unknown',
-        block_name: 'Coordinates Selected',
-        biome: '',
-        water_depth: 0,
-        color: '#2dd4bf',
-        chunk: [blockToChunk(bx), blockToChunk(bz)],
-        region: [blockToRegion(bx), blockToRegion(bz)],
-      });
-    } finally {
-      setInspectingBlock(false);
-    }
+    await triggerInspectCoord(bx, bz);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -991,6 +1038,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
   const handleFlushBlocks = async () => {
     setFlushingBlocks(true);
+    setTileDiagError(null);
     try {
       await onRefresh({ syncLive: true, flush: true, source: 'live' });
       // Clear cached live tiles in active dimension so updated blocks reload immediately
@@ -999,6 +1047,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
           tileCacheRef.current.delete(k);
         }
       }
+      setFlushSeq((s) => s + 1);
       scheduleDraw();
     } finally {
       setFlushingBlocks(false);
@@ -1065,12 +1114,40 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
-              1:1 block-by-block terrain · {exploredRegions.length} region{exploredRegions.length === 1 ? '' : 's'} · Tap any block to inspect
+              {viewMode === '3d' ? 'Interactive 3D voxel surface' : '1:1 block-by-block top-down'} · {exploredRegions.length} region{exploredRegions.length === 1 ? '' : 's'} · Tap any block to inspect
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* 3D / 2D View Switcher */}
+          <div className="inline-flex rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28]">
+            <button
+              type="button"
+              onClick={() => setViewMode('3d')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                viewMode === '3d'
+                  ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
+                  : 'text-[#525c57] dark:text-[#94a39c]'
+              }`}
+            >
+              <Box className="h-3.5 w-3.5" />
+              <span>3D World</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('2d')}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
+                viewMode === '2d'
+                  ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
+                  : 'text-[#525c57] dark:text-[#94a39c]'
+              }`}
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              <span>2D Map</span>
+            </button>
+          </div>
+
           {/* Source Toggle: Live World vs Latest Backup */}
           <div className="inline-flex rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28]">
             <button
@@ -1089,7 +1166,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
               disabled={!hasBackupSource}
               title={
                 radar?.latest_backup
-                  ? `Inspect ${radar.latest_backup.name} (${radar.latest_backup.time})`
+                  ? `Inspect ${radar.latest_backup.name} (${formatIstDateTime(radar.latest_backup.time, { includeSeconds: false })})`
                   : 'No Drive backup snapshot found yet'
               }
               onClick={() => onChangeSource('backup')}
@@ -1190,25 +1267,31 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
           {radar?.latest_backup && (
             <span className="hidden md:inline text-[#7a847e]">
-              Snapshot: <strong className="text-[#cbd5d0]">{radar.latest_backup.time}</strong> ({radar.latest_backup.size_mb.toFixed(1)} MB)
+              Snapshot:{' '}
+              <strong className="text-[#cbd5d0]">
+                {formatIstDateTime(radar.latest_backup.time, { includeSeconds: false })}
+              </strong>{' '}
+              ({radar.latest_backup.size_mb.toFixed(1)} MB)
             </span>
           )}
-          <div className="inline-flex rounded-lg bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28]">
-            {ZOOM_PRESETS.map((z) => (
-              <button
-                key={z.label}
-                type="button"
-                onClick={() => setZoomAbsolute(z.zoom)}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all ${
-                  Math.abs(zoomHud - z.zoom) < 0.2
-                    ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
-                    : 'text-[#525c57] dark:text-[#94a39c]'
-                }`}
-              >
-                {z.label}
-              </button>
-            ))}
-          </div>
+          {viewMode === '2d' && (
+            <div className="inline-flex rounded-lg bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28]">
+              {ZOOM_PRESETS.map((z) => (
+                <button
+                  key={z.label}
+                  type="button"
+                  onClick={() => setZoomAbsolute(z.zoom)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold transition-all ${
+                    Math.abs(zoomHud - z.zoom) < 0.2
+                      ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
+                      : 'text-[#525c57] dark:text-[#94a39c]'
+                  }`}
+                >
+                  {z.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -1220,33 +1303,87 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
             : 'p-3 sm:p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start'
         }
       >
-        {/* Interactive Canvas Viewport */}
+        {/* Interactive 3D / 2D Canvas Viewport */}
         <div
           ref={containerRef}
-          data-swipe-ignore="true"
           className={`relative overflow-hidden select-none ${
             fullscreen
               ? 'lg:col-span-9 h-[58vh] lg:h-full bg-[#090d0c]'
               : 'xl:col-span-8 h-[460px] sm:h-[580px] rounded-2xl border border-[#232c28] bg-[#090d0c] shadow-xs'
           }`}
         >
-          <canvas
-            ref={canvasRef}
-            data-swipe-ignore="true"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onWheel={handleWheel}
-            className="w-full h-full block cursor-grab active:cursor-grabbing touch-none"
-          />
+          {viewMode === '3d' ? (
+            <Suspense
+              fallback={
+                <div className="w-full h-full flex items-center justify-center text-xs font-mono text-teal-300 gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Loading 3D World Engine...</span>
+                </div>
+              }
+            >
+              <LazyWorldMap3DCanvas
+                dimension={dimension}
+                source={source}
+                mode={mode}
+                apiUrl={apiUrl}
+                token={token}
+                exploredRegions={exploredRegions}
+                regionSet={regionSet}
+                allPlayers={allPlayers}
+                dimPlayers={dimPlayers}
+                dimWaypoints={dimWaypoints}
+                dimLedgerEvents={dimLedgerEvents}
+                trails={radar?.trails}
+                showTrails={showTrails}
+                showWaypoints={showWaypoints}
+                showBedsDeaths={showBedsDeaths}
+                showGrid={showGrid}
+                hiddenTrailPlayers={hiddenTrailPlayers}
+                highlightedPlayer={highlightedPlayer}
+                followPlayerName={followPlayerName}
+                selectedCoord={
+                  selectedCoord
+                    ? { x: selectedCoord.x, y: inspectedBlock?.y ?? null, z: selectedCoord.z }
+                    : null
+                }
+                cameraGoal={cameraGoal}
+                flushSeq={flushSeq}
+                onStopFollow={() => setFollowPlayerName(null)}
+                onSelectPlayer={(pl) => {
+                  setHighlightedPlayer((prev) => (prev === pl.name ? null : pl.name));
+                  setFollowPlayerName(pl.name);
+                  centerOn(pl.x, pl.z);
+                }}
+                onSelectWaypoint={(wp) => {
+                  setFollowPlayerName(null);
+                  centerOn(wp.x, wp.z, 2);
+                  setSelectedCoord({ x: Math.floor(wp.x), z: Math.floor(wp.z) });
+                }}
+                onInspectBlock={(bx, bz) => {
+                  void triggerInspectCoord(bx, bz);
+                }}
+                onHoverWorld={setHoverWorld}
+              />
+            </Suspense>
+          ) : (
+            <canvas
+              ref={canvasRef}
+              data-swipe-ignore="true"
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              onWheel={handleWheel}
+              className="w-full h-full block cursor-grab active:cursor-grabbing touch-none"
+            />
+          )}
 
           {/* Top-Left Live Cursor / Camera HUD */}
-          <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
+          <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5 z-10">
             <div className="rounded-xl border border-white/10 bg-[#0b110f]/88 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-[#eef2f0] shadow-lg">
               {hoverWorld
                 ? `X:${hoverWorld.x} Z:${hoverWorld.z} · Chunk(${blockToChunk(hoverWorld.x)},${blockToChunk(hoverWorld.z)})`
-                : `${formatDimension(dimension)} · ${zoomHud}x`}
+                : `${formatDimension(dimension)} · ${viewMode === '3d' ? '3D Orbit' : `${zoomHud}x`}`}
             </div>
             {followPlayerName && (
               <button
@@ -1261,37 +1398,62 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
             )}
           </div>
 
-          {/* Top-Right Zoom / Recenter HUD */}
-          <div className="absolute top-3 right-3 flex flex-col gap-1.5">
-            <button
-              type="button"
-              onClick={() => zoomBy(1.4)}
-              aria-label="Zoom in"
-              className="h-9 w-9 flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[#eef2f0] hover:bg-[#172320] active:scale-95 transition-all shadow-lg"
-            >
-              <ZoomIn className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => zoomBy(1 / 1.4)}
-              aria-label="Zoom out"
-              className="h-9 w-9 flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[#eef2f0] hover:bg-[#172320] active:scale-95 transition-all shadow-lg"
-            >
-              <ZoomOut className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFollowPlayerName(null);
-                centerOn(0, 0, 1);
-              }}
-              title="Center on World Spawn (0, 0)"
-              aria-label="Center on origin"
-              className="h-9 w-9 flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-amber-300 hover:bg-[#172320] active:scale-95 transition-all shadow-lg"
-            >
-              <Compass className="h-4 w-4" />
-            </button>
-          </div>
+          {/* 2D Diagnostic Pill when region tile returns an error */}
+          {viewMode === '2d' && tileDiagError && (
+            <div className="absolute bottom-3 right-3 max-w-xs z-10 rounded-xl border border-rose-500/40 bg-rose-950/90 backdrop-blur-md px-3 py-2 text-[11px] text-rose-200 shadow-lg space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <AlertTriangle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                <span>Tile Decode Notice</span>
+              </div>
+              <div className="text-[10.5px] opacity-90">{tileDiagError}</div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTileDiagError(null);
+                  tileCacheRef.current.clear();
+                  scheduleDraw();
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] font-bold"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Retry Tiles</span>
+              </button>
+            </div>
+          )}
+
+          {/* Top-Right 2D Zoom / Recenter HUD */}
+          {viewMode === '2d' && (
+            <div className="absolute top-3 right-3 flex flex-col gap-1.5 z-10">
+              <button
+                type="button"
+                onClick={() => zoomBy(1.4)}
+                aria-label="Zoom in"
+                className="h-9 w-9 flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[#eef2f0] hover:bg-[#172320] active:scale-95 transition-all shadow-lg"
+              >
+                <ZoomIn className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => zoomBy(1 / 1.4)}
+                aria-label="Zoom out"
+                className="h-9 w-9 flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[#eef2f0] hover:bg-[#172320] active:scale-95 transition-all shadow-lg"
+              >
+                <ZoomOut className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setFollowPlayerName(null);
+                  centerOn(0, 0, 1);
+                }}
+                title="Center on World Spawn (0, 0)"
+                aria-label="Center on origin"
+                className="h-9 w-9 flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-amber-300 hover:bg-[#172320] active:scale-95 transition-all shadow-lg"
+              >
+                <Compass className="h-4 w-4" />
+              </button>
+            </div>
+          )}
 
           {/* Bottom-Left Inspected Block Card */}
           {selectedCoord && (
@@ -1508,6 +1670,9 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                             <Route className="h-3 w-3" />
                             <span>
                               {trailPts.length} pts · {distBlocks}m
+                              {trailPts.length > 0 && trailPts[trailPts.length - 1]?.t
+                                ? ` · ${formatIstFromEpoch(trailPts[trailPts.length - 1].t, { includeSeconds: false, showTz: false })} IST`
+                                : ''}
                             </span>
                           </span>
                         </div>

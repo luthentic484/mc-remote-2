@@ -5,13 +5,7 @@ export const TAB_ORDER: readonly TabId[] = [
   'health',
   'map',
   'players',
-  'audit',
-  'mods',
-  'network',
-  'world',
-  'runtime',
-  'schedules',
-  'discord',
+  'server',
   'backups',
 ];
 
@@ -20,13 +14,7 @@ export const TAB_LABELS: Record<TabId, string> = {
   health: 'Health',
   map: 'World Map',
   players: 'Players',
-  audit: 'Grief Audit',
-  mods: 'Mods',
-  network: 'Network',
-  world: 'Gameplay',
-  runtime: 'JVM & Idle',
-  schedules: 'Automation',
-  discord: 'Discord',
+  server: 'Server',
   backups: 'Backups',
 };
 
@@ -63,6 +51,8 @@ export function applyRubberBand(delta: number, maxElastic = 44): number {
 
 /**
  * Decides whether a touch movement locks horizontally (tab swipe) or vertically (scroll).
+ * Generous toward natural diagonal thumb arcs on mobile screens so sideways swipes don't get
+ * prematurely trapped as vertical scrolling.
  */
 export function detectSwipeAxisLock(
   deltaX: number,
@@ -72,8 +62,9 @@ export function detectSwipeAxisLock(
   const absX = Math.abs(deltaX);
   const absY = Math.abs(deltaY);
   if (absX < slopPx && absY < slopPx) return 'pending';
-  if (absX > absY * 1.25) return 'horizontal';
-  return 'vertical';
+  if (absX >= absY * 0.85 && absX >= slopPx) return 'horizontal';
+  if (absY >= 14 && absY > absX * 1.35) return 'vertical';
+  return 'pending';
 }
 
 export interface TabSwipeInput {
@@ -98,9 +89,9 @@ export function evaluateTabSwipe({
   canGoNext,
 }: TabSwipeInput): TabSwipeResult {
   const width = Math.max(240, viewportWidth || 360);
-  const thresholdPx = Math.min(115, Math.max(58, width * 0.22));
-  const flickMinPx = 30;
-  const flickMinVel = 0.34;
+  const thresholdPx = Math.min(76, Math.max(42, width * 0.14));
+  const flickMinPx = 22;
+  const flickMinVel = 0.2;
 
   // Swiping right (deltaX > 0) navigates toward previous tab; left (deltaX < 0) toward next tab.
   if (deltaX > 0) {
@@ -176,28 +167,26 @@ export function evaluateSheetDismiss(
 }
 
 /**
- * Prevents page-level tab swiping from hijacking map canvas panning, range sliders,
- * form controls, or horizontally scrolling carousels that still have room to scroll.
+ * Prevents page-level tab swiping from hijacking sliders/inputs/inner canvas gestures,
+ * while permitting screen-edge rail swipes over canvases and boundary-aware scrolling containers.
  */
-export function shouldIgnoreSwipeTarget(target: EventTarget | null): boolean {
+export function shouldIgnoreSwipeTarget(
+  target: EventTarget | null,
+  clientX: number | null = null,
+  viewportWidth = 390,
+  deltaX = 0,
+): boolean {
   if (typeof Element === 'undefined' || !(target instanceof Element)) {
     return false;
   }
 
+  const isEdgeZone =
+    clientX !== null && (clientX <= 38 || clientX >= Math.max(240, viewportWidth) - 38);
+
   let el: Element | null = target;
   while (el) {
-    if (el.getAttribute('data-swipe-ignore') === 'true') {
-      return true;
-    }
-
     const tag = el.tagName;
-    if (
-      tag === 'CANVAS' ||
-      tag === 'INPUT' ||
-      tag === 'TEXTAREA' ||
-      tag === 'SELECT' ||
-      tag === 'OPTION'
-    ) {
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') {
       return true;
     }
 
@@ -206,14 +195,24 @@ export function shouldIgnoreSwipeTarget(target: EventTarget | null): boolean {
       return true;
     }
 
+    if (!isEdgeZone && (el.getAttribute('data-swipe-ignore') === 'true' || tag === 'CANVAS')) {
+      return true;
+    }
+
     if (
+      !isEdgeZone &&
+      deltaX !== 0 &&
       typeof window !== 'undefined' &&
       el instanceof HTMLElement &&
       el.scrollWidth > el.clientWidth + 6
     ) {
       const style = window.getComputedStyle(el);
       if (style.overflowX === 'auto' || style.overflowX === 'scroll') {
-        return true;
+        const canScrollRight = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+        const canScrollLeft = el.scrollLeft > 4;
+        if ((deltaX < 0 && canScrollRight) || (deltaX > 0 && canScrollLeft)) {
+          return true;
+        }
       }
     }
 

@@ -253,6 +253,21 @@ export function buildMapTileUrl(
   return buildUrl(apiUrl, '/api/map/tile', token, q);
 }
 
+export function buildMapHeightUrl(
+  apiUrl: string,
+  token: string,
+  opts: { dim: string; rx: number; rz: number; source?: MapSource; rev?: number },
+): string {
+  const q: Record<string, string> = {
+    dim: opts.dim,
+    rx: String(opts.rx),
+    rz: String(opts.rz),
+  };
+  if (opts.source) q.source = opts.source;
+  if (opts.rev !== undefined) q.rev = String(opts.rev);
+  return buildUrl(apiUrl, '/api/map/height', token, q);
+}
+
 export const fetchMapBlock = (
   apiUrl: string,
   token: string,

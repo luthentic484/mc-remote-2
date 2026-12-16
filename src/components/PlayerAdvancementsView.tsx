@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, Lock, Search } from 'lucide-react';
 import type { PlayerAdvancementsData } from '../types/server';
+import { formatIstDateTime } from '../utils/istTime';
 import {
   ADVANCEMENT_CATEGORIES,
   ADVANCEMENTS_CATALOG,
@@ -293,7 +294,7 @@ export const PlayerAdvancementsView: React.FC<PlayerAdvancementsViewProps> = ({ 
 
                   {adv.completedAt && (
                     <div className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
-                      Unlocked: {adv.completedAt}
+                      Unlocked: {formatIstDateTime(adv.completedAt, { includeSeconds: false })}
                     </div>
                   )}
                 </div>

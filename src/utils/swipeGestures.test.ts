@@ -22,22 +22,24 @@ test('getAdjacentTab and getTabTransitionDirection follow navigation order', () 
   assert.equal(getTabTransitionDirection('health', 'map'), 'next');
   assert.equal(getAdjacentTab('health', 'next'), 'map');
   assert.equal(getAdjacentTab('map', 'next'), 'players');
-  assert.equal(getAdjacentTab('players', 'next'), 'audit');
-  assert.equal(getTabTransitionDirection('discord', 'world'), 'prev');
-  assert.equal(getTabTransitionDirection('mods', 'mods'), 'none');
+  assert.equal(getAdjacentTab('players', 'next'), 'server');
+  assert.equal(getAdjacentTab('server', 'next'), 'backups');
+  assert.equal(getTabTransitionDirection('backups', 'health'), 'prev');
+  assert.equal(getTabTransitionDirection('server', 'server'), 'none');
 });
 
 test('detectSwipeAxisLock favors vertical scrolling unless gesture is clearly horizontal', () => {
   assert.equal(detectSwipeAxisLock(4, 3), 'pending');
-  assert.equal(detectSwipeAxisLock(18, 22), 'vertical');
+  assert.equal(detectSwipeAxisLock(18, 28), 'vertical');
+  assert.equal(detectSwipeAxisLock(20, 18), 'horizontal');
   assert.equal(detectSwipeAxisLock(26, 10), 'horizontal');
   assert.equal(detectSwipeAxisLock(-35, 12), 'horizontal');
 });
 
 test('evaluateTabSwipe handles normal snap, fast flick, and edge rubber-banding', () => {
   const fastFlickNext = evaluateTabSwipe({
-    deltaX: -48,
-    velocityX: -0.55,
+    deltaX: -32,
+    velocityX: -0.35,
     viewportWidth: 390,
     canGoPrev: true,
     canGoNext: true,
@@ -46,8 +48,8 @@ test('evaluateTabSwipe handles normal snap, fast flick, and edge rubber-banding'
   assert.ok(fastFlickNext.offsetX < 0);
 
   const shortDrag = evaluateTabSwipe({
-    deltaX: -32,
-    velocityX: -0.1,
+    deltaX: -20,
+    velocityX: -0.08,
     viewportWidth: 390,
     canGoPrev: true,
     canGoNext: true,

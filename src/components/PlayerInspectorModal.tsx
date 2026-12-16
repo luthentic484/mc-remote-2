@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ActionName, PlayerDetailResponse, PlayerItem } from '../types/server';
+import { formatIstDateTime } from '../utils/istTime';
 import {
   calcBundleFullness,
   collectNestedContainerPaths,
@@ -392,7 +393,9 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
             {detail && (
               <p className="mt-1 text-xs font-mono text-[#7a847e] dark:text-[#7f8f88] truncate">
                 UUID: {detail.uuid}
-                {detail.last_seen ? ` · Last Seen: ${detail.last_seen}` : ''}
+                {detail.last_seen
+                  ? ` · Last Seen: ${formatIstDateTime(detail.last_seen, { includeSeconds: false })}`
+                  : ''}
               </p>
             )}
           </div>

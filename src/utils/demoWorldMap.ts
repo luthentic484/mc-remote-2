@@ -306,6 +306,46 @@ export function renderDemoRegionTileCanvas(
   return canvas;
 }
 
+/** Generate matching 512x512 RGBA heightmap+waterDepth canvas (R=(y+128)>>8, G=(y+128)&255, B=waterDepth) for 3D Demo Mode. */
+export function renderDemoRegionHeightCanvas(
+  dim: MapDimension,
+  rx: number,
+  rz: number,
+  source: MapSource = 'live',
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return canvas;
+
+  const img = ctx.createImageData(512, 512);
+  const data = img.data;
+  const x0 = rx * 512;
+  const z0 = rz * 512;
+
+  for (let pz = 0; pz < 512; pz += 1) {
+    for (let px = 0; px < 512; px += 1) {
+      const s = sampleDemoSurfaceBlock(dim, x0 + px, z0 + pz, source);
+      const idx = (pz * 512 + px) * 4;
+      if (s.blockId === 'minecraft:void_air') {
+        data[idx] = 0;
+        data[idx + 1] = 0;
+        data[idx + 2] = 0;
+        data[idx + 3] = 0;
+        continue;
+      }
+      const yEnc = Math.max(0, Math.min(65535, Math.round(s.y) + 128));
+      data[idx] = (yEnc >> 8) & 0xff;
+      data[idx + 1] = yEnc & 0xff;
+      data[idx + 2] = Math.max(0, Math.min(255, Math.round(s.waterDepth)));
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
 export function getDemoMapBlock(
   dim: MapDimension,
   x: number,

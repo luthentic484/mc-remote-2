@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { CheckCheck, MessageCircle } from 'lucide-react';
 import { isBedrockPlayer, type ParsedChatMessage } from '../utils/consoleFormat';
+import { formatIstTimeFromUtcHms } from '../utils/istTime';
 import { getPlayerHeadUrl } from '../utils/playerFormat';
 
 interface ConsoleChatFeedProps {
@@ -56,7 +57,7 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
           <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0 animate-pulse" />
           <span className="text-xs font-bold text-[#eef2f0] truncate">Server Chat</span>
           <span className="text-[10px] font-mono text-[#7a8d85] shrink-0">
-            {filtered.length} msg{filtered.length === 1 ? '' : 's'}
+            {filtered.length} msg{filtered.length === 1 ? '' : 's'} · IST
           </span>
         </div>
 
@@ -128,7 +129,7 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
                       {msg.text}
                     </p>
                     <div className="mt-1 flex items-center justify-end gap-1 text-[9.5px] font-mono text-emerald-100/75">
-                      <span>{msg.timestamp || 'now'}</span>
+                      <span>{msg.timestamp ? formatIstTimeFromUtcHms(msg.timestamp) : 'now'}</span>
                       <CheckCheck className="h-3 w-3" />
                     </div>
                   </div>
@@ -181,7 +182,7 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
                   </p>
                   {msg.timestamp && (
                     <div className="mt-1 text-right text-[9.5px] font-mono text-[#788a82]">
-                      {msg.timestamp}
+                      {formatIstTimeFromUtcHms(msg.timestamp)} IST
                     </div>
                   )}
                 </div>

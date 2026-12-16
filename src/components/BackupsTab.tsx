@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArchiveRestore, Cloud, Download, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 import type { ServerState, SnapshotInfo } from '../types/server';
+import { formatIstDateTime } from '../utils/istTime';
 import { ConfirmModal } from './ConfirmModal';
 
 interface BackupsTabProps {
@@ -53,7 +54,8 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
               Google Drive World Snapshots
             </h2>
             <p className="text-xs sm:text-sm text-[#525c57] dark:text-[#94a39c] font-mono tabular-nums mt-0.5 truncate">
-              {snapshots.length} / {state.max_snaps} rolling · Last sync: {state.last_sync}
+              {snapshots.length} / {state.max_snaps} rolling · Last sync:{' '}
+              {formatIstDateTime(state.last_sync, { includeSeconds: true })}
             </p>
           </div>
         </div>
@@ -101,7 +103,7 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
                         )}
                       </div>
                       <div className="mt-1 text-xs sm:text-sm font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
-                        {snap.time} · {snap.size_mb.toFixed(1)} MB
+                        {formatIstDateTime(snap.time, { includeSeconds: false })} · {snap.size_mb.toFixed(1)} MB
                       </div>
                     </div>
                   </div>
@@ -149,7 +151,7 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
         title="Restore World Snapshot?"
         description={
           pendingRestore
-            ? `Restoring "${pendingRestore.name}" (${pendingRestore.time}) will: Stop server, save emergency pre-restore backup, extract snapshot, sync Drive, restart.`
+            ? `Restoring "${pendingRestore.name}" (${formatIstDateTime(pendingRestore.time, { includeSeconds: false })}) will: Stop server, save emergency pre-restore backup, extract snapshot, sync Drive, restart.`
             : ''
         }
         confirmLabel="Restore & Restart"

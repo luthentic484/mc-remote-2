@@ -510,10 +510,7 @@ function formatUptime(sec: number): string {
 }
 
 function nowTimeStr(): string {
-  const d = new Date();
-  return [d.getHours(), d.getMinutes(), d.getSeconds()]
-    .map((v) => String(v).padStart(2, '0'))
-    .join(':');
+  return new Date().toISOString().slice(11, 19);
 }
 
 export function createInitialDemoStore(): DemoStore {

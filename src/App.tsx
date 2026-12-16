@@ -24,6 +24,7 @@ import type {
   ScheduleConfig,
   ServerSettings,
   ServerState,
+  ServerSubTabId,
   SnapshotInfo,
   SparkReport,
   TabId,
@@ -36,6 +37,7 @@ import {
   saveCachedSnapshot,
   type CachedServerSnapshot,
 } from './utils/offlineSnapshotCache';
+import { formatIstDateTime } from './utils/istTime';
 import {
   buildSnapshotDownloadUrl,
   checkSnapshotDownload,
@@ -101,14 +103,8 @@ import { TopActionBar } from './components/TopActionBar';
 import { ConsoleTab } from './components/ConsoleTab';
 import { HealthTab } from './components/HealthTab';
 import { PlayersTab } from './components/PlayersTab';
-import { LedgerAuditSection } from './components/LedgerAuditSection';
 import { WorldMapTab } from './components/WorldMapTab';
-import { ModsTab } from './components/ModsTab';
-import { NetworkTab } from './components/NetworkTab';
-import { GameplayTab } from './components/GameplayTab';
-import { RuntimeTab } from './components/RuntimeTab';
-import { AutomationTab } from './components/AutomationTab';
-import { DiscordTab } from './components/DiscordTab';
+import { ServerTab } from './components/ServerTab';
 import { BackupsTab } from './components/BackupsTab';
 
 const BRIDGE_STORAGE_KEY = 'mc263_bridge_meta_v1';
@@ -141,6 +137,7 @@ export default function App() {
   const [verifyingHash, setVerifyingHash] = useState(false);
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('console');
+  const [serverSubTab, setServerSubTab] = useState<ServerSubTabId>('mods');
   const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [drawerEdgeDragPx, setDrawerEdgeDragPx] = useState<number | null>(null);
@@ -156,6 +153,7 @@ export default function App() {
     lastTime: number;
     velX: number;
     isLeftEdge: boolean;
+    target: EventTarget | null;
     kind: 'pending' | 'tab' | 'drawer-edge' | 'vertical';
   } | null>(null);
   const toastDragRef = useRef<{ startX: number; lastX: number } | null>(null);
@@ -625,11 +623,14 @@ export default function App() {
     const isViewerRole = realState?.role === 'viewer';
     if (activeTab === 'health') {
       loadSpark(false);
-    } else if (activeTab === 'world' || activeTab === 'runtime' || activeTab === 'discord') {
+    } else if (
+      activeTab === 'server' &&
+      (serverSubTab === 'world' || serverSubTab === 'runtime' || serverSubTab === 'discord')
+    ) {
       if (!isViewerRole) {
         loadSettings();
       }
-    } else if (activeTab === 'schedules') {
+    } else if (activeTab === 'server' && serverSubTab === 'schedules') {
       if (!isViewerRole) {
         loadSchedules();
       }
@@ -639,10 +640,6 @@ export default function App() {
       }
     } else if (activeTab === 'players') {
       loadPlayersOverview();
-    } else if (activeTab === 'audit') {
-      if (!isViewerRole) {
-        loadLedger('', 'all');
-      }
     } else if (activeTab === 'map') {
       loadRadar(false, { source: mapSource });
       if (!isViewerRole) {
@@ -651,6 +648,7 @@ export default function App() {
     }
   }, [
     activeTab,
+    serverSubTab,
     connection,
     realState?.role,
     mapSource,
@@ -1278,12 +1276,13 @@ export default function App() {
             return;
           }
           const t = e.touches[0];
+          const vw = window.innerWidth;
           const targetEl = e.target instanceof Element ? e.target : null;
           if (targetEl?.closest('[role="dialog"]')) {
             return;
           }
-          const isLeftEdge = t.clientX <= 26;
-          if (!isLeftEdge && shouldIgnoreSwipeTarget(e.target)) {
+          const isLeftEdge = t.clientX <= 24;
+          if (!isLeftEdge && shouldIgnoreSwipeTarget(e.target, t.clientX, vw, 0)) {
             return;
           }
           viewportSwipeRef.current = {
@@ -1293,6 +1292,7 @@ export default function App() {
             lastTime: performance.now(),
             velX: 0,
             isLeftEdge,
+            target: e.target,
             kind: 'pending',
           };
         }}
@@ -1302,10 +1302,15 @@ export default function App() {
           const t = e.touches[0];
           const dx = t.clientX - st.startX;
           const dy = t.clientY - st.startY;
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
           if (st.kind === 'pending') {
             const lock = detectSwipeAxisLock(dx, dy, 10);
             if (lock === 'pending') return;
             if (lock === 'vertical') {
+              st.kind = 'vertical';
+              return;
+            }
+            if (!st.isLeftEdge && shouldIgnoreSwipeTarget(st.target, st.startX, vw, dx)) {
               st.kind = 'vertical';
               return;
             }
@@ -1326,7 +1331,7 @@ export default function App() {
           const res = evaluateTabSwipe({
             deltaX: dx,
             velocityX: st.velX,
-            viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 390,
+            viewportWidth: vw,
             canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
             canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
           });
@@ -1368,9 +1373,24 @@ export default function App() {
           }
         }}
         onTouchCancel={() => {
+          const st = viewportSwipeRef.current;
           viewportSwipeRef.current = null;
           setDrawerEdgeDragPx(null);
           setTabSwipeDrag(null);
+          if (st && st.kind === 'tab') {
+            const dx = st.lastX - st.startX;
+            const res = evaluateTabSwipe({
+              deltaX: dx,
+              velocityX: st.velX,
+              viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 390,
+              canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
+              canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
+            });
+            if (res.snap) {
+              const nextTab = getAdjacentTab(activeTab, res.snap);
+              if (nextTab) selectTab(nextTab);
+            }
+          }
         }}
         className={`flex-1 min-w-0 flex flex-col touch-pan-y ${
           activeTab === 'console' && activeState
@@ -1426,8 +1446,8 @@ export default function App() {
           );
         })()}
 
-        {/* Outdated Colab Backend Warning (missing MC 26.3 satellite tiles, players/, & Tier 2 endpoints) */}
-        {connection.mode === 'real' && activeState && (activeState.api_version ?? 0) < 3 && (
+        {/* Outdated Colab Backend Warning (missing MC 26.3 3D height tiles & decoders) */}
+        {connection.mode === 'real' && activeState && (activeState.api_version ?? 0) < 6 && (
           <div
             role="status"
             className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-4 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
@@ -1435,8 +1455,7 @@ export default function App() {
             <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
             <span>
               Your running Google Colab notebook is an older version — upload &amp; re-run the updated{' '}
-              <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.ipynb</code> in Colab to enable Minecraft 26.3{' '}
-              1:1 World Map tiles (<code className="font-mono">dimensions/minecraft</code>), Ledger source fixes, and Bedrock OP/whitelist support.
+              <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.ipynb</code> in Colab to enable 3D block elevation tiles (<code className="font-mono">/api/map/height</code>) and LZ4/26.3 chunk decoder fixes.
             </span>
           </div>
         )}
@@ -1564,7 +1583,9 @@ export default function App() {
               <span className="font-medium truncate">
                 {isCachedOffline
                   ? `Colab / Cloudflare Offline · Hosting snapshot recorded ${
-                      lastLiveAt ? formatSnapshotAge(lastLiveAt) : 'before disconnect'
+                      lastLiveAt
+                        ? `${formatSnapshotAge(lastLiveAt)} (${formatIstDateTime(lastLiveAt, { includeSeconds: false })})`
+                        : 'before disconnect'
                     }`
                   : pollError}
               </span>
@@ -1675,8 +1696,8 @@ export default function App() {
         <main
           className={
             activeTab === 'console' && activeState
-              ? 'flex-1 min-h-0 overflow-hidden flex flex-col p-2 sm:p-3.5 pb-[66px] min-[841px]:pb-3.5 max-w-[1440px] w-full mx-auto'
-              : 'flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-24 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto'
+              ? 'flex-1 min-h-0 overflow-hidden flex flex-col p-2 sm:p-3.5 pb-[76px] min-[841px]:pb-3.5 max-w-[1440px] w-full mx-auto'
+              : 'flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-28 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto'
           }
         >
           <div
@@ -1818,11 +1839,6 @@ export default function App() {
                   inspectorDetail={inspectorDetail}
                   onCloseInspector={() => setInspectorOpen(false)}
                   onAction={handleAction}
-                />
-              )}
-
-              {activeTab === 'audit' && (
-                <LedgerAuditSection
                   ledger={
                     connection.mode === 'demo'
                       ? getDemoLedger(
@@ -1833,17 +1849,14 @@ export default function App() {
                         )
                       : realLedger
                   }
-                  loading={connection.mode === 'real' && loadingLedger}
-                  serverOnline={activeState.status !== 'OFFLINE'}
-                  isViewer={activeState.role === 'viewer'}
-                  onQuery={(player, action, playersOnly = false) => {
+                  loadingLedger={connection.mode === 'real' && loadingLedger}
+                  onQueryLedger={(player, action, playersOnly = false) => {
                     if (connection.mode === 'demo') {
                       setDemoLedgerFilter({ player, action, playersOnly });
                     } else {
                       loadLedger(player, action, playersOnly);
                     }
                   }}
-                  onAction={handleAction}
                 />
               )}
 
@@ -1913,87 +1926,31 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'mods' && (
-                <ModsTab
+              {activeTab === 'server' && (
+                <ServerTab
+                  subTab={serverSubTab}
+                  onChangeSubTab={setServerSubTab}
                   state={activeState}
+                  settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
+                  schedules={connection.mode === 'demo' ? demoStore.schedules : realSchedules}
+                  loadingSettings={connection.mode === 'real' && loadingSettings}
+                  savingSettings={savingSettings}
+                  savingSchedules={savingSchedules}
                   modResults={modSearchResults}
                   searchingMods={searchingMods}
                   modBusy={modBusy}
                   onSearchMods={handleSearchMods}
                   onModOp={handleModOp}
-                />
-              )}
-
-              {activeTab === 'network' && (
-                <NetworkTab
-                  state={activeState}
+                  onReloadSettings={() => {
+                    if (connection.mode === 'demo') {
+                      showNotice('Demo settings synced', '#0284c7');
+                    } else {
+                      loadSettings();
+                    }
+                  }}
+                  onSaveSettings={handleSaveSettings}
+                  onSaveSchedules={handleSaveSchedules}
                   onAction={handleAction}
-                  viewerUrl={activeState.viewer_url}
-                />
-              )}
-
-              {activeTab === 'world' && (
-                <GameplayTab
-                  settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
-                  loading={connection.mode === 'real' && loadingSettings}
-                  saving={savingSettings}
-                  serverStatus={activeState.status}
-                  onReload={() => {
-                    if (connection.mode === 'demo') {
-                      showNotice('Demo gameplay settings synced', '#0284c7');
-                    } else {
-                      loadSettings();
-                    }
-                  }}
-                  onSave={handleSaveSettings}
-                  isViewer={activeState.role === 'viewer'}
-                />
-              )}
-
-              {activeTab === 'runtime' && (
-                <RuntimeTab
-                  state={activeState}
-                  settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
-                  loading={connection.mode === 'real' && loadingSettings}
-                  saving={savingSettings}
-                  onReload={() => {
-                    if (connection.mode === 'demo') {
-                      showNotice('Demo runtime settings synced', '#0284c7');
-                    } else {
-                      loadSettings();
-                    }
-                  }}
-                  onSave={handleSaveSettings}
-                  isViewer={activeState.role === 'viewer'}
-                />
-              )}
-
-              {activeTab === 'schedules' && (
-                <AutomationTab
-                  schedules={
-                    connection.mode === 'demo' ? demoStore.schedules : realSchedules
-                  }
-                  saving={savingSchedules}
-                  onSave={handleSaveSchedules}
-                  isViewer={activeState.role === 'viewer'}
-                />
-              )}
-
-              {activeTab === 'discord' && (
-                <DiscordTab
-                  settings={connection.mode === 'demo' ? demoStore.settings : realSettings}
-                  loading={connection.mode === 'real' && loadingSettings}
-                  saving={savingSettings}
-                  onReload={() => {
-                    if (connection.mode === 'demo') {
-                      showNotice('Demo Discord alert settings synced', '#0284c7');
-                    } else {
-                      loadSettings();
-                    }
-                  }}
-                  onSave={handleSaveSettings}
-                  onTestDiscord={() => handleAction('discord_test')}
-                  isViewer={activeState.role === 'viewer'}
                 />
               )}
 
@@ -2026,7 +1983,6 @@ export default function App() {
         <MobileNav
           activeTab={activeTab}
           onSelectTab={selectTab}
-          onOpenMenu={() => setMobileDrawerOpen(true)}
         />
       )}
         </div>

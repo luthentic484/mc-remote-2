@@ -12,7 +12,8 @@ import {
 import type { ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatMetric } from '../utils/consoleFormat';
-import { NAV_GROUPS } from '../utils/navConfig';
+import { formatIstDateTime } from '../utils/istTime';
+import { NAV_ITEMS } from '../utils/navConfig';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
@@ -185,58 +186,57 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Categorized Navigation */}
-      <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-3">
-        {NAV_GROUPS.map((group, gIdx) => (
-          <div
-            key={group.label}
-            className={
-              gIdx > 0 && collapsed
-                ? 'pt-2 border-t border-[#e2e5df] dark:border-[#232c28] space-y-1'
-                : 'space-y-0.5'
-            }
-          >
-            {!collapsed && (
-              <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#7a847e] dark:text-[#6e7e77]">
-                {group.label}
-              </div>
-            )}
-            {group.items.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              const locked = Boolean(item.adminOnly && state.role === 'viewer');
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  title={collapsed ? item.label : undefined}
-                  aria-label={item.label}
-                  aria-current={active ? 'page' : undefined}
-                  className={`min-h-[38px] flex items-center rounded-xl text-[13px] active:scale-[0.97] transition-all duration-150 mc-spring-transition whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                    collapsed ? 'w-11 h-10 mx-auto justify-center px-0' : 'w-full justify-between gap-2 px-3 py-2'
-                  } ${
+      {/* Clean 6-Button Main Navigation (No Clutter) */}
+      <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-3 py-3 flex flex-col justify-center gap-2">
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          const locked = Boolean(item.adminOnly && state.role === 'viewer');
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectTab(item.id)}
+              title={collapsed ? `${item.label} — ${item.subtitle}` : undefined}
+              aria-label={item.label}
+              aria-current={active ? 'page' : undefined}
+              className={`flex items-center rounded-2xl active:scale-[0.98] transition-all duration-150 mc-spring-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                collapsed
+                  ? 'w-12 h-12 mx-auto justify-center px-0'
+                  : 'w-full min-h-[54px] justify-between gap-3 px-3 py-2.5'
+              } ${
+                active
+                  ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-700/25 dark:border-teal-400/35 shadow-xs'
+                  : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#151b19] hover:text-[#141816] dark:hover:text-[#eef2f0] border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-3 min-w-0">
+                <span
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
                     active
-                      ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 font-semibold border border-teal-700/20 dark:border-teal-400/30'
-                      : 'text-[#525c57] dark:text-[#94a39c] font-medium hover:bg-[#f4f5f2] dark:hover:bg-[#151b19] hover:text-[#141816] dark:hover:text-[#eef2f0] border border-transparent'
+                      ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+                      : 'bg-[#f4f5f2] dark:bg-[#18201d] text-[#525c57] dark:text-[#94a39c]'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        active ? 'text-teal-700 dark:text-teal-400' : 'text-[#525c57] dark:text-[#94a39c]'
-                      }`}
-                    />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  <Icon className="h-[19px] w-[19px]" />
+                </span>
+                {!collapsed && (
+                  <span className="min-w-0 text-left">
+                    <span className="block text-[13.5px] font-bold leading-tight truncate">
+                      {item.label}
+                    </span>
+                    <span className="block text-[11px] font-medium opacity-75 leading-tight mt-0.5 truncate">
+                      {item.subtitle}
+                    </span>
                   </span>
-                  {!collapsed && locked && (
-                    <Lock className="h-3 w-3 shrink-0 opacity-60" aria-hidden="true" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
+                )}
+              </span>
+              {!collapsed && locked && (
+                <Lock className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
+              )}
+            </button>
+          );
+        })}
       </nav>
 
       {/* Bottom Summary & Bridge Controls */}
@@ -289,7 +289,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               </div>
               <div className="flex items-center justify-between">
                 <span>Sync</span>
-                <span className="truncate ml-2">{state.last_sync}</span>
+                <span className="truncate ml-2">
+                  {formatIstDateTime(state.last_sync, { includeSeconds: false })}
+                </span>
               </div>
             </div>
 

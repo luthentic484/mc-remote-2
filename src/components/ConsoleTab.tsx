@@ -40,6 +40,12 @@ import {
 } from '../utils/consoleFormat';
 import { ConsoleChatFeed } from './ConsoleChatFeed';
 import { detectSwipeAxisLock, evaluateSheetDismiss, type SwipeAxisLock } from '../utils/swipeGestures';
+import {
+  formatIstDateTime,
+  formatIstFilenameStamp,
+  formatIstTimeFromUtcHms,
+  formatLogLineToIst,
+} from '../utils/istTime';
 
 interface ConsoleTabProps {
   state: ServerState;
@@ -154,8 +160,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const handleCopyLogs = async () => {
     try {
       const text = chatMode
-        ? chatMessages.map((m) => `[${m.timestamp}] ${m.sender}: ${m.text}`).join('\n')
-        : filteredLines.join('\n');
+        ? chatMessages
+            .map((m) => `[${formatIstTimeFromUtcHms(m.timestamp)}] ${m.sender}: ${m.text}`)
+            .join('\n')
+        : filteredLines.map(formatLogLineToIst).join('\n');
       await navigator.clipboard.writeText(text);
       setCopiedLogs(true);
       setTimeout(() => setCopiedLogs(false), 1800);
@@ -165,11 +173,13 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   };
 
   const handleDownloadLogs = () => {
-    const blob = new Blob([filteredLines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([filteredLines.map(formatLogLineToIst).join('\n') + '\n'], {
+      type: 'text/plain;charset=utf-8',
+    });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `mc-console-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.log`;
+    a.download = `mc-console-${formatIstFilenameStamp()}-IST.log`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -303,7 +313,9 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 <div className="min-w-0 flex-1">
                   {parts.timestamp ? (
                     <>
-                      <span className="text-[#6b7d75] mr-1.5">{parts.timestamp}</span>
+                      <span className="text-[#6b7d75] mr-1.5" title="IST (+05:30 GMT)">
+                        {formatIstTimeFromUtcHms(parts.timestamp)}
+                      </span>
                       <span className="text-[#8da096] mr-1.5">{parts.source}</span>
                       <span>{parts.message}</span>
                     </>
@@ -987,7 +999,9 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             </div>
 
             <div className="flex items-center justify-between text-[11px] text-[#525c57] dark:text-[#94a39c] font-mono tabular-nums">
-              <span className="truncate">Sync: {state.last_sync}</span>
+              <span className="truncate">
+                Sync: {formatIstDateTime(state.last_sync, { includeSeconds: true })}
+              </span>
               <span className="shrink-0 ml-2 font-semibold text-[#141816] dark:text-[#eef2f0]">
                 {state.world_mb.toFixed(1)} MB world
               </span>

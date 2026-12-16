@@ -31,6 +31,7 @@ import type { ActiveConnection, SavedBridgeMeta, ServerState } from '../types/se
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatSnapshotAge, type CachedServerSnapshot } from '../utils/offlineSnapshotCache';
 import { formatMetric, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
+import { formatIstDateTime, formatLogLineToIst } from '../utils/istTime';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ConnectBridgeCardProps {
@@ -759,7 +760,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-amber-800 dark:text-amber-300">
                     <History className="h-3 w-3" />
-                    <span>Recorded {formatSnapshotAge(cachedSnapshot!.recordedAt)}</span>
+                    <span>
+                      Recorded {formatSnapshotAge(cachedSnapshot!.recordedAt)} (
+                      {formatIstDateTime(cachedSnapshot!.recordedAt, { includeSeconds: false })})
+                    </span>
                   </span>
                 </div>
 
@@ -803,7 +807,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       {snapState.world_mb.toFixed(1)} MB
                     </div>
                     <div className="text-[10.5px] font-mono text-[#7a847e] truncate">
-                      Sync: {snapState.last_sync || 'Unknown'}
+                      Sync: {formatIstDateTime(snapState.last_sync, { includeSeconds: false }) || 'Unknown'}
                     </div>
                   </div>
 
@@ -881,7 +885,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     ) : (
                       snapLogs.map((ln, idx) => (
                         <div key={idx} className="break-words">
-                          {ln}
+                          {formatLogLineToIst(ln)}
                         </div>
                       ))
                     )}
@@ -912,7 +916,9 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                             )}
                           </div>
                           <span className="text-[10.5px] text-[#7a847e] shrink-0">
-                            {kp.last_seen || `${Math.round(kp.playtime_sec / 60)}m`}
+                            {kp.last_seen
+                              ? formatIstDateTime(kp.last_seen, { includeSeconds: false })
+                              : `${Math.round(kp.playtime_sec / 60)}m`}
                           </span>
                         </div>
                       ))

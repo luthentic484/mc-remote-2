@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { History, RefreshCw, RotateCcw, Search, ShieldAlert } from 'lucide-react';
 import type { ActionName, LedgerResponse } from '../types/server';
+import { formatIstDateTime } from '../utils/istTime';
 import { ConfirmModal } from './ConfirmModal';
 import { AdminOnlyCard } from './SettingsShared';
 
@@ -160,7 +161,9 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
               >
                 <div className="min-w-0 space-y-0.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-[#7a847e]">{ev.time}</span>
+                    <span className="font-mono text-[11px] text-[#7a847e]">
+                      {formatIstDateTime(ev.time, { includeSeconds: false })}
+                    </span>
                     <span
                       className={`font-bold font-mono ${
                         isEnv ? 'text-amber-700 dark:text-amber-300' : 'text-[#141816] dark:text-[#eef2f0]'

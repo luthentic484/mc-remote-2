@@ -1,4 +1,5 @@
 import type { DemoStore } from './demoSimulation';
+import { formatIstDateTime } from './istTime';
 
 export interface TarEntryInput {
   path: string;
@@ -115,7 +116,7 @@ export async function buildDemoSnapshotArchive(
   const meta = {
     mode: 'demo-sandbox',
     snapshot: safeName,
-    recorded_at: snap?.time ?? store.state.last_sync,
+    recorded_at: formatIstDateTime(snap?.time ?? store.state.last_sync, { includeSeconds: true }),
     reported_size_mb: snap?.size_mb ?? store.state.world_mb,
     seed: '-3691007458655063350',
     players: store.playerProfiles.map((p) => ({
