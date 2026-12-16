@@ -270,16 +270,36 @@ export function buildMapHeightUrl(
   return buildUrl(apiUrl, '/api/map/height', token, q);
 }
 
+export function buildMapAtlasUrl(apiUrl: string, token: string): string {
+  return buildUrl(apiUrl, '/api/map/atlas', token, { v: '1' });
+}
+
+export function buildMapMeshUrl(
+  apiUrl: string,
+  token: string,
+  opts: { dim: string; px: number; pz: number; source?: MapSource; rev?: number },
+): string {
+  const q: Record<string, string> = {
+    dim: opts.dim,
+    px: String(opts.px),
+    pz: String(opts.pz),
+  };
+  if (opts.source) q.source = opts.source;
+  if (opts.rev !== undefined) q.rev = String(opts.rev);
+  return buildUrl(apiUrl, '/api/map/mesh', token, q);
+}
+
 export const fetchMapBlock = (
   apiUrl: string,
   token: string,
-  opts: { dim: string; x: number; z: number; source?: MapSource },
+  opts: { dim: string; x: number; y?: number; z: number; source?: MapSource },
 ) => {
   const q: Record<string, string> = {
     dim: opts.dim,
     x: String(Math.trunc(opts.x)),
     z: String(Math.trunc(opts.z)),
   };
+  if (opts.y !== undefined && Number.isFinite(opts.y)) q.y = String(Math.trunc(opts.y));
   if (opts.source) q.source = opts.source;
   return getJson<MapBlockInfo>(apiUrl, token, '/api/map/block', 'Failed to inspect block', q);
 };

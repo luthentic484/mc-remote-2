@@ -70,7 +70,7 @@ interface WorldMapTabProps {
   source: MapSource;
   onChangeSource: (src: MapSource) => void;
   onRefresh: (opts: { syncLive: boolean; flush?: boolean; silent?: boolean; source?: MapSource }) => void;
-  onInspectBlock: (opts: { dim: MapDimension; x: number; z: number; source: MapSource }) => Promise<MapBlockInfo>;
+  onInspectBlock: (opts: { dim: MapDimension; x: number; y?: number; z: number; source: MapSource }) => Promise<MapBlockInfo>;
   onSaveWaypoint: (payload: {
     action: 'add' | 'delete';
     name: string;
@@ -138,6 +138,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   const [tileDiagError, setTileDiagError] = useState<string | null>(null);
   const [cameraGoal, setCameraGoal] = useState<{
     x: number;
+    y?: number;
     z: number;
     distance?: number;
     seq: number;
@@ -155,10 +156,10 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   const [followPlayerName, setFollowPlayerName] = useState<string | null>(null);
 
   // Selected / inspected block state
-  const [selectedCoord, setSelectedCoord] = useState<{ x: number; z: number } | null>(null);
+  const [selectedCoord, setSelectedCoord] = useState<{ x: number; y?: number; z: number } | null>(null);
   const [inspectedBlock, setInspectedBlock] = useState<MapBlockInfo | null>(null);
   const [inspectingBlock, setInspectingBlock] = useState(false);
-  const [hoverWorld, setHoverWorld] = useState<{ x: number; z: number } | null>(null);
+  const [hoverWorld, setHoverWorld] = useState<{ x: number; y?: number; z: number } | null>(null);
   const [copiedTp, setCopiedTp] = useState(false);
 
   // Waypoint form
@@ -830,28 +831,31 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     scheduleDraw();
   };
 
-  const centerOn = (x: number, z: number, targetZoom?: number) => {
+  const centerOn = (x: number, z: number, targetZoom?: number, y?: number) => {
     const nextZoom = targetZoom ?? camRef.current.zoom;
     camRef.current = { x, z, zoom: nextZoom };
     setZoomHud(Number(nextZoom.toFixed(2)));
     setCameraGoal((prev) => ({
       x,
+      y,
       z,
-      distance: targetZoom && targetZoom >= 2 ? 48 : undefined,
+      distance: targetZoom && targetZoom >= 2 ? 36 : undefined,
       seq: (prev?.seq ?? 0) + 1,
     }));
     scheduleDraw();
   };
 
-  const triggerInspectCoord = async (bx: number, bz: number) => {
-    setSelectedCoord({ x: bx, z: bz });
+  const triggerInspectCoord = async (bx: number, bz: number, by?: number) => {
+    setSelectedCoord({ x: bx, y: by, z: bz });
     setWpX(String(bx));
+    if (by !== undefined) setWpY(String(by + 1));
     setWpZ(String(bz));
     setInspectingBlock(true);
     try {
-      const info = await onInspectBlock({ dim: dimension, x: bx, z: bz, source });
+      const info = await onInspectBlock({ dim: dimension, x: bx, y: by, z: bz, source });
       setInspectedBlock(info);
       if (info.y !== null && Number.isFinite(info.y)) {
+        setSelectedCoord({ x: bx, y: info.y, z: bz });
         setWpY(String(info.y + 1));
       }
     } catch {
@@ -903,7 +907,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
       if (Math.hypot(sx - px, sy - py) <= 18) {
         setHighlightedPlayer((prev) => (prev === pl.name ? null : pl.name));
         setFollowPlayerName(pl.name);
-        centerOn(pl.x, pl.z);
+        centerOn(pl.x, pl.z, undefined, pl.y + 1);
         return;
       }
     }
@@ -913,8 +917,8 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
       const px = (wp.x - camX) * zoom + halfW;
       const py = (wp.z - camZ) * zoom + halfH;
       if (Math.hypot(sx - px, sy - py) <= 16) {
-        centerOn(wp.x, wp.z);
-        setSelectedCoord({ x: Math.floor(wp.x), z: Math.floor(wp.z) });
+        centerOn(wp.x, wp.z, undefined, wp.y + 1);
+        setSelectedCoord({ x: Math.floor(wp.x), y: Math.floor(wp.y), z: Math.floor(wp.z) });
         return;
       }
     }
@@ -999,18 +1003,19 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
   const handleSwitchDimension = (nextDim: MapDimension) => {
     setDimension(nextDim);
+    setTileDiagError(null);
     setSelectedCoord(null);
     setInspectedBlock(null);
     const dimPl =
       allPlayers.find((p) => p.normDim === nextDim && p.online) ??
       allPlayers.find((p) => p.normDim === nextDim);
     if (dimPl) {
-      centerOn(dimPl.x, dimPl.z, nextDim === 'the_nether' ? 1.5 : camRef.current.zoom);
+      centerOn(dimPl.x, dimPl.z, nextDim === 'the_nether' ? 1.5 : camRef.current.zoom, dimPl.y + 1);
       return;
     }
     const dimWp = allWaypoints.find((w) => w.normDim === nextDim);
     if (dimWp) {
-      centerOn(dimWp.x, dimWp.z);
+      centerOn(dimWp.x, dimWp.z, undefined, dimWp.y + 1);
       return;
     }
     centerOn(0, 0);
@@ -1114,7 +1119,10 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
               </span>
             </div>
             <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
-              {viewMode === '3d' ? 'Interactive 3D voxel surface' : '1:1 block-by-block top-down'} · {exploredRegions.length} region{exploredRegions.length === 1 ? '' : 's'} · Tap any block to inspect
+              {viewMode === '3d'
+                ? 'Hollow 3D Minecraft textures · Caves, trees & roofs'
+                : '1:1 block-by-block top-down'}{' '}
+              · {exploredRegions.length} region{exploredRegions.length === 1 ? '' : 's'} · Tap any block to inspect
             </p>
           </div>
         </div>
@@ -1343,7 +1351,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                 followPlayerName={followPlayerName}
                 selectedCoord={
                   selectedCoord
-                    ? { x: selectedCoord.x, y: inspectedBlock?.y ?? null, z: selectedCoord.z }
+                    ? { x: selectedCoord.x, y: selectedCoord.y ?? inspectedBlock?.y ?? null, z: selectedCoord.z }
                     : null
                 }
                 cameraGoal={cameraGoal}
@@ -1352,15 +1360,15 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                 onSelectPlayer={(pl) => {
                   setHighlightedPlayer((prev) => (prev === pl.name ? null : pl.name));
                   setFollowPlayerName(pl.name);
-                  centerOn(pl.x, pl.z);
+                  centerOn(pl.x, pl.z, undefined, pl.y + 1);
                 }}
                 onSelectWaypoint={(wp) => {
                   setFollowPlayerName(null);
-                  centerOn(wp.x, wp.z, 2);
-                  setSelectedCoord({ x: Math.floor(wp.x), z: Math.floor(wp.z) });
+                  centerOn(wp.x, wp.z, 2, wp.y + 1);
+                  setSelectedCoord({ x: Math.floor(wp.x), y: Math.floor(wp.y), z: Math.floor(wp.z) });
                 }}
-                onInspectBlock={(bx, bz) => {
-                  void triggerInspectCoord(bx, bz);
+                onInspectBlock={(bx, bz, by) => {
+                  void triggerInspectCoord(bx, bz, by);
                 }}
                 onHoverWorld={setHoverWorld}
               />
@@ -1382,7 +1390,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
           <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-1.5 z-10">
             <div className="rounded-xl border border-white/10 bg-[#0b110f]/88 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-[#eef2f0] shadow-lg">
               {hoverWorld
-                ? `X:${hoverWorld.x} Z:${hoverWorld.z} · Chunk(${blockToChunk(hoverWorld.x)},${blockToChunk(hoverWorld.z)})`
+                ? `X:${hoverWorld.x}${hoverWorld.y !== undefined ? ` Y:${hoverWorld.y}` : ''} Z:${hoverWorld.z} · Chunk(${blockToChunk(hoverWorld.x)},${blockToChunk(hoverWorld.z)})`
                 : `${formatDimension(dimension)} · ${viewMode === '3d' ? '3D Orbit' : `${zoomHud}x`}`}
             </div>
             {followPlayerName && (
@@ -1639,7 +1647,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                               if (pl.normDim !== dimension) setDimension(pl.normDim);
                               setHighlightedPlayer(pl.name);
                               setFollowPlayerName(pl.name);
-                              centerOn(pl.x, pl.z);
+                              centerOn(pl.x, pl.z, undefined, pl.y + 1);
                             }}
                             className="flex items-center gap-2 min-w-0 text-left group"
                           >
@@ -1684,7 +1692,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                               if (pl.normDim !== dimension) setDimension(pl.normDim);
                               setFollowPlayerName(isFollow ? null : pl.name);
                               setHighlightedPlayer(pl.name);
-                              centerOn(pl.x, pl.z);
+                              centerOn(pl.x, pl.z, undefined, pl.y + 1);
                             }}
                             className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold transition-all ${
                               isFollow
@@ -1755,7 +1763,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                         type="button"
                         onClick={() => {
                           setFollowPlayerName(null);
-                          centerOn(wp.x, wp.z, 2);
+                          centerOn(wp.x, wp.z, 2, wp.y + 1);
                         }}
                         className="flex items-center gap-2 min-w-0 text-left hover:text-teal-700 dark:hover:text-teal-300"
                       >

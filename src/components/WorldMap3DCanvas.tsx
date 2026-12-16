@@ -18,8 +18,17 @@ import type {
   TrailPoint,
   Waypoint,
 } from '../types/server';
-import { buildMapHeightUrl, buildMapTileUrl } from '../utils/apiClient';
-import { renderDemoRegionHeightCanvas, renderDemoRegionTileCanvas } from '../utils/demoWorldMap';
+import {
+  buildMapAtlasUrl,
+  buildMapHeightUrl,
+  buildMapMeshUrl,
+  buildMapTileUrl,
+} from '../utils/apiClient';
+import {
+  generateDemoVoxelPatch,
+  renderDemoRegionHeightCanvas,
+  renderDemoRegionTileCanvas,
+} from '../utils/demoWorldMap';
 import {
   formatDimension,
   getPlayerHeadUrl,
@@ -27,6 +36,12 @@ import {
   pickPlayerTrailColor,
   type MapDimension,
 } from '../utils/playerFormat';
+import {
+  buildFallbackVoxelAtlasCanvas,
+  getVoxelMaterial,
+  parseVoxelPatchBuffer,
+  type DecodedVoxelPatch,
+} from '../utils/voxelMaterials';
 
 export interface WorldMap3DPlayer extends RadarPlayer {
   normDim: MapDimension;
@@ -58,13 +73,13 @@ interface WorldMap3DCanvasProps {
   highlightedPlayer: string | null;
   followPlayerName: string | null;
   selectedCoord: { x: number; y: number | null; z: number } | null;
-  cameraGoal: { x: number; z: number; distance?: number; seq: number } | null;
+  cameraGoal: { x: number; y?: number; z: number; distance?: number; seq: number } | null;
   flushSeq: number;
   onStopFollow: () => void;
   onSelectPlayer: (pl: WorldMap3DPlayer) => void;
   onSelectWaypoint: (wp: WorldMap3DWaypoint) => void;
-  onInspectBlock: (x: number, z: number) => void;
-  onHoverWorld: (pt: { x: number; z: number } | null) => void;
+  onInspectBlock: (x: number, z: number, y?: number) => void;
+  onHoverWorld: (pt: { x: number; y?: number; z: number } | null) => void;
 }
 
 interface RegionPixelBundle {
@@ -78,58 +93,250 @@ type BundleState =
   | { status: 'error'; msg: string; code?: number }
   | { status: 'ready'; data: RegionPixelBundle };
 
-const HALF_WINDOW = 104; // 208x208 1:1 3D voxel columns around focus center
-const REBUILD_MOVE_THRESHOLD = 52;
+type PatchState =
+  | { status: 'loading' }
+  | { status: 'legacy' }
+  | { status: 'error'; msg: string }
+  | { status: 'ready'; data: DecodedVoxelPatch };
+
+const HALF_WINDOW = 96; // 192x192 1:1 3D hollow voxel window around focus center
+const REBUILD_MOVE_THRESHOLD = 44;
+const ATLAS_INSET = 0.0012;
 
 const DIM_ATMOSPHERE: Record<
   MapDimension,
   { sky: number; fog: number; ambient: number; sun: number; ground: number }
 > = {
   overworld: {
-    sky: 0x0c171c,
-    fog: 0x0c171c,
-    ambient: 0xdff6ff,
-    sun: 0xfff5e0,
-    ground: 0x09100e,
+    sky: 0x0f1e24,
+    fog: 0x0f1e24,
+    ambient: 0xe6f8ff,
+    sun: 0xfff6e3,
+    ground: 0x101c17,
   },
   the_nether: {
-    sky: 0x220c0c,
-    fog: 0x220c0c,
-    ambient: 0xffbfa8,
-    sun: 0xff8c5a,
-    ground: 0x160808,
+    sky: 0x240d0d,
+    fog: 0x240d0d,
+    ambient: 0xffc4ad,
+    sun: 0xff9160,
+    ground: 0x180909,
   },
   the_end: {
-    sky: 0x110c1e,
-    fog: 0x110c1e,
-    ambient: 0xd8ccff,
-    sun: 0xe9dcff,
-    ground: 0x0b0815,
+    sky: 0x110c20,
+    fog: 0x110c20,
+    ambient: 0xe9ddff,
+    sun: 0xd9b8ff,
+    ground: 0x0c0816,
   },
 };
 
-function canvasToPixels(drawable: HTMLCanvasElement | ImageBitmap): Uint8ClampedArray {
+const FACE_SHADE = [1.0, 0.62, 0.86, 0.80, 0.75, 0.78] as const; // +Y, -Y, +X, -X, +Z, -Z
+
+class MeshBufferBuilder {
+  maxVerts: number;
+  vCount = 0;
+  iCount = 0;
+  pos: Float32Array;
+  uv: Float32Array;
+  col: Uint8Array;
+  idx: Uint32Array;
+
+  constructor(initQuads = 2048) {
+    this.maxVerts = initQuads * 4;
+    this.pos = new Float32Array(this.maxVerts * 3);
+    this.uv = new Float32Array(this.maxVerts * 2);
+    this.col = new Uint8Array(this.maxVerts * 3);
+    this.idx = new Uint32Array(initQuads * 6);
+  }
+
+  private ensureQuads(extraQuads: number) {
+    const needVerts = this.vCount + extraQuads * 4;
+    if (needVerts <= this.maxVerts) return;
+    let nextMax = this.maxVerts * 2;
+    while (nextMax < needVerts) nextMax *= 2;
+
+    const nPos = new Float32Array(nextMax * 3);
+    nPos.set(this.pos.subarray(0, this.vCount * 3));
+    this.pos = nPos;
+
+    const nUv = new Float32Array(nextMax * 2);
+    nUv.set(this.uv.subarray(0, this.vCount * 2));
+    this.uv = nUv;
+
+    const nCol = new Uint8Array(nextMax * 3);
+    nCol.set(this.col.subarray(0, this.vCount * 3));
+    this.col = nCol;
+
+    const nIdx = new Uint32Array((nextMax / 4) * 6);
+    nIdx.set(this.idx.subarray(0, this.iCount));
+    this.idx = nIdx;
+    this.maxVerts = nextMax;
+  }
+
+  pushQuad(
+    x0: number, y0: number, z0: number,
+    x1: number, y1: number, z1: number,
+    x2: number, y2: number, z2: number,
+    x3: number, y3: number, z3: number,
+    u0: number, v0: number, u1: number, v1: number,
+    r: number, g: number, b: number,
+  ) {
+    this.ensureQuads(1);
+    const v = this.vCount;
+    const p = v * 3;
+    const u = v * 2;
+
+    this.pos[p] = x0; this.pos[p + 1] = y0; this.pos[p + 2] = z0;
+    this.pos[p + 3] = x1; this.pos[p + 4] = y1; this.pos[p + 5] = z1;
+    this.pos[p + 6] = x2; this.pos[p + 7] = y2; this.pos[p + 8] = z2;
+    this.pos[p + 9] = x3; this.pos[p + 10] = y3; this.pos[p + 11] = z3;
+
+    this.uv[u] = u0; this.uv[u + 1] = v0;
+    this.uv[u + 2] = u1; this.uv[u + 3] = v0;
+    this.uv[u + 4] = u1; this.uv[u + 5] = v1;
+    this.uv[u + 6] = u0; this.uv[u + 7] = v1;
+
+    for (let k = 0; k < 4; k += 1) {
+      this.col[p + k * 3] = r;
+      this.col[p + k * 3 + 1] = g;
+      this.col[p + k * 3 + 2] = b;
+    }
+
+    const io = this.iCount;
+    this.idx[io] = v;
+    this.idx[io + 1] = v + 1;
+    this.idx[io + 2] = v + 2;
+    this.idx[io + 3] = v;
+    this.idx[io + 4] = v + 2;
+    this.idx[io + 5] = v + 3;
+
+    this.vCount += 4;
+    this.iCount += 6;
+  }
+
+  pushBox(
+    x0: number, y0: number, z0: number,
+    x1: number, y1: number, z1: number,
+    mask: number,
+    topSlot: number, sideSlot: number, botSlot: number,
+    lr: number, lg: number, lb: number,
+  ) {
+    // +Y Top (bit 0)
+    if (mask & 0x01) {
+      const col = topSlot & 15;
+      const row = topSlot >> 4;
+      const u0 = col / 16 + ATLAS_INSET;
+      const u1 = (col + 1) / 16 - ATLAS_INSET;
+      const v1 = 1 - row / 16 - ATLAS_INSET;
+      const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+      this.pushQuad(
+        x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0,
+        u0, v0, u1, v1,
+        Math.min(255, Math.round(lr * FACE_SHADE[0])),
+        Math.min(255, Math.round(lg * FACE_SHADE[0])),
+        Math.min(255, Math.round(lb * FACE_SHADE[0])),
+      );
+    }
+    // -Y Bottom (bit 1) — cave ceilings, floating roof undersides, leaf canopies
+    if (mask & 0x02) {
+      const col = botSlot & 15;
+      const row = botSlot >> 4;
+      const u0 = col / 16 + ATLAS_INSET;
+      const u1 = (col + 1) / 16 - ATLAS_INSET;
+      const v1 = 1 - row / 16 - ATLAS_INSET;
+      const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+      this.pushQuad(
+        x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
+        u0, v0, u1, v1,
+        Math.min(255, Math.round(lr * FACE_SHADE[1])),
+        Math.min(255, Math.round(lg * FACE_SHADE[1])),
+        Math.min(255, Math.round(lb * FACE_SHADE[1])),
+      );
+    }
+    if (mask & 0x3c) {
+      const col = sideSlot & 15;
+      const row = sideSlot >> 4;
+      const u0 = col / 16 + ATLAS_INSET;
+      const u1 = (col + 1) / 16 - ATLAS_INSET;
+      const v1 = 1 - row / 16 - ATLAS_INSET;
+      const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+      // +X East (bit 2)
+      if (mask & 0x04) {
+        this.pushQuad(
+          x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1,
+          u0, v0, u1, v1,
+          Math.min(255, Math.round(lr * FACE_SHADE[2])),
+          Math.min(255, Math.round(lg * FACE_SHADE[2])),
+          Math.min(255, Math.round(lb * FACE_SHADE[2])),
+        );
+      }
+      // -X West (bit 3)
+      if (mask & 0x08) {
+        this.pushQuad(
+          x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0,
+          u0, v0, u1, v1,
+          Math.min(255, Math.round(lr * FACE_SHADE[3])),
+          Math.min(255, Math.round(lg * FACE_SHADE[3])),
+          Math.min(255, Math.round(lb * FACE_SHADE[3])),
+        );
+      }
+      // +Z South (bit 4)
+      if (mask & 0x10) {
+        this.pushQuad(
+          x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
+          u0, v0, u1, v1,
+          Math.min(255, Math.round(lr * FACE_SHADE[4])),
+          Math.min(255, Math.round(lg * FACE_SHADE[4])),
+          Math.min(255, Math.round(lb * FACE_SHADE[4])),
+        );
+      }
+      // -Z North (bit 5)
+      if (mask & 0x20) {
+        this.pushQuad(
+          x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0,
+          u0, v0, u1, v1,
+          Math.min(255, Math.round(lr * FACE_SHADE[5])),
+          Math.min(255, Math.round(lg * FACE_SHADE[5])),
+          Math.min(255, Math.round(lb * FACE_SHADE[5])),
+        );
+      }
+    }
+  }
+
+  toGeometry(): THREE.BufferGeometry {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos.subarray(0, this.vCount * 3), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(this.uv.subarray(0, this.vCount * 2), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.col.subarray(0, this.vCount * 3), 3, true));
+    geo.setIndex(new THREE.BufferAttribute(this.idx.subarray(0, this.iCount), 1));
+    geo.computeVertexNormals();
+    return geo;
+  }
+}
+
+function canvasToPixels(src: HTMLCanvasElement | ImageBitmap): Uint8ClampedArray {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
-  const ctx = c.getContext('2d');
-  if (!ctx) return new Uint8ClampedArray(512 * 512 * 4);
-  ctx.drawImage(drawable, 0, 0, 512, 512);
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(src, 0, 0);
   return ctx.getImageData(0, 0, 512, 512).data;
 }
 
-async function fetchBitmapOrError(url: string): Promise<{ ok: true; bitmap: ImageBitmap } | { ok: false; msg: string; code: number }> {
+async function fetchBitmapOrError(
+  url: string,
+): Promise<{ ok: true; bitmap: ImageBitmap } | { ok: false; msg: string; code: number }> {
   try {
     const res = await fetch(url, { mode: 'cors', cache: 'default' });
     if (!res.ok) {
-      let detail = `HTTP ${res.status}`;
+      let msg = `HTTP ${res.status}`;
       try {
         const j = (await res.json()) as { msg?: string };
-        if (j?.msg) detail = j.msg;
+        if (j?.msg) msg = j.msg;
       } catch {
-        // ignore non-JSON error
+        // ignore non-JSON body
       }
-      return { ok: false, msg: detail, code: res.status };
+      return { ok: false, msg, code: res.status };
     }
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
@@ -176,7 +383,7 @@ function makeTextPillTexture(
   ctx.textAlign = 'center';
   ctx.fillStyle = online ? '#f8faf9' : '#cbd5e1';
   ctx.font = '700 30px "JetBrains Mono", monospace';
-  ctx.fillText(text, c.width / 2, subText ? y0 + 38 : y0 + 38);
+  ctx.fillText(text, c.width / 2, y0 + 38);
 
   if (subText) {
     ctx.fillStyle = '#94a39c';
@@ -210,7 +417,7 @@ function makeFallbackHeadTexture(name: string, accentHex: string): THREE.CanvasT
   return tex;
 }
 
-function disposeObject3D(group: THREE.Group) {
+function disposeObject3D(group: THREE.Group, preserveTex?: THREE.Texture | null) {
   while (group.children.length > 0) {
     const ch = group.children[0];
     group.remove(ch);
@@ -220,7 +427,7 @@ function disposeObject3D(group: THREE.Group) {
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
       for (const mat of mats) {
         const sm = mat as THREE.SpriteMaterial & { map?: THREE.Texture | null };
-        if (sm.map) sm.map.dispose();
+        if (sm.map && sm.map !== preserveTex) sm.map.dispose();
         mat.dispose();
       }
     });
@@ -267,11 +474,16 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     loadingCount: number;
     errorMsg: string | null;
     synthRelief: boolean;
-  }>({ loadingCount: 0, errorMsg: null, synthRelief: false });
+    hasMojangTex: boolean;
+  }>({ loadingCount: 0, errorMsg: null, synthRelief: false, hasMojangTex: false });
   const [meshVer, setMeshVer] = useState(0);
 
+  const meshCacheRef = useRef<Map<string, PatchState>>(new Map());
   const bundleCacheRef = useRef<Map<string, BundleState>>(new Map());
   const headTexCacheRef = useRef<Map<string, THREE.Texture>>(new Map());
+  const atlasTexRef = useRef<THREE.Texture | null>(null);
+  const hasMojangAtlasRef = useRef(false);
+  const legacyBackendRef = useRef(false);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -280,7 +492,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   const worldGroupRef = useRef<THREE.Group | null>(null);
   const overlayGroupRef = useRef<THREE.Group | null>(null);
   const reticleGroupRef = useRef<THREE.Group | null>(null);
-  const solidMeshRef = useRef<THREE.Mesh | null>(null);
+  const pickMeshesRef = useRef<{ mesh: THREE.Mesh; isCutout: boolean }[]>([]);
   const pickTargetsRef = useRef<{ object: THREE.Object3D; kind: 'player' | 'waypoint'; payload: unknown }[]>([]);
   const rebuildTimerRef = useRef<number | null>(null);
 
@@ -289,49 +501,200 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
   const sampleTerrainYRef = useRef<(wx: number, wz: number) => number>(() => 64);
 
-  // Flush cached tiles when Flush Blocks completes
+  // Initialize crisp pixel-art atlas texture immediately + stream official Mojang textures when online
+  useEffect(() => {
+    if (!atlasTexRef.current) {
+      const fbCanvas = buildFallbackVoxelAtlasCanvas();
+      const fbTex = new THREE.CanvasTexture(fbCanvas);
+      fbTex.magFilter = THREE.NearestFilter;
+      fbTex.minFilter = THREE.NearestFilter;
+      fbTex.generateMipmaps = false;
+      fbTex.colorSpace = THREE.SRGBColorSpace;
+      fbTex.needsUpdate = true;
+      atlasTexRef.current = fbTex;
+    }
+
+    if (mode !== 'real' || !apiUrl || apiUrl === 'offline://cached') {
+      hasMojangAtlasRef.current = false;
+      return;
+    }
+
+    let cancelled = false;
+    const atlasUrl = buildMapAtlasUrl(apiUrl, token);
+    fetch(atlasUrl, { mode: 'cors', cache: 'force-cache' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Atlas unavailable');
+        const blob = await res.blob();
+        const bmp = await createImageBitmap(blob);
+        if (cancelled) {
+          bmp.close();
+          return;
+        }
+        const c = document.createElement('canvas');
+        c.width = bmp.width;
+        c.height = bmp.height;
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(bmp, 0, 0);
+        bmp.close();
+
+        const nextTex = new THREE.CanvasTexture(c);
+        nextTex.magFilter = THREE.NearestFilter;
+        nextTex.minFilter = THREE.NearestFilter;
+        nextTex.generateMipmaps = false;
+        nextTex.colorSpace = THREE.SRGBColorSpace;
+        nextTex.needsUpdate = true;
+
+        const old = atlasTexRef.current;
+        atlasTexRef.current = nextTex;
+        hasMojangAtlasRef.current = true;
+        if (old && old !== nextTex) old.dispose();
+        setMeshVer((v) => v + 1);
+      })
+      .catch(() => {
+        // Silently keep crisp procedural pixel-art fallback
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, apiUrl, token]);
+
+  // Flush cached meshes/tiles when Flush Blocks completes
   useEffect(() => {
     if (flushSeq === 0) return;
-    for (const k of Array.from(bundleCacheRef.current.keys())) {
-      if (k.startsWith(`live:${dimension}:`)) {
-        bundleCacheRef.current.delete(k);
-      }
+    for (const k of Array.from(meshCacheRef.current.keys())) {
+      if (k.startsWith(`live:${dimension}:`)) meshCacheRef.current.delete(k);
     }
+    for (const k of Array.from(bundleCacheRef.current.keys())) {
+      if (k.startsWith(`live:${dimension}:`)) bundleCacheRef.current.delete(k);
+    }
+    legacyBackendRef.current = false;
     setMeshVer((v) => v + 1);
   }, [flushSeq, dimension]);
 
   const recomputeStatus = useCallback(() => {
-    const x0 = buildOrigin.x - HALF_WINDOW;
-    const x1 = buildOrigin.x + HALF_WINDOW;
-    const z0 = buildOrigin.z - HALF_WINDOW;
-    const z1 = buildOrigin.z + HALF_WINDOW;
-    const minRx = Math.floor(x0 / 512);
-    const maxRx = Math.floor(x1 / 512);
-    const minRz = Math.floor(z0 / 512);
-    const maxRz = Math.floor(z1 / 512);
-
     let loadingCount = 0;
     let firstErr: string | null = null;
     let synth = false;
 
-    for (let rz = minRz; rz <= maxRz; rz += 1) {
-      for (let rx = minRx; rx <= maxRx; rx += 1) {
-        const rev = regionSet.get(`${rx},${rz}`);
-        if (rev === undefined && regionSet.size > 0) continue;
-        if (regionSet.size === 0 && mode !== 'demo') continue;
-        const key =
-          mode === 'demo'
-            ? `demo:${source}:${dimension}:${rx},${rz}`
-            : `${source}:${dimension}:${rx},${rz}:${rev ?? 0}`;
-        const entry = bundleCacheRef.current.get(key);
-        if (entry?.status === 'loading') loadingCount += 1;
-        else if (entry?.status === 'error' && !firstErr) firstErr = entry.msg;
-        else if (entry?.status === 'ready' && entry.data.synthesizedHeight) synth = true;
+    if (!legacyBackendRef.current) {
+      const minPx = Math.floor((buildOrigin.x - HALF_WINDOW) / 64);
+      const maxPx = Math.floor((buildOrigin.x + HALF_WINDOW - 1) / 64);
+      const minPz = Math.floor((buildOrigin.z - HALF_WINDOW) / 64);
+      const maxPz = Math.floor((buildOrigin.z + HALF_WINDOW - 1) / 64);
+
+      for (let pz = minPz; pz <= maxPz; pz += 1) {
+        for (let px = minPx; px <= maxPx; px += 1) {
+          const rx = px >> 3;
+          const rz = pz >> 3;
+          const rev = regionSet.get(`${rx},${rz}`);
+          if (rev === undefined && regionSet.size > 0) continue;
+          if (regionSet.size === 0 && mode !== 'demo') continue;
+          const key =
+            mode === 'demo'
+              ? `demo:${source}:${dimension}:${px},${pz}`
+              : `${source}:${dimension}:${px},${pz}:${rev ?? 0}`;
+          const entry = meshCacheRef.current.get(key);
+          if (entry?.status === 'loading') loadingCount += 1;
+          else if (entry?.status === 'error' && !firstErr) firstErr = entry.msg;
+        }
       }
+    } else {
+      const minRx = Math.floor((buildOrigin.x - HALF_WINDOW) / 512);
+      const maxRx = Math.floor((buildOrigin.x + HALF_WINDOW - 1) / 512);
+      const minRz = Math.floor((buildOrigin.z - HALF_WINDOW) / 512);
+      const maxRz = Math.floor((buildOrigin.z + HALF_WINDOW - 1) / 512);
+      for (let rz = minRz; rz <= maxRz; rz += 1) {
+        for (let rx = minRx; rx <= maxRx; rx += 1) {
+          const rev = regionSet.get(`${rx},${rz}`);
+          if (rev === undefined && regionSet.size > 0) continue;
+          const key = `${source}:${dimension}:${rx},${rz}:${rev ?? 0}`;
+          const entry = bundleCacheRef.current.get(key);
+          if (entry?.status === 'loading') loadingCount += 1;
+          else if (entry?.status === 'error' && !firstErr) firstErr = entry.msg;
+          else if (entry?.status === 'ready' && entry.data.synthesizedHeight) synth = true;
+        }
+      }
+      synth = true;
     }
-    setTileStatus({ loadingCount, errorMsg: firstErr, synthRelief: synth });
+
+    setTileStatus({
+      loadingCount,
+      errorMsg: firstErr,
+      synthRelief: synth,
+      hasMojangTex: hasMojangAtlasRef.current,
+    });
   }, [buildOrigin, regionSet, mode, source, dimension]);
 
+  const ensureVoxelPatch = useCallback(
+    (px: number, pz: number, rev: number): PatchState | null => {
+      const key =
+        mode === 'demo'
+          ? `demo:${source}:${dimension}:${px},${pz}`
+          : `${source}:${dimension}:${px},${pz}:${rev}`;
+      const existing = meshCacheRef.current.get(key);
+      if (existing) return existing;
+
+      if (meshCacheRef.current.size > 48) {
+        const fk = meshCacheRef.current.keys().next().value;
+        if (fk) meshCacheRef.current.delete(fk);
+      }
+
+      if (mode === 'demo') {
+        const data = generateDemoVoxelPatch(dimension, px, pz, source);
+        const entry: PatchState = { status: 'ready', data };
+        meshCacheRef.current.set(key, entry);
+        return entry;
+      }
+
+      if (!apiUrl || apiUrl === 'offline://cached') return null;
+
+      meshCacheRef.current.set(key, { status: 'loading' });
+      const meshUrl = buildMapMeshUrl(apiUrl, token, { dim: dimension, px, pz, source, rev });
+
+      fetch(meshUrl, { mode: 'cors', cache: 'default' })
+        .then(async (res) => {
+          if (res.status === 404 || res.status === 405) {
+            legacyBackendRef.current = true;
+            meshCacheRef.current.set(key, { status: 'legacy' });
+            setMeshVer((v) => v + 1);
+            recomputeStatus();
+            return;
+          }
+          if (!res.ok) {
+            let errMsg = `HTTP ${res.status}`;
+            try {
+              const j = (await res.json()) as { msg?: string };
+              if (j?.msg) errMsg = j.msg;
+            } catch {
+              // ignore non-JSON body
+            }
+            meshCacheRef.current.set(key, { status: 'error', msg: errMsg });
+            setMeshVer((v) => v + 1);
+            recomputeStatus();
+            return;
+          }
+          const buf = await res.arrayBuffer();
+          const data = await parseVoxelPatchBuffer(buf);
+          meshCacheRef.current.set(key, { status: 'ready', data });
+          setMeshVer((v) => v + 1);
+          recomputeStatus();
+        })
+        .catch((err) => {
+          meshCacheRef.current.set(key, {
+            status: 'error',
+            msg: err instanceof Error ? err.message : 'Failed to load 3D voxel chunk',
+          });
+          setMeshVer((v) => v + 1);
+          recomputeStatus();
+        });
+
+      return meshCacheRef.current.get(key) ?? null;
+    },
+    [mode, source, dimension, apiUrl, token, recomputeStatus],
+  );
+
+  // Legacy 2D-heightmap fallback only for old pre-v9 Colab sessions
   const ensureRegionBundle = useCallback(
     (rx: number, rz: number, rev: number): BundleState | null => {
       const key =
@@ -340,40 +703,26 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
           : `${source}:${dimension}:${rx},${rz}:${rev}`;
       const existing = bundleCacheRef.current.get(key);
       if (existing) return existing;
-
-      if (bundleCacheRef.current.size > 48) {
-        const fk = bundleCacheRef.current.keys().next().value;
-        if (fk) bundleCacheRef.current.delete(fk);
-      }
-
       if (mode === 'demo') {
-        const cCanvas = renderDemoRegionTileCanvas(dimension, rx, rz, source);
-        const hCanvas = renderDemoRegionHeightCanvas(dimension, rx, rz, source);
         const entry: BundleState = {
           status: 'ready',
           data: {
-            colorPixels: canvasToPixels(cCanvas),
-            heightPixels: canvasToPixels(hCanvas),
+            colorPixels: canvasToPixels(renderDemoRegionTileCanvas(dimension, rx, rz, source)),
+            heightPixels: canvasToPixels(renderDemoRegionHeightCanvas(dimension, rx, rz, source)),
             synthesizedHeight: false,
           },
         };
         bundleCacheRef.current.set(key, entry);
         return entry;
       }
-
       if (!apiUrl || apiUrl === 'offline://cached') return null;
 
       bundleCacheRef.current.set(key, { status: 'loading' });
       const cUrl = buildMapTileUrl(apiUrl, token, { dim: dimension, rx, rz, source, rev });
       const hUrl = buildMapHeightUrl(apiUrl, token, { dim: dimension, rx, rz, source, rev });
-
       Promise.all([fetchBitmapOrError(cUrl), fetchBitmapOrError(hUrl)]).then(([cRes, hRes]) => {
         if (!cRes.ok) {
-          bundleCacheRef.current.set(key, {
-            status: 'error',
-            msg: cRes.msg,
-            code: cRes.code,
-          });
+          bundleCacheRef.current.set(key, { status: 'error', msg: cRes.msg, code: cRes.code });
           setMeshVer((v) => v + 1);
           recomputeStatus();
           return;
@@ -385,9 +734,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         if (hRes.ok) {
           heightPixels = canvasToPixels(hRes.bitmap);
           hRes.bitmap.close();
-        } else {
-          synth = true;
-        }
+        } else synth = true;
         bundleCacheRef.current.set(key, {
           status: 'ready',
           data: { colorPixels, heightPixels, synthesizedHeight: synth },
@@ -395,7 +742,6 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         setMeshVer((v) => v + 1);
         recomputeStatus();
       });
-
       return bundleCacheRef.current.get(key) ?? null;
     },
     [mode, source, dimension, apiUrl, token, recomputeStatus],
@@ -430,21 +776,21 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
     const atm = DIM_ATMOSPHERE[dimension];
     scene.background = new THREE.Color(atm.sky);
-    scene.fog = new THREE.FogExp2(atm.fog, 0.0042);
+    scene.fog = new THREE.FogExp2(atm.fog, 0.0036);
 
     const w = container.clientWidth || 640;
     const h = container.clientHeight || 480;
-    const camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 1, 1400);
-    camera.position.set(buildOrigin.x - 86, 152, buildOrigin.z + 96);
+    const camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 0.35, 1400);
+    camera.position.set(buildOrigin.x - 68, 128, buildOrigin.z + 74);
     cameraRef.current = camera;
 
-    const hemi = new THREE.HemisphereLight(atm.ambient, atm.ground, 1.05);
+    const hemi = new THREE.HemisphereLight(atm.ambient, atm.ground, 1.12);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(atm.sun, 1.15);
-    sun.position.set(160, 260, 110);
+    sun.position.set(150, 240, 105);
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0x94d2bd, 0.35);
-    fill.position.set(-140, 120, -120);
+    const fill = new THREE.DirectionalLight(0x9be2cc, 0.42);
+    fill.position.set(-140, 110, -110);
     scene.add(fill);
 
     const worldGroup = new THREE.Group();
@@ -460,12 +806,12 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 24;
-    controls.maxDistance = 360;
-    controls.maxPolarAngle = Math.PI * 0.465; // prevent dipping below bedrock plane
-    controls.minPolarAngle = 0.14;
+    controls.minDistance = 3; // Zoom cleanly inside cave mouths, under trees & up to hut doors!
+    controls.maxDistance = 380;
+    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.minPolarAngle = 0.12;
     controls.screenSpacePanning = false;
-    controls.target.set(buildOrigin.x, 66, buildOrigin.z);
+    controls.target.set(buildOrigin.x, 65, buildOrigin.z);
     controls.update();
     controlsRef.current = controls;
 
@@ -508,9 +854,13 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       if (rebuildTimerRef.current !== null) window.clearTimeout(rebuildTimerRef.current);
       ro.disconnect();
       controls.dispose();
-      disposeObject3D(worldGroup);
-      disposeObject3D(overlayGroup);
-      disposeObject3D(reticleGroup);
+      disposeObject3D(worldGroup, atlasTexRef.current);
+      disposeObject3D(overlayGroup, atlasTexRef.current);
+      disposeObject3D(reticleGroup, atlasTexRef.current);
+      if (atlasTexRef.current) {
+        atlasTexRef.current.dispose();
+        atlasTexRef.current = null;
+      }
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -522,58 +872,42 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       worldGroupRef.current = null;
       overlayGroupRef.current = null;
       reticleGroupRef.current = null;
-      solidMeshRef.current = null;
+      pickMeshesRef.current = [];
     };
   }, []);
 
-  // Update Three.js touch-drag mode (1-finger orbit vs 1-finger pan) for phone friendliness
+  // Touch drag mode (1-finger orbit vs 1-finger pan)
   useEffect(() => {
     const controls = controlsRef.current;
     if (!controls) return;
     if (touchMode === 'pan') {
-      controls.touches = {
-        ONE: THREE.TOUCH.PAN,
-        TWO: THREE.TOUCH.DOLLY_ROTATE,
-      };
-      controls.mouseButtons = {
-        LEFT: THREE.MOUSE.PAN,
-        MIDDLE: THREE.MOUSE.DOLLY,
-        RIGHT: THREE.MOUSE.ROTATE,
-      };
+      controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+      controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
     } else {
-      controls.touches = {
-        ONE: THREE.TOUCH.ROTATE,
-        TWO: THREE.TOUCH.DOLLY_PAN,
-      };
-      controls.mouseButtons = {
-        LEFT: THREE.MOUSE.ROTATE,
-        MIDDLE: THREE.MOUSE.DOLLY,
-        RIGHT: THREE.MOUSE.PAN,
-      };
+      controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+      controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
     }
   }, [touchMode]);
 
-  // Update atmosphere colors cleanly when dimension changes
   useEffect(() => {
     const scene = sceneRef.current;
     if (!scene) return;
     const atm = DIM_ATMOSPHERE[dimension];
     scene.background = new THREE.Color(atm.sky);
-    scene.fog = new THREE.FogExp2(atm.fog, 0.0042);
+    scene.fog = new THREE.FogExp2(atm.fog, 0.0036);
   }, [dimension]);
 
-  // Camera goal jumps (initial center, Switch Dimension, Track player, Waypoint click, Reset Tilt)
   useEffect(() => {
     if (!cameraGoal || !cameraRef.current || !controlsRef.current) return;
     const controls = controlsRef.current;
     const camera = cameraRef.current;
-    const ty = sampleTerrainYRef.current(cameraGoal.x, cameraGoal.z);
+    const ty = cameraGoal.y ?? sampleTerrainYRef.current(cameraGoal.x, cameraGoal.z);
     const oldTarget = controls.target.clone();
     const offset = camera.position.clone().sub(oldTarget);
     if (cameraGoal.distance) {
       offset.set(-cameraGoal.distance * 0.65, cameraGoal.distance * 0.72, cameraGoal.distance * 0.65);
-    } else if (offset.length() < 20) {
-      offset.set(-80, 92, 80);
+    } else if (offset.length() < 12) {
+      offset.set(-56, 62, 56);
     }
     controls.target.set(cameraGoal.x, ty, cameraGoal.z);
     camera.position.copy(controls.target).add(offset);
@@ -581,7 +915,6 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     setBuildOrigin({ x: Math.round(cameraGoal.x), z: Math.round(cameraGoal.z) });
   }, [cameraGoal]);
 
-  // Smoothly track followed player
   useEffect(() => {
     if (!followPlayerName || !cameraRef.current || !controlsRef.current) return;
     const targetPlayer = dimPlayers.find((p) => p.name === followPlayerName);
@@ -603,7 +936,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     );
   }, [followPlayerName, dimPlayers]);
 
-  // Build 1:1 3D Voxel Block-Column Terrain Mesh from Color + Elevation region tiles
+  // Build Hollow Exposed-Voxel 3D World Mesh (ZERO air pillars, textured slabs/stairs/trees/caves/huts!)
   useEffect(() => {
     const worldGroup = worldGroupRef.current;
     if (!worldGroup) return;
@@ -612,34 +945,249 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     const maxWx = buildOrigin.x + HALF_WINDOW;
     const minWz = buildOrigin.z - HALF_WINDOW;
     const maxWz = buildOrigin.z + HALF_WINDOW;
-    const span = HALF_WINDOW * 2;
 
+    if (!legacyBackendRef.current) {
+      const minPx = Math.floor(minWx / 64);
+      const maxPx = Math.floor((maxWx - 1) / 64);
+      const minPz = Math.floor(minWz / 64);
+      const maxPz = Math.floor((maxWz - 1) / 64);
+
+      const loadedPatches: DecodedVoxelPatch[] = [];
+      for (let pz = minPz; pz <= maxPz; pz += 1) {
+        for (let px = minPx; px <= maxPx; px += 1) {
+          const rx = px >> 3;
+          const rz = pz >> 3;
+          const rev = regionSet.get(`${rx},${rz}`);
+          if (rev === undefined && regionSet.size > 0) continue;
+          if (regionSet.size === 0 && mode !== 'demo') continue;
+          const st = ensureVoxelPatch(px, pz, rev ?? 0);
+          if (st?.status === 'ready') loadedPatches.push(st.data);
+        }
+      }
+      recomputeStatus();
+
+      if (!legacyBackendRef.current) {
+        const solidB = new MeshBufferBuilder(8192);
+        const cutoutB = new MeshBufferBuilder(4096);
+        const waterB = new MeshBufferBuilder(2048);
+        const colTopMap = new Map<number, number>();
+
+        for (const p of loadedPatches) {
+          const baseX = p.px * 64;
+          const baseZ = p.pz * 64;
+          for (let i = 0; i < p.count; i += 1) {
+            const wx = baseX + p.lx[i];
+            const wz = baseZ + p.lz[i];
+            if (wx < minWx || wx >= maxWx || wz < minWz || wz >= maxWz) continue;
+
+            const wy = p.y[i];
+            const mat = getVoxelMaterial(p.mat[i]);
+            const fmask = p.mask[i];
+            const isTopHalf = (fmask & 0x40) !== 0;
+            const lightB = p.light[i];
+            const sky = (lightB >> 4) & 0x0f;
+            const blk = lightB & 0x0f;
+
+            // Update surface estimator cleanly for ground/camera defaults
+            if (mat.shape !== 'plant') {
+              const key = ((wx - minWx) << 10) | (wz - minWz);
+              const curTop = colTopMap.get(key);
+              if (curTop === undefined || wy + 1 > curTop) colTopMap.set(key, wy + 1);
+            }
+
+            // Smooth Sky + Torch illumination modulation
+            const bri = mat.emissive
+              ? 1.0
+              : Math.min(1.0, 0.34 + Math.max(sky / 15, (blk / 15) * 0.94) * 0.66);
+            const warm = !mat.emissive && blk >= 4 && blk > sky * 0.65 ? (blk - 3) / 12 : 0;
+            const lr = Math.min(255, Math.round(255 * bri * (1 + warm * 0.14)));
+            const lg = Math.min(255, Math.round(255 * bri * (1 + warm * 0.03)));
+            const lb = Math.max(0, Math.round(255 * bri * (1 - warm * 0.16)));
+
+            if (mat.shape === 'water') {
+              waterB.pushBox(
+                wx, wy, wz, wx + 1, wy + 0.875, wz + 1,
+                fmask & 0x3f,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+              continue;
+            }
+
+            if (mat.shape === 'plant') {
+              const col = mat.topSlot & 15;
+              const row = mat.topSlot >> 4;
+              const u0 = col / 16 + ATLAS_INSET;
+              const u1 = (col + 1) / 16 - ATLAS_INSET;
+              const v1 = 1 - row / 16 - ATLAS_INSET;
+              const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+              cutoutB.pushQuad(
+                wx + 0.14, wy, wz + 0.14,
+                wx + 0.86, wy, wz + 0.86,
+                wx + 0.86, wy + 0.92, wz + 0.86,
+                wx + 0.14, wy + 0.92, wz + 0.14,
+                u0, v0, u1, v1, lr, lg, lb,
+              );
+              cutoutB.pushQuad(
+                wx + 0.86, wy, wz + 0.14,
+                wx + 0.14, wy, wz + 0.86,
+                wx + 0.14, wy + 0.92, wz + 0.86,
+                wx + 0.86, wy + 0.92, wz + 0.14,
+                u0, v0, u1, v1, lr, lg, lb,
+              );
+              continue;
+            }
+
+            const targetB = mat.shape === 'cutout_cube' ? cutoutB : solidB;
+
+            if (mat.shape === 'slab') {
+              const y0 = isTopHalf ? wy + 0.5 : wy;
+              const y1 = isTopHalf ? wy + 1.0 : wy + 0.5;
+              targetB.pushBox(
+                wx, y0, wz, wx + 1, y1, wz + 1,
+                (fmask & 0x3f) | 0x03,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+            } else if (mat.shape === 'stair') {
+              // Base half + raised rear step half -> classic Minecraft roof step & hollow underside!
+              targetB.pushBox(
+                wx, wy, wz, wx + 1, wy + 0.5, wz + 1,
+                0x3f,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+              targetB.pushBox(
+                wx, wy + 0.5, wz + 0.48, wx + 1, wy + 1.0, wz + 1,
+                0x3f,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+            } else if (mat.shape === 'fence') {
+              targetB.pushBox(
+                wx + 0.34, wy, wz + 0.34, wx + 0.66, wy + 1.0, wz + 0.66,
+                0x3f,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+            } else if (mat.shape === 'carpet') {
+              targetB.pushBox(
+                wx, wy, wz, wx + 1, wy + 0.08, wz + 1,
+                0x3f,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+            } else if (mat.shape === 'farmland') {
+              targetB.pushBox(
+                wx, wy, wz, wx + 1, wy + 0.9375, wz + 1,
+                (fmask & 0x3f) | 0x01,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+            } else {
+              targetB.pushBox(
+                wx, wy, wz, wx + 1, wy + 1, wz + 1,
+                fmask & 0x3f,
+                mat.topSlot, mat.sideSlot, mat.botSlot,
+                lr, lg, lb,
+              );
+            }
+          }
+        }
+
+        sampleTerrainYRef.current = (wx: number, wz: number) => {
+          const gx = Math.floor(wx) - minWx;
+          const gz = Math.floor(wz) - minWz;
+          if (gx >= 0 && gx < HALF_WINDOW * 2 && gz >= 0 && gz < HALF_WINDOW * 2) {
+            const top = colTopMap.get((gx << 10) | gz);
+            if (top !== undefined) return top;
+          }
+          return 65;
+        };
+
+        disposeObject3D(worldGroup, atlasTexRef.current);
+        pickMeshesRef.current = [];
+        const atlasTex = atlasTexRef.current;
+
+        if (solidB.iCount > 0) {
+          const geo = solidB.toGeometry();
+          const mat = new THREE.MeshLambertMaterial({
+            map: atlasTex ?? undefined,
+            vertexColors: true,
+          });
+          const mesh = new THREE.Mesh(geo, mat);
+          worldGroup.add(mesh);
+          pickMeshesRef.current.push({ mesh, isCutout: false });
+        }
+
+        if (cutoutB.iCount > 0) {
+          const geo = cutoutB.toGeometry();
+          const mat = new THREE.MeshLambertMaterial({
+            map: atlasTex ?? undefined,
+            vertexColors: true,
+            alphaTest: 0.42,
+            side: THREE.DoubleSide,
+          });
+          const mesh = new THREE.Mesh(geo, mat);
+          worldGroup.add(mesh);
+          pickMeshesRef.current.push({ mesh, isCutout: true });
+        }
+
+        if (waterB.iCount > 0) {
+          const geo = waterB.toGeometry();
+          const mat = new THREE.MeshLambertMaterial({
+            map: atlasTex ?? undefined,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.78,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+          });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.renderOrder = 2;
+          worldGroup.add(mesh);
+        }
+
+        if (showGrid) {
+          const span = HALF_WINDOW * 2;
+          const gridHelper = new THREE.GridHelper(span, Math.floor(span / 16), 0x2dd4bf, 0x1e3a34);
+          gridHelper.position.set(
+            Math.floor(buildOrigin.x / 16) * 16,
+            62.05,
+            Math.floor(buildOrigin.z / 16) * 16,
+          );
+          const gm = gridHelper.material as THREE.Material;
+          gm.transparent = true;
+          gm.opacity = 0.22;
+          worldGroup.add(gridHelper);
+        }
+        return;
+      }
+    }
+
+    // Backwards-compatible legacy 2.5D heightmap fallback (pre-v9 Colab session)
+    const span = HALF_WINDOW * 2;
     const minRx = Math.floor(minWx / 512);
     const maxRx = Math.floor((maxWx - 1) / 512);
     const minRz = Math.floor(minWz / 512);
     const maxRz = Math.floor((maxWz - 1) / 512);
-
     const tileMap = new Map<string, RegionPixelBundle>();
     for (let rz = minRz; rz <= maxRz; rz += 1) {
       for (let rx = minRx; rx <= maxRx; rx += 1) {
         const rev = regionSet.get(`${rx},${rz}`);
         if (rev === undefined && regionSet.size > 0) continue;
-        if (regionSet.size === 0 && mode !== 'demo') continue;
         const bundle = ensureRegionBundle(rx, rz, rev ?? 0);
-        if (bundle && bundle.status === 'ready') {
-          tileMap.set(`${rx},${rz}`, bundle.data);
-        }
+        if (bundle && bundle.status === 'ready') tileMap.set(`${rx},${rz}`, bundle.data);
       }
     }
     recomputeStatus();
+    disposeObject3D(worldGroup, atlasTexRef.current);
+    pickMeshesRef.current = [];
 
-    const N = span * span;
-    const heights = new Float32Array(N);
-    const waterTop = new Float32Array(N);
-    const waterMask = new Uint8Array(N);
-    const validMask = new Uint8Array(N);
-    const rgbs = new Uint8Array(N * 3);
-
+    const heights = new Float32Array(span * span);
+    const validMask = new Uint8Array(span * span);
+    const waterMask = new Uint8Array(span * span);
+    const rgbs = new Uint8Array(span * span * 3);
     for (let gz = 0; gz < span; gz += 1) {
       const wz = minWz + gz;
       const rz = Math.floor(wz / 512);
@@ -651,266 +1199,43 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         if (!bundle) continue;
         const px = ((wx % 512) + 512) % 512;
         const p4 = ((pz << 9) | px) << 2;
-        const alpha = bundle.colorPixels[p4 + 3];
-        if (alpha === 0) continue;
-
-        const r = bundle.colorPixels[p4];
-        const g = bundle.colorPixels[p4 + 1];
-        const b = bundle.colorPixels[p4 + 2];
+        if (bundle.colorPixels[p4 + 3] === 0) continue;
         const ci = gz * span + gx;
         validMask[ci] = 1;
-        rgbs[ci * 3] = r;
-        rgbs[ci * 3 + 1] = g;
-        rgbs[ci * 3 + 2] = b;
-
+        rgbs[ci * 3] = bundle.colorPixels[p4];
+        rgbs[ci * 3 + 1] = bundle.colorPixels[p4 + 1];
+        rgbs[ci * 3 + 2] = bundle.colorPixels[p4 + 2];
         if (bundle.heightPixels && bundle.heightPixels[p4 + 3] > 0) {
           const yRaw = ((bundle.heightPixels[p4] << 8) | bundle.heightPixels[p4 + 1]) - 128;
           const wd = bundle.heightPixels[p4 + 2];
-          if (wd > 0) {
-            waterMask[ci] = 1;
-            waterTop[ci] = yRaw + 0.85;
-            heights[ci] = yRaw - Math.max(1, Math.min(12, Math.round(wd * 0.55)));
-          } else {
-            heights[ci] = yRaw + 1;
-          }
+          waterMask[ci] = wd > 0 ? 1 : 0;
+          heights[ci] = yRaw + (wd > 0 ? 0.85 : 1);
         } else {
-          // Pseudo-3D elevation synthesis when backend height tiles aren't available yet
-          const isBlueWater = b > r * 1.45 && b > g * 1.08 && b > 110;
-          if (isBlueWater) {
-            waterMask[ci] = 1;
-            waterTop[ci] = 62.85;
-            heights[ci] = 58;
-          } else {
-            const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-            heights[ci] = Math.round(62 + lum * 18);
-          }
+          heights[ci] = 64;
         }
       }
     }
-
-    sampleTerrainYRef.current = (wx: number, wz: number) => {
-      const gx = Math.floor(wx) - minWx;
-      const gz = Math.floor(wz) - minWz;
-      if (gx >= 0 && gx < span && gz >= 0 && gz < span) {
-        const ci = gz * span + gx;
-        if (validMask[ci]) {
-          return waterMask[ci] ? waterTop[ci] : heights[ci];
-        }
-      }
-      return 64;
-    };
-
-    // Pass 1: count exposed faces for exact typed-array allocation
-    let solidQuads = 0;
-    let waterQuads = 0;
+    const legBuilder = new MeshBufferBuilder(2048);
     for (let gz = 0; gz < span; gz += 1) {
+      const wz = minWz + gz;
       for (let gx = 0; gx < span; gx += 1) {
         const ci = gz * span + gx;
         if (!validMask[ci]) continue;
-        const h = heights[ci];
-        solidQuads += 1; // top face
-        if (gx + 1 >= span || !validMask[ci + 1] || h > heights[ci + 1]) solidQuads += 1;
-        if (gx - 1 < 0 || !validMask[ci - 1] || h > heights[ci - 1]) solidQuads += 1;
-        if (gz + 1 >= span || !validMask[ci + span] || h > heights[ci + span]) solidQuads += 1;
-        if (gz - 1 < 0 || !validMask[ci - span] || h > heights[ci - span]) solidQuads += 1;
-        if (waterMask[ci]) waterQuads += 1;
+        const wx = minWx + gx;
+        legBuilder.pushBox(
+          wx, heights[ci] - 1, wz, wx + 1, heights[ci], wz + 1,
+          0x3f, 0, 0, 0,
+          rgbs[ci * 3], rgbs[ci * 3 + 1], rgbs[ci * 3 + 2],
+        );
       }
     }
-
-    disposeObject3D(worldGroup);
-    solidMeshRef.current = null;
-
-    if (solidQuads > 0) {
-      const posArr = new Float32Array(solidQuads * 4 * 3);
-      const colArr = new Uint8Array(solidQuads * 4 * 3);
-      const idxArr = new Uint32Array(solidQuads * 6);
-      let vOff = 0;
-      let iOff = 0;
-
-      const emitQuad = (
-        x0: number, y0: number, z0: number,
-        x1: number, y1: number, z1: number,
-        x2: number, y2: number, z2: number,
-        x3: number, y3: number, z3: number,
-        cr: number, cg: number, cb: number,
-        shade: number,
-      ) => {
-        const vb = vOff * 3;
-        posArr[vb] = x0; posArr[vb + 1] = y0; posArr[vb + 2] = z0;
-        posArr[vb + 3] = x1; posArr[vb + 4] = y1; posArr[vb + 5] = z1;
-        posArr[vb + 6] = x2; posArr[vb + 7] = y2; posArr[vb + 8] = z2;
-        posArr[vb + 9] = x3; posArr[vb + 10] = y3; posArr[vb + 11] = z3;
-
-        const sr = Math.min(255, Math.round(cr * shade));
-        const sg = Math.min(255, Math.round(cg * shade));
-        const sb = Math.min(255, Math.round(cb * shade));
-        for (let k = 0; k < 4; k += 1) {
-          colArr[vb + k * 3] = sr;
-          colArr[vb + k * 3 + 1] = sg;
-          colArr[vb + k * 3 + 2] = sb;
-        }
-        idxArr[iOff] = vOff;
-        idxArr[iOff + 1] = vOff + 1;
-        idxArr[iOff + 2] = vOff + 2;
-        idxArr[iOff + 3] = vOff;
-        idxArr[iOff + 4] = vOff + 2;
-        idxArr[iOff + 5] = vOff + 3;
-        vOff += 4;
-        iOff += 6;
-      };
-
-      for (let gz = 0; gz < span; gz += 1) {
-        const wz = minWz + gz;
-        for (let gx = 0; gx < span; gx += 1) {
-          const ci = gz * span + gx;
-          if (!validMask[ci]) continue;
-          const wx = minWx + gx;
-          const h = heights[ci];
-          const isWaterBed = waterMask[ci] === 1;
-          const r = isWaterBed ? Math.round(rgbs[ci * 3] * 0.72 + 24) : rgbs[ci * 3];
-          const g = isWaterBed ? Math.round(rgbs[ci * 3 + 1] * 0.78 + 20) : rgbs[ci * 3 + 1];
-          const b = isWaterBed ? Math.round(rgbs[ci * 3 + 2] * 0.65 + 16) : rgbs[ci * 3 + 2];
-
-          // Top (+Y)
-          emitQuad(
-            wx, h, wz + 1,
-            wx + 1, h, wz + 1,
-            wx + 1, h, wz,
-            wx, h, wz,
-            r, g, b,
-            1.0,
-          );
-
-          // Side walls (+X, -X, +Z, -Z) down to neighbor or clean diorama base skirt
-          const eastH = gx + 1 < span && validMask[ci + 1] ? heights[ci + 1] : Math.max(h - 10, 48);
-          if (h > eastH) {
-            const yb = Math.max(eastH, h - 42);
-            emitQuad(
-              wx + 1, yb, wz + 1,
-              wx + 1, yb, wz,
-              wx + 1, h, wz,
-              wx + 1, h, wz + 1,
-              r, g, b,
-              0.84,
-            );
-          }
-
-          const westH = gx - 1 >= 0 && validMask[ci - 1] ? heights[ci - 1] : Math.max(h - 10, 48);
-          if (h > westH) {
-            const yb = Math.max(westH, h - 42);
-            emitQuad(
-              wx, yb, wz,
-              wx, yb, wz + 1,
-              wx, h, wz + 1,
-              wx, h, wz,
-              r, g, b,
-              0.80,
-            );
-          }
-
-          const southH = gz + 1 < span && validMask[ci + span] ? heights[ci + span] : Math.max(h - 10, 48);
-          if (h > southH) {
-            const yb = Math.max(southH, h - 42);
-            emitQuad(
-              wx, yb, wz + 1,
-              wx + 1, yb, wz + 1,
-              wx + 1, h, wz + 1,
-              wx, h, wz + 1,
-              r, g, b,
-              0.72,
-            );
-          }
-
-          const northH = gz - 1 >= 0 && validMask[ci - span] ? heights[ci - span] : Math.max(h - 10, 48);
-          if (h > northH) {
-            const yb = Math.max(northH, h - 42);
-            emitQuad(
-              wx + 1, yb, wz,
-              wx, yb, wz,
-              wx, h, wz,
-              wx + 1, h, wz,
-              r, g, b,
-              0.76,
-            );
-          }
-        }
-      }
-
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3, true));
-      geo.setIndex(new THREE.BufferAttribute(idxArr, 1));
-      geo.computeVertexNormals();
-
-      const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-      const solidMesh = new THREE.Mesh(geo, mat);
-      worldGroup.add(solidMesh);
-      solidMeshRef.current = solidMesh;
-    }
-
-    if (waterQuads > 0) {
-      const wPos = new Float32Array(waterQuads * 4 * 3);
-      const wCol = new Uint8Array(waterQuads * 4 * 3);
-      const wIdx = new Uint32Array(waterQuads * 6);
-      let vOff = 0;
-      let iOff = 0;
-
-      for (let gz = 0; gz < span; gz += 1) {
-        const wz = minWz + gz;
-        for (let gx = 0; gx < span; gx += 1) {
-          const ci = gz * span + gx;
-          if (!validMask[ci] || !waterMask[ci]) continue;
-          const wx = minWx + gx;
-          const wy = waterTop[ci];
-          const r = rgbs[ci * 3];
-          const g = rgbs[ci * 3 + 1];
-          const b = rgbs[ci * 3 + 2];
-          const vb = vOff * 3;
-          wPos[vb] = wx; wPos[vb + 1] = wy; wPos[vb + 2] = wz + 1;
-          wPos[vb + 3] = wx + 1; wPos[vb + 4] = wy; wPos[vb + 5] = wz + 1;
-          wPos[vb + 6] = wx + 1; wPos[vb + 7] = wy; wPos[vb + 8] = wz;
-          wPos[vb + 9] = wx; wPos[vb + 10] = wy; wPos[vb + 11] = wz;
-          for (let k = 0; k < 4; k += 1) {
-            wCol[vb + k * 3] = r;
-            wCol[vb + k * 3 + 1] = g;
-            wCol[vb + k * 3 + 2] = b;
-          }
-          wIdx[iOff] = vOff;
-          wIdx[iOff + 1] = vOff + 1;
-          wIdx[iOff + 2] = vOff + 2;
-          wIdx[iOff + 3] = vOff;
-          wIdx[iOff + 4] = vOff + 2;
-          wIdx[iOff + 5] = vOff + 3;
-          vOff += 4;
-          iOff += 6;
-        }
-      }
-      const wGeo = new THREE.BufferGeometry();
-      wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
-      wGeo.setAttribute('color', new THREE.BufferAttribute(wCol, 3, true));
-      wGeo.setIndex(new THREE.BufferAttribute(wIdx, 1));
-      wGeo.computeVertexNormals();
-      const wMat = new THREE.MeshLambertMaterial({
-        vertexColors: true,
-        transparent: true,
-        opacity: 0.74,
-      });
-      const wMesh = new THREE.Mesh(wGeo, wMat);
-      worldGroup.add(wMesh);
-    }
-
-    // Subtle Chunk Grid Overlay when showGrid is ON
-    if (showGrid) {
-      const gridHelper = new THREE.GridHelper(span, Math.floor(span / 16), 0x2dd4bf, 0x1e3a34);
-      gridHelper.position.set(
-        Math.floor(buildOrigin.x / 16) * 16,
-        62.1,
-        Math.floor(buildOrigin.z / 16) * 16,
+    if (legBuilder.iCount > 0) {
+      const mesh = new THREE.Mesh(
+        legBuilder.toGeometry(),
+        new THREE.MeshLambertMaterial({ vertexColors: true }),
       );
-      const gm = gridHelper.material as THREE.Material;
-      gm.transparent = true;
-      gm.opacity = 0.25;
-      worldGroup.add(gridHelper);
+      worldGroup.add(mesh);
+      pickMeshesRef.current.push({ mesh, isCutout: false });
     }
   }, [
     buildOrigin,
@@ -921,20 +1246,20 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     regionSet,
     meshVer,
     showGrid,
+    ensureVoxelPatch,
     ensureRegionBundle,
     recomputeStatus,
   ]);
 
-  // Build 3D Overlays: Player Heads, Trails, Waypoints, Beds/Deaths, Ledger Pins
+  // 3D Overlays: Player Trails, Waypoints, Beds/Deaths, Ledger Pins, Player Heads
   useEffect(() => {
     const overlayGroup = overlayGroupRef.current;
     if (!overlayGroup) return;
-    disposeObject3D(overlayGroup);
+    disposeObject3D(overlayGroup, atlasTexRef.current);
     pickTargetsRef.current = [];
 
     const sampleY = sampleTerrainYRef.current;
 
-    // 1. Player Trails (3D Elevation Polylines)
     if (showTrails && trails) {
       for (const [playerKey, pts] of Object.entries(trails)) {
         if (hiddenTrailPlayers[playerKey]) continue;
@@ -946,7 +1271,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         const isFocus = !highlightedPlayer || highlightedPlayer === playerKey;
         const verts: number[] = [];
         for (const pt of dimPts) {
-          const py = Math.max(pt.y, sampleY(pt.x, pt.z)) + 0.75;
+          const py = Number.isFinite(pt.y) ? pt.y + 0.45 : sampleY(pt.x, pt.z) + 0.5;
           verts.push(pt.x + 0.5, py, pt.z + 0.5);
         }
         const geo = new THREE.BufferGeometry();
@@ -960,70 +1285,71 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       }
     }
 
-    // 2. Waypoints (3D Light Pillars + Floating Diamond Pin)
     if (showWaypoints) {
       for (const wp of dimWaypoints) {
-        const wy = Math.max(wp.y, sampleY(wp.x, wp.z));
+        const wy = Number.isFinite(wp.y) ? wp.y : sampleY(wp.x, wp.z);
         const wpCol = new THREE.Color(wp.color || '#f59e0b');
-        const beamGeo = new THREE.CylinderGeometry(0.28, 0.28, 22, 10);
-        const beamMat = new THREE.MeshBasicMaterial({
-          color: wpCol,
-          transparent: true,
-          opacity: 0.42,
-        });
-        const beam = new THREE.Mesh(beamGeo, beamMat);
-        beam.position.set(wp.x + 0.5, wy + 11, wp.z + 0.5);
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.24, 0.24, 18, 10),
+          new THREE.MeshBasicMaterial({ color: wpCol, transparent: true, opacity: 0.45 }),
+        );
+        beam.position.set(wp.x + 0.5, wy + 9, wp.z + 0.5);
         overlayGroup.add(beam);
 
-        const diaGeo = new THREE.OctahedronGeometry(1.6, 0);
-        const diaMat = new THREE.MeshLambertMaterial({ color: wpCol, emissive: wpCol, emissiveIntensity: 0.45 });
-        const dia = new THREE.Mesh(diaGeo, diaMat);
-        dia.position.set(wp.x + 0.5, wy + 23, wp.z + 0.5);
+        const dia = new THREE.Mesh(
+          new THREE.OctahedronGeometry(1.45, 0),
+          new THREE.MeshLambertMaterial({ color: wpCol, emissive: wpCol, emissiveIntensity: 0.45 }),
+        );
+        dia.position.set(wp.x + 0.5, wy + 19, wp.z + 0.5);
         overlayGroup.add(dia);
         pickTargetsRef.current.push({ object: dia, kind: 'waypoint', payload: wp });
 
-        const tex = makeTextPillTexture(wp.name, `(${Math.round(wp.x)}, ${Math.round(wp.y)}, ${Math.round(wp.z)})`, wp.color || '#f59e0b', true);
+        const tex = makeTextPillTexture(
+          wp.name,
+          `(${Math.round(wp.x)}, ${Math.round(wp.y)}, ${Math.round(wp.z)})`,
+          wp.color || '#f59e0b',
+          true,
+        );
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-        sp.scale.set(18, 4.5, 1);
-        sp.position.set(wp.x + 0.5, wy + 27.5, wp.z + 0.5);
+        sp.scale.set(17, 4.2, 1);
+        sp.position.set(wp.x + 0.5, wy + 23.2, wp.z + 0.5);
         sp.renderOrder = 20;
         overlayGroup.add(sp);
       }
     }
 
-    // 3. Beds & Deaths
     if (showBedsDeaths) {
       for (const pl of allPlayers) {
         if (pl.spawn_pos && normalizeMapDimension(pl.spawn_pos.dimension) === dimension) {
           const sx = pl.spawn_pos.x;
           const sz = pl.spawn_pos.z;
-          const sy = Math.max(pl.spawn_pos.y, sampleY(sx, sz)) + 2;
-          const bedGeo = new THREE.BoxGeometry(1.4, 0.9, 2.2);
-          const bedMat = new THREE.MeshLambertMaterial({ color: 0x059669 });
-          const bed = new THREE.Mesh(bedGeo, bedMat);
+          const sy = Number.isFinite(pl.spawn_pos.y) ? pl.spawn_pos.y + 0.6 : sampleY(sx, sz);
+          const bed = new THREE.Mesh(
+            new THREE.BoxGeometry(1.1, 0.65, 1.8),
+            new THREE.MeshLambertMaterial({ color: 0x059669 }),
+          );
           bed.position.set(sx + 0.5, sy, sz + 0.5);
           overlayGroup.add(bed);
         }
         if (pl.death_pos && normalizeMapDimension(pl.death_pos.dimension) === dimension) {
           const dx = pl.death_pos.x;
           const dz = pl.death_pos.z;
-          const dy = Math.max(pl.death_pos.y, sampleY(dx, dz)) + 3;
+          const dy = Number.isFinite(pl.death_pos.y) ? pl.death_pos.y + 2.5 : sampleY(dx, dz) + 2;
           const tex = makeTextPillTexture(`✕ ${pl.name}`, 'Death', '#fb7185', false);
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-          sp.scale.set(16, 4, 1);
-          sp.position.set(dx + 0.5, dy + 4, dz + 0.5);
+          sp.scale.set(15, 3.8, 1);
+          sp.position.set(dx + 0.5, dy + 3.2, dz + 0.5);
           sp.renderOrder = 18;
           overlayGroup.add(sp);
         }
       }
     }
 
-    // 4. Ledger Pins
     for (const ev of dimLedgerEvents) {
-      const ey = Math.max(ev.y, sampleY(ev.x, ev.z)) + 1.4;
+      const ey = (Number.isFinite(ev.y) ? ev.y : sampleY(ev.x, ev.z)) + 1.1;
       const isBreak = ev.action.includes('break') || ev.action.includes('kill') || ev.action.includes('remove');
       const dot = new THREE.Mesh(
-        new THREE.SphereGeometry(0.65, 8, 8),
+        new THREE.SphereGeometry(0.5, 8, 8),
         new THREE.MeshBasicMaterial({
           color: ev.rolled_back ? 0x94a3b8 : isBreak ? 0xf43f5e : 0x38bdf8,
         }),
@@ -1032,19 +1358,15 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       overlayGroup.add(dot);
     }
 
-    // 5. Player 3D Beacons + Heads + Floating Coordinate Tag
     for (const pl of dimPlayers) {
-      const baseY = Math.max(pl.y, sampleY(pl.x, pl.z));
-      const stemMat = new THREE.MeshBasicMaterial({
-        color: pl.color,
-        transparent: true,
-        opacity: pl.online ? 0.8 : 0.4,
-      });
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 11, 8), stemMat);
-      stem.position.set(pl.x + 0.5, baseY + 5.5, pl.z + 0.5);
+      const baseY = Number.isFinite(pl.y) ? pl.y : sampleY(pl.x, pl.z);
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 9.5, 8),
+        new THREE.MeshBasicMaterial({ color: pl.color, transparent: true, opacity: pl.online ? 0.8 : 0.4 }),
+      );
+      stem.position.set(pl.x + 0.5, baseY + 4.75, pl.z + 0.5);
       overlayGroup.add(stem);
 
-      // Head avatar billboard
       const url = getPlayerHeadUrl(pl.name, pl.bedrock);
       let headTex = url ? headTexCacheRef.current.get(url) : undefined;
       if (!headTex) {
@@ -1061,18 +1383,14 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
               setMeshVer((v) => v + 1);
             },
             undefined,
-            () => {
-              // keep fallback texture
-            },
+            () => {},
           );
         }
       }
-      const headSprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: headTex, transparent: true }),
-      );
-      const sz = pl.online ? 5.2 : 4.0;
+      const headSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: headTex, transparent: true }));
+      const sz = pl.online ? 4.6 : 3.6;
       headSprite.scale.set(sz, sz, 1);
-      headSprite.position.set(pl.x + 0.5, baseY + 12.5, pl.z + 0.5);
+      headSprite.position.set(pl.x + 0.5, baseY + 11, pl.z + 0.5);
       headSprite.renderOrder = 22;
       overlayGroup.add(headSprite);
       pickTargetsRef.current.push({ object: headSprite, kind: 'player', payload: pl });
@@ -1086,8 +1404,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       const tagSprite = new THREE.Sprite(
         new THREE.SpriteMaterial({ map: tagTex, transparent: true, depthTest: false }),
       );
-      tagSprite.scale.set(20, 5, 1);
-      tagSprite.position.set(pl.x + 0.5, baseY + 18, pl.z + 0.5);
+      tagSprite.scale.set(18.5, 4.6, 1);
+      tagSprite.position.set(pl.x + 0.5, baseY + 15.8, pl.z + 0.5);
       tagSprite.renderOrder = 25;
       overlayGroup.add(tagSprite);
       pickTargetsRef.current.push({ object: tagSprite, kind: 'player', payload: pl });
@@ -1107,26 +1425,23 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     meshVer,
   ]);
 
-  // 3D Wireframe Cube Reticle for Selected Block
+  // Selected Voxel Wireframe Reticle (highlights exact 3D cube X, Y, Z)
   useEffect(() => {
     const reticle = reticleGroupRef.current;
     if (!reticle) return;
-    disposeObject3D(reticle);
+    disposeObject3D(reticle, atlasTexRef.current);
     if (!selectedCoord) return;
 
     const ry = (selectedCoord.y ?? sampleTerrainYRef.current(selectedCoord.x, selectedCoord.z) - 1) + 0.5;
-    const box = new THREE.BoxGeometry(1.12, 1.12, 1.12);
+    const box = new THREE.BoxGeometry(1.06, 1.06, 1.06);
     const edges = new THREE.EdgesGeometry(box);
     box.dispose();
-    const wire = new THREE.LineSegments(
-      edges,
-      new THREE.LineBasicMaterial({ color: 0x2dd4bf }),
-    );
+    const wire = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x2dd4bf }));
     wire.position.set(selectedCoord.x + 0.5, ry, selectedCoord.z + 0.5);
     reticle.add(wire);
   }, [selectedCoord]);
 
-  // Pointer click / hover raycast on 3D blocks + markers
+  // Pointer raycasting against solid + cutout voxels (exact 3D x, y, z inside caves & huts!)
   const downPosRef = useRef<{ x: number; y: number } | null>(null);
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
   const ndc = useMemo(() => new THREE.Vector2(), []);
@@ -1142,8 +1457,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     raycaster.setFromCamera(ndc, camera);
 
     if (pickTargetsRef.current.length > 0) {
-      const targetObjs = pickTargetsRef.current.map((t) => t.object);
-      const markerHits = raycaster.intersectObjects(targetObjs, false);
+      const markerHits = raycaster.intersectObjects(
+        pickTargetsRef.current.map((t) => t.object),
+        false,
+      );
       if (markerHits.length > 0) {
         const hitObj = markerHits[0].object;
         const entry = pickTargetsRef.current.find((t) => t.object === hitObj);
@@ -1151,14 +1468,28 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       }
     }
 
-    if (solidMeshRef.current) {
-      const hits = raycaster.intersectObject(solidMeshRef.current, false);
+    if (pickMeshesRef.current.length > 0) {
+      const objs = pickMeshesRef.current.map((m) => m.mesh);
+      const hits = raycaster.intersectObjects(objs, false);
       if (hits.length > 0) {
         const h = hits[0];
+        const info = pickMeshesRef.current.find((m) => m.mesh === h.object);
+        if (info?.isCutout) {
+          const dir = raycaster.ray.direction;
+          return {
+            type: 'block' as const,
+            x: Math.floor(h.point.x + dir.x * 0.04),
+            y: Math.floor(h.point.y + dir.y * 0.04),
+            z: Math.floor(h.point.z + dir.z * 0.04),
+          };
+        }
         const norm = h.face?.normal ?? new THREE.Vector3(0, 1, 0);
-        const bx = Math.floor(h.point.x - norm.x * 0.05);
-        const bz = Math.floor(h.point.z - norm.z * 0.05);
-        return { type: 'block' as const, x: bx, z: bz };
+        return {
+          type: 'block' as const,
+          x: Math.floor(h.point.x - norm.x * 0.05),
+          y: Math.floor(h.point.y - norm.y * 0.05),
+          z: Math.floor(h.point.z - norm.z * 0.05),
+        };
       }
     }
     return null;
@@ -1169,7 +1500,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     const camera = cameraRef.current;
     if (!controls || !camera) return;
     const t = controls.target;
-    camera.position.set(t.x - 86, t.y + 84, t.z + 86);
+    camera.position.set(t.x - 68, t.y + 64, t.z + 68);
     controls.update();
   };
 
@@ -1178,7 +1509,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     const camera = cameraRef.current;
     if (!controls || !camera) return;
     const t = controls.target;
-    camera.position.set(t.x, t.y + 155, t.z + 14);
+    camera.position.set(t.x, t.y + 135, t.z + 10);
     controls.update();
   };
 
@@ -1205,7 +1536,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         if (e.pointerType !== 'mouse') return;
         const hit = raycastWorld(e.clientX, e.clientY);
         if (hit && hit.type === 'block') {
-          onHoverWorld({ x: hit.x, z: hit.z });
+          onHoverWorld({ x: hit.x, y: hit.y, z: hit.z });
         } else if (!hit) {
           onHoverWorld(null);
         }
@@ -1222,7 +1553,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         } else if (hit.type === 'waypoint') {
           onSelectWaypoint(hit.payload as WorldMap3DWaypoint);
         } else if (hit.type === 'block') {
-          onInspectBlock(hit.x, hit.z);
+          onInspectBlock(hit.x, hit.z, hit.y);
         }
       }}
     >
@@ -1271,7 +1602,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
             const camera = cameraRef.current;
             if (controls && camera) {
               controls.target.set(0, 66, 0);
-              camera.position.set(-86, 152, 96);
+              camera.position.set(-68, 128, 74);
               controls.update();
             }
             setBuildOrigin({ x: 0, z: 0 });
@@ -1284,38 +1615,45 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         </button>
       </div>
 
-      {/* Loading / Diagnostic / Legacy Colab Pill */}
-      {(tileStatus.loadingCount > 0 || tileStatus.errorMsg || tileStatus.synthRelief) && (
+      {/* Loading / Texture / Legacy Diagnostic Pill */}
+      {(tileStatus.loadingCount > 0 || tileStatus.errorMsg || tileStatus.synthRelief || tileStatus.hasMojangTex) && (
         <div className="pointer-events-auto absolute bottom-3 right-3 max-w-[min(90vw,340px)] z-10 flex flex-col items-end gap-1.5">
+          {tileStatus.hasMojangTex && tileStatus.loadingCount === 0 && !tileStatus.errorMsg && (
+            <div className="rounded-xl border border-emerald-400/25 bg-[#0b110f]/82 backdrop-blur-md px-2.5 py-1 text-[10.5px] font-mono text-emerald-300/90 shadow-lg">
+              MC 26.3 Textures · Hollow Voxel Mesh
+            </div>
+          )}
           {tileStatus.loadingCount > 0 && (
             <div className="inline-flex items-center gap-1.5 rounded-xl border border-teal-400/35 bg-[#0b110f]/90 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-teal-200 shadow-lg">
               <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-400" />
-              <span>Streaming 3D terrain chunks...</span>
+              <span>Streaming 3D hollow voxel chunks...</span>
             </div>
           )}
           {tileStatus.errorMsg && (
             <div className="rounded-xl border border-rose-500/40 bg-rose-950/90 backdrop-blur-md px-3 py-2 text-[11px] text-rose-200 shadow-lg space-y-1">
               <div className="font-bold flex items-center gap-1.5">
                 <AlertTriangle className="h-3.5 w-3.5 text-rose-400 shrink-0" />
-                <span>3D / Tile Load Issue ({formatDimension(dimension)})</span>
+                <span>3D Chunk Issue ({formatDimension(dimension)})</span>
               </div>
               <div className="text-[10.5px] opacity-90">{tileStatus.errorMsg}</div>
               <button
                 type="button"
                 onClick={() => {
+                  meshCacheRef.current.clear();
                   bundleCacheRef.current.clear();
+                  legacyBackendRef.current = false;
                   setMeshVer((v) => v + 1);
                 }}
                 className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] font-bold"
               >
                 <RefreshCw className="h-3 w-3" />
-                <span>Retry Tiles</span>
+                <span>Retry Voxels</span>
               </button>
             </div>
           )}
           {tileStatus.synthRelief && !tileStatus.errorMsg && (
             <div className="rounded-xl border border-amber-500/35 bg-amber-950/88 backdrop-blur-md px-2.5 py-1.5 text-[10.5px] text-amber-200 shadow-lg">
-              Synthesized 3D relief — re-run updated <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.ipynb</code> in Colab for exact block Y heights.
+              Legacy 2.5D fallback — restart updated <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.ipynb</code> in Colab for hollow 3D caves, trees &amp; real Minecraft textures.
             </div>
           )}
         </div>

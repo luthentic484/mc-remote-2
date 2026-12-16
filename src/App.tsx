@@ -1909,13 +1909,14 @@ export default function App() {
                       void loadRadar(syncLive, { flush, source: useSrc });
                     }
                   }}
-                  onInspectBlock={async ({ dim, x, z, source: reqSrc }) => {
+                  onInspectBlock={async ({ dim, x, y, z, source: reqSrc }) => {
                     if (connection.mode === 'demo' || connection.apiUrl === 'offline://cached') {
                       return getDemoMapBlock(dim, x, z, reqSrc);
                     }
                     return fetchMapBlock(connection.apiUrl, connection.token, {
                       dim,
                       x,
+                      y,
                       z,
                       source: reqSrc,
                     });

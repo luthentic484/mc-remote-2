@@ -1,5 +1,6 @@
 import type { MapBlockInfo, MapSource } from '../types/server';
 import { blockToChunk, blockToRegion, formatMcId, type MapDimension } from './playerFormat';
+import type { DecodedVoxelPatch } from './voxelMaterials';
 
 interface SampledBlock {
   blockId: string;
@@ -368,5 +369,137 @@ export function getDemoMapBlock(
     color: `#${toHex(s.rgb[0])}${toHex(s.rgb[1])}${toHex(s.rgb[2])}`,
     chunk: [blockToChunk(bx), blockToChunk(bz)],
     region: [blockToRegion(bx), blockToRegion(bz)],
+  };
+}
+
+/** Generate a hollow 3D exposed-voxel demo patch with trees, fishing hut, shore pier roof, and cave entrance. */
+export function generateDemoVoxelPatch(
+  dim: MapDimension,
+  px: number,
+  pz: number,
+  source: MapSource = 'live',
+): DecodedVoxelPatch {
+  const x0 = px * 64;
+  const z0 = pz * 64;
+  const lxs: number[] = [];
+  const lzs: number[] = [];
+  const ys: number[] = [];
+  const mats: number[] = [];
+  const masks: number[] = [];
+  const lights: number[] = [];
+
+  const pushVox = (wx: number, wy: number, wz: number, mat: number, mask = 0x3f, light = 0xf0) => {
+    lxs.push(wx - x0);
+    lzs.push(wz - z0);
+    ys.push(wy);
+    mats.push(mat);
+    masks.push(mask);
+    lights.push(light);
+  };
+
+  for (let lz = 0; lz < 64; lz += 1) {
+    const wz = z0 + lz;
+    for (let lx = 0; lx < 64; lx += 1) {
+      const wx = x0 + lx;
+      const s = sampleDemoSurfaceBlock(dim, wx, wz, source);
+      if (s.blockId === 'minecraft:void_air') continue;
+
+      if (s.waterDepth > 0) {
+        const bedY = s.y - Math.max(2, Math.min(10, Math.round(s.waterDepth * 0.5)));
+        pushVox(wx, bedY, wz, 21, 0x3f, 0xa0); // sand seabed visible beneath water
+        pushVox(wx, s.y, wz, 30, 0x01, 0xf0); // water surface top
+        continue;
+      }
+
+      const groundMat =
+        dim === 'the_end'
+          ? s.blockId.includes('obsidian')
+            ? 32
+            : 132
+          : dim === 'the_nether'
+            ? s.blockId.includes('nether_bricks')
+              ? 123
+              : s.blockId.includes('crimson')
+                ? 124
+                : 122
+            : s.blockId.includes('sand')
+              ? 21
+              : s.blockId.includes('cobble')
+                ? 10
+                : s.blockId.includes('farmland')
+                  ? 5
+                  : s.blockId.includes('dirt_path')
+                    ? 4
+                    : s.blockId.includes('stone')
+                      ? 9
+                      : 1;
+
+      const baseLight = dim === 'the_nether' ? 0x66 : 0xf0;
+      pushVox(wx, s.y, wz, groundMat, 0x3f, baseLight);
+
+      if (s.blockId.includes('wheat')) {
+        pushVox(wx, s.y + 1, wz, 72, 0x3f, 0xf0);
+      } else if (dim === 'overworld' && groundMat === 1 && hash2D(wx, wz, 4242) > 0.88) {
+        pushVox(wx, s.y + 1, wz, hash2D(wx, wz, 99) > 0.5 ? 64 : 70, 0x3f, 0xf0);
+      }
+
+      // Hollow demo birch trees every ~11 blocks in forested bands
+      if (
+        dim === 'overworld' &&
+        groundMat === 1 &&
+        Math.abs(wx % 11) === 4 &&
+        Math.abs(wz % 11) === 4 &&
+        hash2D(wx, wz, 771) > 0.35
+      ) {
+        for (let ty = 1; ty <= 4; ty += 1) {
+          pushVox(wx, s.y + ty, wz, 36, 0x3f, 0xb0); // hollow birch trunk!
+        }
+        for (let dz = -2; dz <= 2; dz += 1) {
+          for (let dx = -2; dx <= 2; dx += 1) {
+            const cx = wx + dx;
+            const cz = wz + dz;
+            if (cx < x0 || cx >= x0 + 64 || cz < z0 || cz >= z0 + 64) continue;
+            if (Math.abs(dx) === 2 && Math.abs(dz) === 2) continue;
+            pushVox(cx, s.y + 4, cz, 54, 0x3f, 0xe0);
+            if (Math.abs(dx) <= 1 && Math.abs(dz) <= 1) {
+              pushVox(cx, s.y + 5, cz, 54, 0x3f, 0xf0);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Hollow shoreline Fishing Hut + Pier Roof near (12..22, 18..28) in Overworld patch (0,0)
+  if (dim === 'overworld' && px === 0 && pz === 0) {
+    for (let x = 14; x <= 20; x += 1) {
+      for (let z = 20; z <= 25; z += 1) {
+        const floorY = 64;
+        pushVox(x, floorY, z, 35, 0x3f, 0xa8); // floor planks
+        const onEdge = x === 14 || x === 20 || z === 20 || z === 25;
+        const isDoor = z === 20 && (x === 17 || x === 18);
+        if (onEdge && !isDoor) {
+          for (let wy = 1; wy <= 3; wy += 1) {
+            const isWin = wy === 2 && (x === 16 || x === 19 || z === 22 || z === 23);
+            pushVox(x, floorY + wy, z, isWin ? 81 : 35, 0x3f, 0xb8);
+          }
+        }
+        // Floating pitched stair/slab roof with open doorway & interior air!
+        pushVox(x, floorY + 4, z, 97, 0x3f, 0xf0);
+      }
+    }
+    pushVox(17, 67, 23, 86, 0x3f, 0x4f); // warm hanging lantern inside hut!
+  }
+
+  return {
+    px,
+    pz,
+    count: lxs.length,
+    lx: Uint8Array.from(lxs),
+    lz: Uint8Array.from(lzs),
+    y: Int16Array.from(ys),
+    mat: Uint8Array.from(mats),
+    mask: Uint8Array.from(masks),
+    light: Uint8Array.from(lights),
   };
 }
