@@ -45,6 +45,7 @@ export function trimSnapshotForStorage(snap: CachedServerSnapshot): CachedServer
     ...snap,
     state: {
       ...snap.state,
+      viewer_url: undefined,
       logs: {
         ...snap.state.logs,
         lines: trimmedLines,

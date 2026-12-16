@@ -44,6 +44,7 @@ interface TopActionBarProps {
   relinking?: boolean;
   onRelink?: () => void;
   onOpenBridge: () => void;
+  onLockConsole?: () => void;
   drawerOpen?: boolean;
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
@@ -62,6 +63,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   relinking = false,
   onRelink,
   onOpenBridge,
+  onLockConsole,
   drawerOpen,
   onDrawerOpenChange,
   edgeDragPx = null,
@@ -761,6 +763,19 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                     <span>Bridge</span>
                   </button>
                 </div>
+                {onLockConsole && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onLockConsole();
+                    }}
+                    className="w-full h-9 flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 px-3 text-xs font-bold text-amber-800 dark:text-amber-300"
+                  >
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>Lock Console</span>
+                  </button>
+                )}
               </div>
             </div>
         </div>

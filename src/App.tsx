@@ -17,6 +17,7 @@ import type {
   LedgerResponse,
   MapSource,
   ModSearchHit,
+  PendingHashChallenge,
   PlayerDetailResponse,
   PlayersOverviewResponse,
   RadarResponse,
@@ -31,6 +32,13 @@ import type {
 } from './types/server';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
+  clearSavedBridgeMeta,
+  extractHostLabel,
+  loadSavedBridgeMeta,
+  saveBridgeMeta,
+} from './utils/bridgeStorage';
+import {
+  clearCachedSnapshot,
   formatSnapshotAge,
   loadCachedSnapshot,
   pickNewerSnapshot,
@@ -40,6 +48,7 @@ import {
 import { formatIstDateTime } from './utils/istTime';
 import {
   buildSnapshotDownloadUrl,
+  checkBridgeAuth,
   checkSnapshotDownload,
   fetchLedger,
   fetchMapBlock,
@@ -107,26 +116,6 @@ import { WorldMapTab } from './components/WorldMapTab';
 import { ServerTab } from './components/ServerTab';
 import { BackupsTab } from './components/BackupsTab';
 
-const BRIDGE_STORAGE_KEY = 'mc263_bridge_meta_v1';
-
-function loadSavedBridgeMeta(): SavedBridgeMeta | null {
-  try {
-    const raw = localStorage.getItem(BRIDGE_STORAGE_KEY);
-    if (!raw) return null;
-    return JSON.parse(raw) as SavedBridgeMeta;
-  } catch {
-    return null;
-  }
-}
-
-function saveBridgeMeta(meta: SavedBridgeMeta) {
-  try {
-    localStorage.setItem(BRIDGE_STORAGE_KEY, JSON.stringify(meta));
-  } catch {
-    // Ignore storage quota errors
-  }
-}
-
 export default function App() {
   const isBrowserOnline = useOnlineStatus();
   const { theme, toggleTheme } = useTheme();
@@ -135,6 +124,9 @@ export default function App() {
   const [connection, setConnection] = useState<ActiveConnection | null>(null);
   const [showBridgeModal, setShowBridgeModal] = useState(false);
   const [verifyingHash, setVerifyingHash] = useState(false);
+  const [pendingHashChallenge, setPendingHashChallenge] = useState<PendingHashChallenge | null>(
+    null,
+  );
   const [bridgeError, setBridgeError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>('console');
   const [serverSubTab, setServerSubTab] = useState<ServerSubTabId>('mods');
@@ -270,8 +262,10 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Direct URL hash auto-connect (#api=<url>&k=<token>) ONLY after verifying server is live;
-  // reloading offline always stays on the Login + Offline Status Portal.
+  // Direct URL hash gate (#api=<url>&k=<token>):
+  // NEVER auto-enter the console or store bearer tokens in localStorage.
+  // Instead, strip the hash from history immediately, probe role & PIN requirement
+  // into ephemeral React state, and pause at the Security Gate for explicit sign-in.
   useEffect(() => {
     const hashParsed = parseDirectHash(window.location.hash);
     if (hashParsed) {
@@ -282,41 +276,30 @@ export default function App() {
       );
       let cancelled = false;
       setVerifyingHash(true);
+      setBridgeError(null);
       const ctrl = new AbortController();
-      const timeoutId = window.setTimeout(() => ctrl.abort(), 6500);
-      fetchServerState(hashParsed.apiUrl, hashParsed.token, ctrl.signal, consoleLinesRef.current)
-        .then((liveState) => {
+      const timeoutId = window.setTimeout(() => ctrl.abort(), 7000);
+      checkBridgeAuth(hashParsed.apiUrl, hashParsed.token, ctrl.signal)
+        .then((authInfo) => {
           if (cancelled) return;
-          pollingPausedRef.current = false;
-          setStoppedCleanlyBanner(null);
-          setPollError(null);
-          setBridgeError(null);
-          setIsCachedOffline(false);
-          const nowIso = new Date().toISOString();
-          setRealState(liveState);
-          setLastLiveAt(nowIso);
-          persistSnapshotPatch({ state: liveState, recordedAt: nowIso }, hashParsed.apiUrl);
-          const latestMeta = loadSavedBridgeMeta();
-          const updatedMeta: SavedBridgeMeta = {
-            gistId: latestMeta?.gistId ?? '',
+          setPendingHashChallenge({
             apiUrl: hashParsed.apiUrl,
             token: hashParsed.token,
-            webAuthnEnabled: latestMeta?.webAuthnEnabled,
-            webAuthnCredentialId: latestMeta?.webAuthnCredentialId,
-            wrappedPin: latestMeta?.wrappedPin,
-          };
-          setSavedMeta(updatedMeta);
-          saveBridgeMeta(updatedMeta);
-          setConnection({
-            mode: 'real',
-            apiUrl: hashParsed.apiUrl,
-            token: hashParsed.token,
-            gistId: latestMeta?.gistId,
+            role: authInfo.role === 'viewer' ? 'viewer' : 'admin',
+            pinRequired: Boolean(authInfo.pin_required),
+            hostLabel: extractHostLabel(authInfo.host || hashParsed.apiUrl) ?? 'trycloudflare-bridge',
+            serverStatus: authInfo.status,
+            legacyBackend: Boolean(authInfo.legacyFallback),
           });
         })
-        .catch(() => {
+        .catch((err) => {
           if (cancelled) return;
-          setBridgeError('Direct bridge link is offline or expired. Verify with Gist + PIN or start Colab.');
+          const msg = err instanceof Error ? err.message : '';
+          setBridgeError(
+            msg.toLowerCase().includes('unauthorized')
+              ? 'This bridge link token is invalid or has rotated. Use your Secret Gist + Master PIN or copy a fresh link from Colab.'
+              : 'Direct bridge link is offline or unreachable right now. Sign in with Gist + PIN or inspect your last cached snapshot.',
+          );
         })
         .finally(() => {
           window.clearTimeout(timeoutId);
@@ -672,8 +655,8 @@ export default function App() {
     if (metaUpdate) {
       const mergedMeta: SavedBridgeMeta = {
         gistId: metaUpdate.gistId ?? savedMeta?.gistId ?? '',
-        apiUrl: metaUpdate.apiUrl ?? savedMeta?.apiUrl,
-        token: metaUpdate.token ?? savedMeta?.token,
+        lastHostLabel:
+          'lastHostLabel' in metaUpdate ? metaUpdate.lastHostLabel : savedMeta?.lastHostLabel,
         webAuthnEnabled:
           'webAuthnEnabled' in metaUpdate ? metaUpdate.webAuthnEnabled : savedMeta?.webAuthnEnabled,
         webAuthnCredentialId:
@@ -682,23 +665,34 @@ export default function App() {
             : savedMeta?.webAuthnCredentialId,
         wrappedPin: 'wrappedPin' in metaUpdate ? metaUpdate.wrappedPin : savedMeta?.wrappedPin,
       };
-      setSavedMeta(mergedMeta);
-      saveBridgeMeta(mergedMeta);
+      const persisted = mergedMeta.gistId || mergedMeta.wrappedPin ? mergedMeta : null;
+      setSavedMeta(persisted);
+      saveBridgeMeta(persisted);
     }
     const bestSnap = pickNewerSnapshot(cachedSnapshotRef.current, snapshot);
     if (bestSnap?.state && snapshot && bestSnap === snapshot) {
-      persistSnapshotPatch(snapshot, snapshot.apiUrl || savedMeta?.apiUrl);
+      persistSnapshotPatch(snapshot, snapshot.apiUrl);
     }
   };
 
   const handleLockToPortal = () => {
     pollAbortRef.current?.abort();
     pollingPausedRef.current = true;
+    sessionPinRef.current = null;
+    setPendingHashChallenge(null);
     setShowBridgeModal(false);
     setConsoleExpanded(false);
     setPollError(null);
     setIsCachedOffline(false);
     setConnection(null);
+  };
+
+  const handleForgetDevice = () => {
+    clearSavedBridgeMeta();
+    clearCachedSnapshot();
+    setSavedMeta(null);
+    setCachedSnapshotState(null);
+    handleLockToPortal();
   };
 
   const handleConnect = (
@@ -711,6 +705,7 @@ export default function App() {
     if (sessionPin) {
       sessionPinRef.current = sessionPin;
     }
+    setPendingHashChallenge(null);
     pollAbortRef.current?.abort();
     pollingPausedRef.current = conn.apiUrl === 'offline://cached';
     setStoppedCleanlyBanner(null);
@@ -749,8 +744,8 @@ export default function App() {
     if (metaUpdate) {
       const merged: SavedBridgeMeta = {
         gistId: metaUpdate.gistId ?? savedMeta?.gistId ?? '',
-        apiUrl: metaUpdate.apiUrl ?? savedMeta?.apiUrl,
-        token: metaUpdate.token ?? savedMeta?.token,
+        lastHostLabel:
+          'lastHostLabel' in metaUpdate ? metaUpdate.lastHostLabel : savedMeta?.lastHostLabel,
         webAuthnEnabled:
           'webAuthnEnabled' in metaUpdate ? metaUpdate.webAuthnEnabled : savedMeta?.webAuthnEnabled,
         webAuthnCredentialId:
@@ -759,8 +754,9 @@ export default function App() {
             : savedMeta?.webAuthnCredentialId,
         wrappedPin: 'wrappedPin' in metaUpdate ? metaUpdate.wrappedPin : savedMeta?.wrappedPin,
       };
-      setSavedMeta(merged);
-      saveBridgeMeta(merged);
+      const persisted = merged.gistId || merged.wrappedPin ? merged : null;
+      setSavedMeta(persisted);
+      saveBridgeMeta(persisted);
     }
 
     setConnection(conn);
@@ -1175,8 +1171,11 @@ export default function App() {
         gistId,
       };
       setConnection(nextConn);
-      if (savedMeta && endpoint.url !== 'offline://cached' && endpoint.k) {
-        const updated = { ...savedMeta, apiUrl: endpoint.url, token: endpoint.k };
+      if (savedMeta && endpoint.url !== 'offline://cached') {
+        const updated = {
+          ...savedMeta,
+          lastHostLabel: extractHostLabel(endpoint.url) ?? savedMeta.lastHostLabel,
+        };
         setSavedMeta(updated);
         saveBridgeMeta(updated);
       }
@@ -1209,6 +1208,9 @@ export default function App() {
           savedMeta={savedMeta}
           initialError={bridgeError}
           verifyingHash={verifyingHash}
+          pendingHashChallenge={pendingHashChallenge}
+          onDismissHashChallenge={() => setPendingHashChallenge(null)}
+          onForgetDevice={handleForgetDevice}
           theme={theme}
           onToggleTheme={toggleTheme}
           onConnect={handleConnect}
@@ -1257,6 +1259,7 @@ export default function App() {
             setBridgeError(null);
             setShowBridgeModal(true);
           }}
+          onLockConsole={handleLockToPortal}
         />
       )}
 
@@ -1418,6 +1421,7 @@ export default function App() {
               setBridgeError(null);
               setShowBridgeModal(true);
             }}
+            onLockConsole={handleLockToPortal}
           />
         )}
 

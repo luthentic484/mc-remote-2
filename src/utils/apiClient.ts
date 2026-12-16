@@ -1,6 +1,8 @@
 import type {
   ActionName,
   ActionResponse,
+  AuthCheckResponse,
+  AuthVerifyResponse,
   LedgerResponse,
   MapBlockInfo,
   MapSource,
@@ -325,3 +327,90 @@ export const fetchSchedules = (apiUrl: string, token: string) =>
 
 export const postSchedules = (apiUrl: string, token: string, cfg: ScheduleConfig) =>
   postJson<ActionResponse>(apiUrl, token, '/api/schedules', cfg, 'Failed to save schedules');
+
+export class AuthEndpointUnavailableError extends Error {
+  constructor(message = 'Backend does not support PIN verification endpoint yet.') {
+    super(message);
+    this.name = 'AuthEndpointUnavailableError';
+  }
+}
+
+export class AuthPinRejectedError extends Error {
+  status: number;
+  attemptsLeft?: number;
+  retryAfter?: number;
+
+  constructor(message: string, status: number, attemptsLeft?: number, retryAfter?: number) {
+    super(message);
+    this.name = 'AuthPinRejectedError';
+    this.status = status;
+    this.attemptsLeft = attemptsLeft;
+    this.retryAfter = retryAfter;
+  }
+}
+
+/** Probe token role and PIN challenge policy without auto-entering the session. */
+export async function checkBridgeAuth(
+  apiUrl: string,
+  token: string,
+  signal?: AbortSignal,
+): Promise<AuthCheckResponse> {
+  const res = await fetch(buildUrl(apiUrl, '/api/auth/check', token), {
+    cache: 'no-store',
+    signal,
+  });
+  if (res.status === 401 || res.status === 403) {
+    throw new Error('Unauthorized: invalid or expired bridge token.');
+  }
+  if (res.status === 404 || res.status === 405) {
+    const liveState = await fetchServerState(apiUrl, token, signal, 50);
+    const role = liveState.role === 'viewer' ? 'viewer' : 'admin';
+    return {
+      ok: true,
+      role,
+      pin_required: role === 'admin',
+      status: liveState.status,
+      legacyFallback: true,
+    };
+  }
+  return parseJsonOrThrow<AuthCheckResponse>(res, 'Failed to check bridge authentication');
+}
+
+/** Verify APP_MASTER_PIN server-side via HMAC + rate-limited lockout. */
+export async function verifyBridgeMasterPin(
+  apiUrl: string,
+  token: string,
+  pin: string,
+  signal?: AbortSignal,
+): Promise<AuthVerifyResponse> {
+  const res = await fetch(buildUrl(apiUrl, '/api/auth/verify', token), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ pin }),
+    signal,
+  });
+  if (res.status === 404 || res.status === 405) {
+    throw new AuthEndpointUnavailableError();
+  }
+  let body: AuthVerifyResponse | null = null;
+  try {
+    body = (await res.json()) as AuthVerifyResponse;
+  } catch {
+    body = null;
+  }
+  if (res.status === 403 || res.status === 429) {
+    throw new AuthPinRejectedError(
+      body?.msg || (res.status === 429 ? 'Too many failed attempts. Please wait before trying again.' : 'Incorrect Master PIN.'),
+      res.status,
+      body?.attempts_left,
+      body?.retry_after,
+    );
+  }
+  if (res.status === 401) {
+    throw new Error('Unauthorized: invalid or expired bridge token.');
+  }
+  if (!res.ok) {
+    throw new Error(body?.msg || `PIN verification failed (HTTP ${res.status})`);
+  }
+  return body ?? { ok: true };
+}

@@ -2,20 +2,27 @@ import React, { useEffect, useState } from 'react';
 import {
   Activity,
   AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
   Eye,
   EyeOff,
   Fingerprint,
   Github,
+  Globe,
   HardDrive,
   History,
   KeyRound,
+  Layers,
   Link2,
+  Lock,
   Moon,
   Play,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   Terminal,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
@@ -26,8 +33,20 @@ import {
   parseDirectHash,
   sanitizeGistId,
 } from '../utils/cryptoBridge';
-import { fetchServerState } from '../utils/apiClient';
-import type { ActiveConnection, SavedBridgeMeta, ServerState } from '../types/server';
+import {
+  AuthEndpointUnavailableError,
+  AuthPinRejectedError,
+  checkBridgeAuth,
+  fetchServerState,
+  verifyBridgeMasterPin,
+} from '../utils/apiClient';
+import { extractHostLabel } from '../utils/bridgeStorage';
+import type {
+  ActiveConnection,
+  PendingHashChallenge,
+  SavedBridgeMeta,
+  ServerState,
+} from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatSnapshotAge, type CachedServerSnapshot } from '../utils/offlineSnapshotCache';
 import { formatMetric, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
@@ -38,6 +57,9 @@ interface ConnectBridgeCardProps {
   savedMeta: SavedBridgeMeta | null;
   initialError?: string | null;
   verifyingHash?: boolean;
+  pendingHashChallenge?: PendingHashChallenge | null;
+  onDismissHashChallenge?: () => void;
+  onForgetDevice?: () => void;
   theme: ThemeMode;
   onToggleTheme: () => void;
   onConnect: (
@@ -63,7 +85,7 @@ type ArchiveSubTab = 'overview' | 'logs' | 'players';
 
 async function verifyLiveServerState(apiUrl: string, token: string): Promise<ServerState> {
   const ctrl = new AbortController();
-  const t = window.setTimeout(() => ctrl.abort(), 6500);
+  const t = window.setTimeout(() => ctrl.abort(), 7000);
   try {
     return await fetchServerState(apiUrl, token, ctrl.signal, 250);
   } finally {
@@ -71,10 +93,19 @@ async function verifyLiveServerState(apiUrl: string, token: string): Promise<Ser
   }
 }
 
+function maskGistId(gistId: string): string {
+  const clean = gistId.trim();
+  if (clean.length <= 10) return clean;
+  return `${clean.slice(0, 6)}••••${clean.slice(-4)}`;
+}
+
 export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   savedMeta,
   initialError = null,
   verifyingHash = false,
+  pendingHashChallenge = null,
+  onDismissHashChallenge,
+  onForgetDevice,
   theme,
   onToggleTheme,
   onConnect,
@@ -86,12 +117,24 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 }) => {
   const [bridgeTab, setBridgeTab] = useState<BridgeTab>('gist');
   const [gistInput, setGistInput] = useState(savedMeta?.gistId ?? '');
+  const [rememberGist, setRememberGist] = useState<boolean>(Boolean(savedMeta?.gistId ?? true));
   const [pin, setPin] = useState('');
   const [showPin, setShowPin] = useState(false);
 
+  // Security: direct tunnel inputs ALWAYS start empty (never restored from localStorage).
   const [directInput, setDirectInput] = useState('');
-  const [directUrl, setDirectUrl] = useState(savedMeta?.apiUrl ?? '');
-  const [directToken, setDirectToken] = useState(savedMeta?.token ?? '');
+  const [directUrl, setDirectUrl] = useState('');
+  const [directToken, setDirectToken] = useState('');
+  const [showDirectToken, setShowDirectToken] = useState(false);
+  const [directPin, setDirectPin] = useState('');
+  const [showDirectPin, setShowDirectPin] = useState(false);
+
+  // URL hash challenge state (for admin #api=...&k=... verification gate)
+  const [challengePin, setChallengePin] = useState('');
+  const [showChallengePin, setShowChallengePin] = useState(false);
+  const [challengeGistInput, setChallengeGistInput] = useState(savedMeta?.gistId ?? '');
+  const [lockoutRemainingSec, setLockoutRemainingSec] = useState(0);
+  const [capsLockOn, setCapsLockOn] = useState(false);
 
   const [webAuthnEnabled, setWebAuthnEnabled] = useState<boolean>(
     savedMeta?.webAuthnEnabled ?? false,
@@ -109,6 +152,31 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   useEffect(() => {
     setError(initialError);
   }, [initialError]);
+
+  useEffect(() => {
+    if (savedMeta?.gistId && !gistInput) {
+      setGistInput(savedMeta.gistId);
+    }
+    if (savedMeta?.gistId && !challengeGistInput) {
+      setChallengeGistInput(savedMeta.gistId);
+    }
+  }, [savedMeta?.gistId]);
+
+  useEffect(() => {
+    if (pendingHashChallenge) {
+      setError(null);
+      setOfflineNotice(null);
+      setChallengePin('');
+    }
+  }, [pendingHashChallenge]);
+
+  useEffect(() => {
+    if (lockoutRemainingSec <= 0) return;
+    const id = window.setInterval(() => {
+      setLockoutRemainingSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [lockoutRemainingSec]);
 
   useEffect(() => {
     let active = true;
@@ -135,6 +203,14 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   }, []);
 
   const sanitizedPreview = sanitizeGistId(gistInput);
+
+  const handleCapsCheck = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    try {
+      setCapsLockOn(e.getModifierState('CapsLock'));
+    } catch {
+      // ignore unsupported browsers
+    }
+  };
 
   const registerWebAuthnCredential = async (): Promise<string | undefined> => {
     if (webAuthnSupport !== 'available') return savedMeta?.webAuthnCredentialId;
@@ -175,9 +251,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   const handleBiometricUnlock = async () => {
     if (
       !savedMeta?.webAuthnCredentialId ||
-      (!savedMeta?.gistId && (!savedMeta?.apiUrl || !savedMeta?.token))
+      !savedMeta?.gistId ||
+      !savedMeta?.wrappedPin
     ) {
-      setError('No saved endpoint found for biometric unlock. Connect once with Gist + PIN first.');
+      setError('No saved vault passkey found. Sign in once with Secret Gist + PIN to enable biometrics.');
       return;
     }
     setError(null);
@@ -197,100 +274,138 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
         },
       });
     } catch {
-      setError('Biometric verification canceled or blocked in this context. Use Master PIN below.');
+      setError('Biometric verification canceled or blocked in this context. Enter Master PIN below.');
       setLoading(false);
       return;
     }
 
     try {
-      if (savedMeta.gistId && savedMeta.wrappedPin) {
-        const pinEnv = await decryptGistEnvelope(
-          savedMeta.wrappedPin,
-          `${savedMeta.webAuthnCredentialId}:${savedMeta.gistId}`,
-        );
-        const unlockedPin = pinEnv.k;
-        const { endpoint, snapshot } = await fetchGistAndDecrypt(savedMeta.gistId, unlockedPin);
-        const epMeta =
-          endpoint.url !== 'offline://cached' && endpoint.k
-            ? { apiUrl: endpoint.url, token: endpoint.k }
-            : undefined;
+      const pinEnv = await decryptGistEnvelope(
+        savedMeta.wrappedPin,
+        `${savedMeta.webAuthnCredentialId}:${savedMeta.gistId}`,
+      );
+      const unlockedPin = pinEnv.k;
+      const { endpoint, snapshot } = await fetchGistAndDecrypt(savedMeta.gistId, unlockedPin);
+      const hostLabel =
+        endpoint.url !== 'offline://cached'
+          ? extractHostLabel(endpoint.url)
+          : savedMeta.lastHostLabel;
+      const safeMeta: Partial<SavedBridgeMeta> = {
+        gistId: savedMeta.gistId,
+        lastHostLabel: hostLabel,
+      };
 
-        if (endpoint.url !== 'offline://cached' && endpoint.k) {
-          try {
-            const liveState = await verifyLiveServerState(endpoint.url, endpoint.k);
-            onConnect(
-              {
-                mode: 'real',
-                apiUrl: endpoint.url,
-                token: endpoint.k,
-                gistId: savedMeta.gistId,
-              },
-              epMeta,
-              unlockedPin,
-              liveState,
-              snapshot,
-            );
-            return;
-          } catch {
-            // Fall through cleanly to offline archive update
-          }
-        }
-
-        if (savedMeta.apiUrl && savedMeta.token && savedMeta.apiUrl !== endpoint.url) {
-          try {
-            const liveState = await verifyLiveServerState(savedMeta.apiUrl, savedMeta.token);
-            onConnect(
-              {
-                mode: 'real',
-                apiUrl: savedMeta.apiUrl,
-                token: savedMeta.token,
-                gistId: savedMeta.gistId,
-              },
-              undefined,
-              unlockedPin,
-              liveState,
-              snapshot,
-            );
-            return;
-          } catch {
-            // Fall through cleanly to offline status
-          }
-        }
-
-        onSyncOfflineSnapshot?.(snapshot, epMeta, unlockedPin);
-        setOfflineNotice(
-          snapshot?.state
-            ? 'Verified & synced encrypted Gist archive. Colab tunnel is currently offline—live dashboard opens automatically once Colab is online.'
-            : 'Verified credentials, but Colab & Cloudflare Tunnel are currently offline.',
-        );
-        return;
-      }
-
-      if (savedMeta.apiUrl && savedMeta.token) {
+      if (endpoint.url !== 'offline://cached' && endpoint.k) {
         try {
-          const liveState = await verifyLiveServerState(savedMeta.apiUrl, savedMeta.token);
+          const liveState = await verifyLiveServerState(endpoint.url, endpoint.k);
           onConnect(
             {
               mode: 'real',
-              apiUrl: savedMeta.apiUrl,
-              token: savedMeta.token,
+              apiUrl: endpoint.url,
+              token: endpoint.k,
               gistId: savedMeta.gistId,
             },
-            undefined,
-            undefined,
+            safeMeta,
+            unlockedPin,
             liveState,
+            snapshot,
           );
           return;
         } catch {
-          throw new Error(
-            'Saved Colab tunnel is offline or expired. Connect once with Gist + PIN to refresh.',
-          );
+          // Fall through cleanly to offline archive update
         }
       }
 
-      throw new Error('Connect once with Gist + PIN to refresh biometric credentials.');
+      onSyncOfflineSnapshot?.(snapshot, safeMeta, unlockedPin);
+      setOfflineNotice(
+        snapshot?.state
+          ? 'Verified & synced encrypted Gist archive. Colab tunnel is currently offline—live controls unlock once Colab is running.'
+          : 'Verified credentials cleanly, but Colab & Cloudflare Tunnel are currently offline.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Biometric bridge unlock failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  /** Verify admin/viewer challenge from #api=...&k=... WITHOUT auto-entering or storing raw tokens. */
+  const handleChallengeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingHashChallenge) return;
+    if (lockoutRemainingSec > 0) {
+      setError(`Too many incorrect PIN attempts. Wait ${lockoutRemainingSec}s before trying again.`);
+      return;
+    }
+
+    setError(null);
+    setOfflineNotice(null);
+    setLoading(true);
+    try {
+      let verifiedPin: string | undefined;
+
+      if (pendingHashChallenge.role === 'admin' && pendingHashChallenge.pinRequired) {
+        const cleanPin = challengePin.trim();
+        if (!cleanPin) {
+          setError('Enter your Master PIN to authorize this admin bridge link.');
+          setLoading(false);
+          return;
+        }
+
+        try {
+          await verifyBridgeMasterPin(
+            pendingHashChallenge.apiUrl,
+            pendingHashChallenge.token,
+            cleanPin,
+          );
+          verifiedPin = cleanPin;
+        } catch (err) {
+          if (err instanceof AuthEndpointUnavailableError) {
+            const cleanGist = sanitizeGistId(challengeGistInput);
+            if (!cleanGist) {
+              throw new Error(
+                'Colab tunnel is running an older launcher build without /api/auth/verify. Enter your Secret Gist ID + Master PIN or restart Colab to enable PIN verification.',
+              );
+            }
+            await fetchGistAndDecrypt(cleanGist, cleanPin);
+            verifiedPin = cleanPin;
+          } else {
+            if (err instanceof AuthPinRejectedError && err.retryAfter) {
+              setLockoutRemainingSec(err.retryAfter);
+            }
+            throw err;
+          }
+        }
+      }
+
+      const liveState = await verifyLiveServerState(
+        pendingHashChallenge.apiUrl,
+        pendingHashChallenge.token,
+      );
+      const cleanGist = sanitizeGistId(challengeGistInput);
+      const metaUpdate: Partial<SavedBridgeMeta> | undefined =
+        pendingHashChallenge.role === 'admin' && cleanGist
+          ? {
+              gistId: cleanGist,
+              lastHostLabel: pendingHashChallenge.hostLabel,
+            }
+          : undefined;
+
+      onConnect(
+        {
+          mode: 'real',
+          apiUrl: pendingHashChallenge.apiUrl,
+          token: pendingHashChallenge.token,
+          gistId: metaUpdate?.gistId,
+        },
+        metaUpdate,
+        verifiedPin,
+        liveState,
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Unable to verify bridge link credentials.',
+      );
     } finally {
       setLoading(false);
     }
@@ -315,27 +430,40 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
     try {
       const cleanPin = pin.trim();
       const { gistId, endpoint, snapshot } = await fetchGistAndDecrypt(sanitizedPreview, cleanPin);
-      let credId = savedMeta?.webAuthnCredentialId;
-      if (webAuthnEnabled && !credId) {
-        credId = await registerWebAuthnCredential();
-      }
-      const nextWebAuthnEnabled = webAuthnEnabled && !!credId;
-      const wrappedPin =
-        nextWebAuthnEnabled && credId
-          ? await encryptGistEnvelope(
-              { url: 'https://pin.local', k: cleanPin, ts: Date.now() },
-              `${credId}:${gistId}`,
-            )
-          : undefined;
 
-      const metaUpdate: Partial<SavedBridgeMeta> = {
-        gistId,
-        apiUrl: endpoint.url !== 'offline://cached' ? endpoint.url : savedMeta?.apiUrl,
-        token: endpoint.k || savedMeta?.token,
-        webAuthnEnabled: nextWebAuthnEnabled,
-        webAuthnCredentialId: nextWebAuthnEnabled ? credId : undefined,
-        wrappedPin,
-      };
+      let metaUpdate: Partial<SavedBridgeMeta>;
+      if (rememberGist) {
+        let credId = savedMeta?.webAuthnCredentialId;
+        if (webAuthnEnabled && !credId) {
+          credId = await registerWebAuthnCredential();
+        }
+        const nextWebAuthnEnabled = webAuthnEnabled && !!credId;
+        const wrappedPin =
+          nextWebAuthnEnabled && credId
+            ? await encryptGistEnvelope(
+                { url: 'https://pin.local', k: cleanPin, ts: Date.now() },
+                `${credId}:${gistId}`,
+              )
+            : undefined;
+        metaUpdate = {
+          gistId,
+          lastHostLabel:
+            endpoint.url !== 'offline://cached'
+              ? extractHostLabel(endpoint.url)
+              : savedMeta?.lastHostLabel,
+          webAuthnEnabled: nextWebAuthnEnabled,
+          webAuthnCredentialId: nextWebAuthnEnabled ? credId : undefined,
+          wrappedPin,
+        };
+      } else {
+        metaUpdate = {
+          gistId: '',
+          lastHostLabel: undefined,
+          webAuthnEnabled: false,
+          webAuthnCredentialId: undefined,
+          wrappedPin: undefined,
+        };
+      }
 
       if (endpoint.url !== 'offline://cached' && endpoint.k) {
         try {
@@ -382,12 +510,17 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 
   const handleDirectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (lockoutRemainingSec > 0) {
+      setError(`Too many incorrect PIN attempts. Wait ${lockoutRemainingSec}s before retrying.`);
+      return;
+    }
+
     setError(null);
     setOfflineNotice(null);
     const cleanUrl = normalizeApiUrl(directUrl);
     const cleanToken = directToken.trim();
     if (!cleanUrl || !cleanToken) {
-      setError('Provide both the Colab tunnel URL and API token (or paste a #api=...&k=... link).');
+      setError('Provide both the Colab tunnel URL and bridge token (or paste a #api=...&k=... link).');
       return;
     }
     try {
@@ -402,27 +535,54 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 
     setLoading(true);
     try {
+      const authInfo = await checkBridgeAuth(cleanUrl, cleanToken);
+      let sessionPin: string | undefined;
+
+      if (authInfo.role === 'admin' && authInfo.pin_required) {
+        const cleanPin = directPin.trim();
+        if (!cleanPin) {
+          throw new Error('Admin bridge tokens require your Master PIN.');
+        }
+        try {
+          await verifyBridgeMasterPin(cleanUrl, cleanToken, cleanPin);
+          sessionPin = cleanPin;
+        } catch (err) {
+          if (err instanceof AuthEndpointUnavailableError) {
+            const cleanGist = sanitizedPreview;
+            if (!cleanGist) {
+              throw new Error(
+                'Older Colab tunnel does not support direct PIN check. Sign in via Secret Gist + PIN instead.',
+              );
+            }
+            await fetchGistAndDecrypt(cleanGist, cleanPin);
+            sessionPin = cleanPin;
+          } else {
+            if (err instanceof AuthPinRejectedError && err.retryAfter) {
+              setLockoutRemainingSec(err.retryAfter);
+            }
+            throw err;
+          }
+        }
+      }
+
       const liveState = await verifyLiveServerState(cleanUrl, cleanToken);
+      // Ephemeral tunnel connection: never persists raw token or apiUrl to localStorage.
       onConnect(
         {
           mode: 'real',
           apiUrl: cleanUrl,
           token: cleanToken,
-          gistId: sanitizedPreview || savedMeta?.gistId,
-        },
-        {
-          gistId: sanitizedPreview || savedMeta?.gistId || '',
-          apiUrl: cleanUrl,
-          token: cleanToken,
+          gistId: savedMeta?.gistId || undefined,
         },
         undefined,
+        sessionPin,
         liveState,
       );
     } catch (err) {
       setError(
         err instanceof Error
-          ? `Server bridge is offline or token invalid (${err.message}).`
-          : 'Unable to reach Colab tunnel.',
+          ? err.message
+          : 'Unable to verify Colab tunnel credentials.',
       );
     } finally {
       setLoading(false);
@@ -432,116 +592,121 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   const snapState = cachedSnapshot?.state ?? null;
   const snapPlayers = cachedSnapshot?.playersOverview?.known ?? [];
   const snapLogs = snapState?.logs?.lines?.slice(-12) ?? [];
+  const hasSavedDevice = Boolean(savedMeta?.gistId || savedMeta?.wrappedPin || snapState);
+  const hasPasskey = Boolean(
+    savedMeta?.webAuthnEnabled &&
+      savedMeta?.webAuthnCredentialId &&
+      savedMeta?.gistId &&
+      savedMeta?.wrappedPin,
+  );
 
   return (
-    <div className="min-h-[100dvh] w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] flex items-center justify-center p-4 sm:p-6 overflow-x-hidden">
-      <div className="mc-anim-fade-up w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Left: Strictly Gated Admin Login Card */}
-        <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 sm:p-7 shadow-sm flex flex-col justify-between transition-all duration-200">
+    <div className="relative min-h-[100dvh] w-full bg-[#f4f5f2] dark:bg-[#090d0c] text-[#141816] dark:text-[#eef2f0] overflow-x-hidden flex flex-col justify-between p-4 sm:p-6 lg:p-8">
+      {/* Subtle Ambient Atmospheric Glow & Grid */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="absolute -top-40 left-1/2 -translate-x-1/2 h-[420px] w-[780px] rounded-full bg-teal-500/10 dark:bg-teal-500/12 blur-[120px]" />
+        <div
+          className="absolute inset-0 opacity-[0.03] dark:opacity-[0.045]"
+          style={{
+            backgroundImage:
+              'radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)',
+            backgroundSize: '24px 24px',
+          }}
+        />
+      </div>
+
+      {/* Top Utility Header */}
+      <header className="relative z-10 w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 pb-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600 to-emerald-700 dark:from-teal-400 dark:to-emerald-500 text-white dark:text-[#090d0c] shadow-sm shadow-teal-700/20">
+            <Terminal className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-base sm:text-lg font-extrabold tracking-tight">
+                MC 26.3 Remote
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/15 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300">
+                <Lock className="h-2.5 w-2.5" />
+                Zero-Token Auth
+              </span>
+            </div>
+            <p className="text-[11.5px] text-[#525c57] dark:text-[#8ea198]">
+              Fabric 26.3 · Geyser &amp; Floodgate · Playit.gg · IST (+05:30)
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <PWAInstallButton compact />
+          {hasSavedDevice && onForgetDevice && (
+            <button
+              type="button"
+              onClick={onForgetDevice}
+              title="Wipe remembered Gist ID, passkey, and cached snapshot from this browser"
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-rose-500/25 dark:border-rose-400/25 bg-white/80 dark:bg-[#151b19]/90 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-500/15 transition-colors"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Forget Device</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
+            className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#dfe3dc] dark:border-[#24302b] bg-white/90 dark:bg-[#151b19]/90 text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
+          >
+            {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          </button>
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#dfe3dc] dark:border-[#24302b] bg-white/90 dark:bg-[#151b19]/90 px-3 py-1.5 text-xs font-bold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1d2622] transition-colors"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Resume Session</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Main Two-Column Portal */}
+      <main className="relative z-10 w-full max-w-6xl mx-auto my-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left: Strictly Gated Console Sign-In Portal */}
+        <section className="lg:col-span-6 rounded-2xl bg-white/95 dark:bg-[#131917]/95 backdrop-blur-sm border border-[#dfe3dc] dark:border-[#24302b] p-5 sm:p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30 flex flex-col justify-between transition-all duration-200">
           <div>
             <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3.5">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]">
-                  <Terminal className="h-5 w-5" />
-                </div>
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-[#141816] dark:text-[#eef2f0]">
-                    MC 26.3 Server Panel
-                  </h1>
-                  <p className="text-xs sm:text-sm text-[#525c57] dark:text-[#94a39c] mt-0.5">
-                    Fabric 26.3 · Geyser &amp; Floodgate · Playit.gg
-                  </p>
-                </div>
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#141816] dark:text-[#f2f6f4]">
+                  {pendingHashChallenge
+                    ? pendingHashChallenge.role === 'viewer'
+                      ? 'Friend Read-Only Invitation'
+                      : 'Admin Security Verification'
+                    : 'Sign in to Server Console'}
+                </h1>
+                <p className="text-xs sm:text-sm text-[#525c57] dark:text-[#94a39c] mt-1 leading-relaxed">
+                  {pendingHashChallenge
+                    ? pendingHashChallenge.role === 'viewer'
+                      ? 'Confirm below to enter the read-only player & map dashboard.'
+                      : 'Direct link detected and cleared from your URL bar. Verify your Master PIN to unlock admin access.'
+                    : 'Unlock with your encrypted GitHub Secret Vault or verify an active Colab tunnel with your Master PIN.'}
+                </p>
               </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={onToggleTheme}
-                  aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
-                  className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
-                >
-                  {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-                </button>
-                {onCancel && (
-                  <button
-                    type="button"
-                    onClick={onCancel}
-                    className="min-h-[40px] rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors whitespace-nowrap"
-                  >
-                    Back
-                  </button>
-                )}
+              <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50 dark:bg-teal-500/10 text-teal-700 dark:text-teal-300">
+                <ShieldCheck className="h-5 w-5" />
               </div>
             </div>
 
             {verifyingHash && (
-              <div className="mt-4 flex items-center gap-2 rounded-xl border border-teal-600/30 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-2.5 text-xs font-semibold text-teal-800 dark:text-teal-300">
+              <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-teal-600/30 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-3 text-xs font-semibold text-teal-800 dark:text-teal-200">
                 <RefreshCw className="h-4 w-4 animate-spin shrink-0" />
-                <span>Verifying live Colab tunnel connection...</span>
+                <span>Inspecting bridge link challenge (hash stripped from URL)...</span>
               </div>
             )}
-
-            {/* Biometric quick-unlock if already configured */}
-            {savedMeta?.webAuthnEnabled &&
-              savedMeta?.webAuthnCredentialId &&
-              (savedMeta?.wrappedPin || savedMeta?.apiUrl) && (
-                <div className="mt-5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50/70 dark:bg-teal-500/10 p-3.5 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
-                      Quick Fingerprint Unlock
-                    </p>
-                    <p className="text-xs text-[#525c57] dark:text-[#94a39c] truncate mt-0.5">
-                      {savedMeta.gistId || savedMeta.apiUrl}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleBiometricUnlock}
-                    disabled={loading}
-                    className="min-h-[40px] flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-3.5 py-2 text-xs font-semibold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 transition-colors shrink-0 whitespace-nowrap"
-                  >
-                    <Fingerprint className="h-4 w-4" />
-                    <span>Unlock</span>
-                  </button>
-                </div>
-              )}
-
-            {/* Auth Method Switcher */}
-            <div className="mt-5 grid grid-cols-2 gap-1 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-1 border border-[#e2e5df] dark:border-[#232c28]">
-              <button
-                type="button"
-                onClick={() => {
-                  setBridgeTab('gist');
-                  setError(null);
-                  setOfflineNotice(null);
-                }}
-                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-semibold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
-                  bridgeTab === 'gist'
-                    ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
-                    : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
-                }`}
-              >
-                <Github className="h-4 w-4" />
-                <span>Secret Gist + PIN</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setBridgeTab('direct');
-                  setError(null);
-                  setOfflineNotice(null);
-                }}
-                className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-semibold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
-                  bridgeTab === 'direct'
-                    ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
-                    : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
-                }`}
-              >
-                <Link2 className="h-4 w-4" />
-                <span>Direct URL Hash</span>
-              </button>
-            </div>
 
             {offlineNotice && (
               <div
@@ -559,209 +724,528 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-800 dark:text-rose-200"
               >
                 <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400 mt-0.5" />
-                <span className="leading-relaxed">{error}</span>
+                <span className="leading-relaxed">
+                  {error}
+                  {lockoutRemainingSec > 0 && (
+                    <strong className="ml-1 font-mono">({lockoutRemainingSec}s cooldown)</strong>
+                  )}
+                </span>
               </div>
             )}
 
-            {bridgeTab === 'gist' ? (
-              <form onSubmit={handleGistSubmit} className="mt-4 space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="bridge-gist-id"
-                    className="block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
-                  >
-                    GitHub Secret Gist ID or URL
-                  </label>
-                  <input
-                    id="bridge-gist-id"
-                    type="text"
-                    value={gistInput}
-                    onChange={(e) => setGistInput(e.target.value)}
-                    placeholder="e.g. a1b2c3d4e5f6... or full gist URL"
-                    autoComplete="off"
-                    className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
-                  />
-                  {gistInput.trim() && sanitizedPreview !== gistInput.trim() && (
-                    <p className="mt-1 text-xs text-[#525c57] dark:text-[#94a39c] font-mono truncate">
-                      Sanitized ID:{' '}
-                      <span className="text-teal-700 dark:text-teal-400 font-semibold">
-                        {sanitizedPreview}
+            {/* GATED URL HASH CHALLENGE MODE */}
+            {pendingHashChallenge ? (
+              <form onSubmit={handleChallengeSubmit} className="mt-5 space-y-4">
+                <div className="rounded-xl border border-teal-700/25 dark:border-teal-400/25 bg-[#f7faf9] dark:bg-[#0d1412] p-4 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-800 dark:text-teal-300">
+                      <Globe className="h-3.5 w-3.5" />
+                      <span className="font-mono">{pendingHashChallenge.hostLabel}</span>
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {pendingHashChallenge.serverStatus && (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            pendingHashChallenge.serverStatus === 'ONLINE'
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          }`}
+                        >
+                          {pendingHashChallenge.serverStatus}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          pendingHashChallenge.role === 'viewer'
+                            ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                            : 'bg-teal-600/15 text-teal-800 dark:text-teal-300'
+                        }`}
+                      >
+                        {pendingHashChallenge.role === 'viewer' ? 'Viewer Link' : 'Admin Challenge'}
                       </span>
+                    </div>
+                  </div>
+
+                  {pendingHashChallenge.role === 'viewer' ? (
+                    <div className="text-xs text-[#525c57] dark:text-[#9cb0a7] space-y-1 pt-1 border-t border-[#e2e5df] dark:border-[#1e2924]">
+                      <p className="font-semibold text-[#141816] dark:text-[#eef2f0]">
+                        Permitted in Friend View:
+                      </p>
+                      <p>
+                        View Live 3D World Map, online players, and live server TPS · Commands,
+                        settings, and backups remain strictly locked.
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[11.5px] text-[#525c57] dark:text-[#9cb0a7] pt-1 border-t border-[#e2e5df] dark:border-[#1e2924]">
+                      Bearer credentials stay in volatile RAM only and never auto-connect without verification.
                     </p>
                   )}
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="bridge-master-pin"
-                    className="block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
-                  >
-                    Master PIN (AES-256-GCM Decrypt)
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="bridge-master-pin"
-                      type={showPin ? 'text' : 'password'}
-                      value={pin}
-                      onChange={(e) => setPin(e.target.value)}
-                      placeholder="Enter your Master PIN"
-                      autoComplete="current-password"
-                      className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-3.5 pr-11 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPin((v) => !v)}
-                      aria-label={showPin ? 'Hide Master PIN' : 'Show Master PIN'}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white"
-                    >
-                      {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                {pendingHashChallenge.role === 'admin' && !pendingHashChallenge.pinRequired && (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-50 dark:bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                    <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                    <span>
+                      <code>APP_MASTER_PIN</code> is currently empty in Colab. Confirm below to
+                      enter, and consider setting a strong Master PIN in Colab Secrets.
+                    </span>
                   </div>
-                </div>
+                )}
 
-                {webAuthnSupport !== 'unavailable' && (
-                  <div className="flex items-center justify-between gap-3 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#111614] px-3.5 py-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Fingerprint className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" />
-                      <div className="min-w-0">
+                {pendingHashChallenge.role === 'admin' && pendingHashChallenge.pinRequired && (
+                  <div className="space-y-3">
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
                         <label
-                          htmlFor="webauthn-toggle"
-                          className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0] cursor-pointer"
+                          htmlFor="challenge-master-pin"
+                          className="text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0]"
                         >
-                          Device Fingerprint Lock (WebAuthn)
+                          Master PIN Verification
                         </label>
-                        <p className="text-[11px] text-[#525c57] dark:text-[#94a39c]">
-                          {webAuthnSupport === 'checking'
-                            ? 'Checking biometric support...'
-                            : 'Verify live bridge & unlock via biometrics'}
-                        </p>
+                        {capsLockOn && (
+                          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            Caps Lock is ON
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          id="challenge-master-pin"
+                          type={showChallengePin ? 'text' : 'password'}
+                          value={challengePin}
+                          onChange={(e) => setChallengePin(e.target.value)}
+                          onKeyUp={handleCapsCheck}
+                          placeholder="Enter Colab APP_MASTER_PIN"
+                          autoComplete="current-password"
+                          autoFocus
+                          className="w-full min-h-[46px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-3.5 pr-11 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowChallengePin((v) => !v)}
+                          aria-label={showChallengePin ? 'Hide Master PIN' : 'Show Master PIN'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white"
+                        >
+                          {showChallengePin ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
                       </div>
                     </div>
-                    <input
-                      id="webauthn-toggle"
-                      type="checkbox"
-                      checked={webAuthnEnabled}
-                      onChange={(e) => setWebAuthnEnabled(e.target.checked)}
-                      className="h-4.5 w-4.5 accent-teal-700 dark:accent-teal-400 rounded cursor-pointer shrink-0"
-                    />
+
+                    {pendingHashChallenge.legacyBackend && (
+                      <div>
+                        <label
+                          htmlFor="challenge-legacy-gist"
+                          className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
+                        >
+                          Secret Gist ID (required to verify PIN against older Colab launcher)
+                        </label>
+                        <input
+                          id="challenge-legacy-gist"
+                          type="text"
+                          value={challengeGistInput}
+                          onChange={(e) => setChallengeGistInput(e.target.value)}
+                          placeholder="e.g. a1b2c3d4e5f6..."
+                          autoComplete="off"
+                          className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {webAuthnNotice && (
-                  <p className="text-xs text-amber-700 dark:text-amber-300">{webAuthnNotice}</p>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60"
-                >
-                  {loading ? (
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <KeyRound className="h-4 w-4" />
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <button
+                    type="submit"
+                    disabled={loading || lockoutRemainingSec > 0}
+                    className="flex-1 min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60"
+                  >
+                    {loading ? (
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-4 w-4" />
+                    )}
+                    <span>
+                      {loading
+                        ? 'Authorizing Session...'
+                        : pendingHashChallenge.role === 'viewer'
+                        ? 'Enter Read-Only Friend View'
+                        : pendingHashChallenge.pinRequired
+                        ? 'Verify PIN & Unlock Console'
+                        : 'Confirm & Open Admin Console'}
+                    </span>
+                  </button>
+                  {onDismissHashChallenge && (
+                    <button
+                      type="button"
+                      onClick={onDismissHashChallenge}
+                      disabled={loading}
+                      className="min-h-[46px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1a221f] px-4 py-2.5 text-xs font-bold text-[#141816] dark:text-[#eef2f0] hover:bg-[#e8eae4] dark:hover:bg-[#232d29] transition-colors"
+                    >
+                      Other Sign-In
+                    </button>
                   )}
-                  <span>{loading ? 'Verifying Live Bridge...' : 'Verify & Open Live Panel'}</span>
-                </button>
+                </div>
               </form>
             ) : (
-              <form onSubmit={handleDirectSubmit} className="mt-4 space-y-3.5">
-                <div>
-                  <label
-                    htmlFor="direct-hash-paste"
-                    className="block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
+              <>
+                {/* Biometric quick-unlock ONLY if encrypted wrappedPin + Gist Vault exists */}
+                {hasPasskey && savedMeta && (
+                  <div className="mt-5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-gradient-to-r from-teal-50/90 to-emerald-50/70 dark:from-teal-500/12 dark:to-emerald-500/10 p-3.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+                        <p className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                          Trusted Device Passkey Ready
+                        </p>
+                      </div>
+                      <p className="text-[11px] font-mono text-[#525c57] dark:text-[#9cb0a7] truncate mt-0.5">
+                        Vault {maskGistId(savedMeta.gistId)}
+                        {savedMeta.lastHostLabel ? ` · ${savedMeta.lastHostLabel}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleBiometricUnlock}
+                      disabled={loading}
+                      className="min-h-[40px] flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-3.5 py-2 text-xs font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 transition-colors shrink-0 whitespace-nowrap shadow-xs"
+                    >
+                      <Fingerprint className="h-4 w-4" />
+                      <span>Passkey Sign-In</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Auth Method Switcher */}
+                <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-1 border border-[#dfe3dc] dark:border-[#24302b]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBridgeTab('gist');
+                      setError(null);
+                      setOfflineNotice(null);
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-bold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
+                      bridgeTab === 'gist'
+                        ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
+                        : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                    }`}
                   >
-                    Paste Direct Hash Fragment
-                  </label>
-                  <input
-                    id="direct-hash-paste"
-                    type="text"
-                    value={directInput}
-                    onChange={(e) => handleDirectPaste(e.target.value)}
-                    placeholder="#api=https://...trycloudflare.com&k=..."
-                    className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
-                  />
+                    <Github className="h-4 w-4" />
+                    <span>Gist Vault + PIN</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBridgeTab('direct');
+                      setError(null);
+                      setOfflineNotice(null);
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-bold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
+                      bridgeTab === 'direct'
+                        ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
+                        : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                    }`}
+                  >
+                    <Link2 className="h-4 w-4" />
+                    <span>Tunnel + PIN</span>
+                  </button>
                 </div>
 
-                <div>
-                  <label
-                    htmlFor="direct-api-url"
-                    className="block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
-                  >
-                    Colab Cloudflare Tunnel URL
-                  </label>
-                  <input
-                    id="direct-api-url"
-                    type="url"
-                    value={directUrl}
-                    onChange={(e) => setDirectUrl(e.target.value)}
-                    placeholder="https://example.trycloudflare.com"
-                    className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
-                  />
-                </div>
+                {bridgeTab === 'gist' ? (
+                  <form onSubmit={handleGistSubmit} className="mt-4 space-y-3.5">
+                    <div>
+                      <label
+                        htmlFor="bridge-gist-id"
+                        className="block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
+                      >
+                        GitHub Secret Gist ID or URL
+                      </label>
+                      <input
+                        id="bridge-gist-id"
+                        type="text"
+                        value={gistInput}
+                        onChange={(e) => setGistInput(e.target.value)}
+                        placeholder="Paste 32-char Gist ID or full gist.github.com URL"
+                        autoComplete="off"
+                        className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                      />
+                      {gistInput.trim() && sanitizedPreview !== gistInput.trim() && (
+                        <p className="mt-1 text-xs text-[#525c57] dark:text-[#94a39c] font-mono truncate">
+                          Sanitized ID:{' '}
+                          <span className="text-teal-700 dark:text-teal-400 font-semibold">
+                            {sanitizedPreview}
+                          </span>
+                        </p>
+                      )}
+                    </div>
 
-                <div>
-                  <label
-                    htmlFor="direct-api-token"
-                    className="block text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0] mb-1.5"
-                  >
-                    Bridge API Token (<code className="font-mono">k</code>)
-                  </label>
-                  <input
-                    id="direct-api-token"
-                    type="password"
-                    value={directToken}
-                    onChange={(e) => setDirectToken(e.target.value)}
-                    placeholder="Paste your Colab API token"
-                    className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
-                  />
-                </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label
+                          htmlFor="bridge-master-pin"
+                          className="text-xs sm:text-sm font-semibold text-[#141816] dark:text-[#eef2f0]"
+                        >
+                          Master PIN (AES-256-GCM Decrypt)
+                        </label>
+                        {capsLockOn && (
+                          <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                            Caps Lock is ON
+                          </span>
+                        )}
+                      </div>
+                      <div className="relative">
+                        <input
+                          id="bridge-master-pin"
+                          type={showPin ? 'text' : 'password'}
+                          value={pin}
+                          onChange={(e) => setPin(e.target.value)}
+                          onKeyUp={handleCapsCheck}
+                          placeholder="Enter your Master PIN"
+                          autoComplete="current-password"
+                          className="w-full min-h-[44px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-3.5 pr-11 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPin((v) => !v)}
+                          aria-label={showPin ? 'Hide Master PIN' : 'Show Master PIN'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-lg text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white"
+                        >
+                          {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60"
-                >
-                  {loading ? (
-                    <RefreshCw className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="h-4 w-4" />
-                  )}
-                  <span>{loading ? 'Verifying Live Tunnel...' : 'Verify & Connect Directly'}</span>
-                </button>
-              </form>
+                    <div className="space-y-2 pt-0.5">
+                      <label className="flex items-center justify-between gap-3 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#101614] px-3.5 py-2.5 cursor-pointer">
+                        <div className="min-w-0">
+                          <span className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0]">
+                            Remember Gist ID on this device
+                          </span>
+                          <span className="block text-[11px] text-[#525c57] dark:text-[#8ea198]">
+                            Stores encrypted vault ID only — Master PIN &amp; tokens stay in RAM
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={rememberGist}
+                          onChange={(e) => setRememberGist(e.target.checked)}
+                          className="h-4 w-4 accent-teal-700 dark:accent-teal-400 rounded cursor-pointer shrink-0"
+                        />
+                      </label>
+
+                      {rememberGist && webAuthnSupport !== 'unavailable' && (
+                        <label
+                          htmlFor="webauthn-toggle"
+                          className="flex items-center justify-between gap-3 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#101614] px-3.5 py-2.5 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <Fingerprint className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-400" />
+                            <div className="min-w-0">
+                              <span className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0]">
+                                Enable Biometric Passkey Unlock
+                              </span>
+                              <span className="block text-[11px] text-[#525c57] dark:text-[#8ea198]">
+                                {webAuthnSupport === 'checking'
+                                  ? 'Checking biometric hardware...'
+                                  : 'Hardware-gated quick sign-in via TouchID / Windows Hello'}
+                              </span>
+                            </div>
+                          </div>
+                          <input
+                            id="webauthn-toggle"
+                            type="checkbox"
+                            checked={webAuthnEnabled}
+                            onChange={(e) => setWebAuthnEnabled(e.target.checked)}
+                            className="h-4 w-4 accent-teal-700 dark:accent-teal-400 rounded cursor-pointer shrink-0"
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    {webAuthnNotice && (
+                      <p className="text-xs text-amber-700 dark:text-amber-300">{webAuthnNotice}</p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={loading}
+                      className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60 shadow-sm shadow-teal-700/15"
+                    >
+                      {loading ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <KeyRound className="h-4 w-4" />
+                      )}
+                      <span>{loading ? 'Decrypting & Verifying...' : 'Unlock & Sign In'}</span>
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleDirectSubmit} className="mt-4 space-y-3">
+                    <div>
+                      <label
+                        htmlFor="direct-hash-paste"
+                        className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0] mb-1"
+                      >
+                        Quick Paste Tunnel Hash (Optional)
+                      </label>
+                      <input
+                        id="direct-hash-paste"
+                        type="text"
+                        value={directInput}
+                        onChange={(e) => handleDirectPaste(e.target.value)}
+                        placeholder="#api=https://...trycloudflare.com&k=..."
+                        autoComplete="off"
+                        className="w-full min-h-[40px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3.5 py-2 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="direct-api-url"
+                          className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0] mb-1"
+                        >
+                          Cloudflare Tunnel URL
+                        </label>
+                        <input
+                          id="direct-api-url"
+                          type="url"
+                          value={directUrl}
+                          onChange={(e) => setDirectUrl(e.target.value)}
+                          placeholder="https://...trycloudflare.com"
+                          autoComplete="off"
+                          className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] px-3 py-2 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="direct-api-token"
+                          className="block text-xs font-semibold text-[#141816] dark:text-[#eef2f0] mb-1"
+                        >
+                          Session Token (<code className="font-mono">k</code>)
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="direct-api-token"
+                            type={showDirectToken ? 'text' : 'password'}
+                            value={directToken}
+                            onChange={(e) => setDirectToken(e.target.value)}
+                            placeholder="Never stored locally"
+                            autoComplete="off"
+                            className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-3 pr-9 py-2 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowDirectToken((v) => !v)}
+                            aria-label={showDirectToken ? 'Hide token' : 'Show token'}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white"
+                          >
+                            {showDirectToken ? (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label
+                          htmlFor="direct-master-pin"
+                          className="text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+                        >
+                          Master PIN (Required for Admin Token)
+                        </label>
+                        <span className="text-[10.5px] text-[#7a857f]">
+                          Leave blank for Read-Only Friend Token
+                        </span>
+                      </div>
+                      <div className="relative">
+                        <input
+                          id="direct-master-pin"
+                          type={showDirectPin ? 'text' : 'password'}
+                          value={directPin}
+                          onChange={(e) => setDirectPin(e.target.value)}
+                          onKeyUp={handleCapsCheck}
+                          placeholder="Enter Colab APP_MASTER_PIN"
+                          autoComplete="current-password"
+                          className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-3.5 pr-11 py-2 text-xs sm:text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 font-mono"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowDirectPin((v) => !v)}
+                          aria-label={showDirectPin ? 'Hide Master PIN' : 'Show Master PIN'}
+                          className="absolute right-2 top-1/2 -translate-y-1/2 flex h-8 w-8 items-center justify-center rounded-lg text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white"
+                        >
+                          {showDirectPin ? (
+                            <EyeOff className="h-4 w-4" />
+                          ) : (
+                            <Eye className="h-4 w-4" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={loading || lockoutRemainingSec > 0}
+                      className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60 shadow-sm shadow-teal-700/15"
+                    >
+                      {loading ? (
+                        <RefreshCw className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="h-4 w-4" />
+                      )}
+                      <span>
+                        {loading ? 'Verifying Credentials...' : 'Verify PIN & Connect Live'}
+                      </span>
+                    </button>
+                  </form>
+                )}
+              </>
             )}
           </div>
 
-          <div className="mt-5 pt-4 border-t border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-2 text-xs text-[#525c57] dark:text-[#94a39c]">
-            <PWAInstallButton compact />
+          <div className="mt-5 pt-4 border-t border-[#e2e5df] dark:border-[#232c28] flex flex-wrap items-center justify-between gap-2 text-xs text-[#525c57] dark:text-[#8ea198]">
+            <span className="inline-flex items-center gap-1.5 text-[11px]">
+              <Lock className="h-3 w-3 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Tokens reside in RAM only &amp; wipe on lock or reload</span>
+            </span>
             <button
               type="button"
               onClick={onStartDemo}
-              className="inline-flex items-center gap-1.5 font-semibold text-[#525c57] dark:text-[#94a39c] hover:text-teal-700 dark:hover:text-teal-300 transition-colors ml-auto"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe3dc] dark:border-[#24302b] bg-[#f7f8f6] dark:bg-[#0e1412] px-2.5 py-1.5 font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-600/40 dark:hover:border-teal-400/40 hover:text-teal-700 dark:hover:text-teal-300 transition-colors ml-auto"
             >
               <Play className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-              <span>Open UI Sandbox</span>
+              <span>Interactive UI Sandbox</span>
             </button>
           </div>
-        </div>
+        </section>
 
-        {/* Right: Active Offline Server Archive & Telemetry Portal (Read-Only When Server Is Down) */}
-        <div className="lg:col-span-6 rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 sm:p-7 shadow-sm flex flex-col justify-between gap-4">
+        {/* Right: Active Offline Archive OR Security & Capabilities Overview */}
+        <section className="lg:col-span-6 rounded-2xl bg-white/95 dark:bg-[#131917]/95 backdrop-blur-sm border border-[#dfe3dc] dark:border-[#24302b] p-5 sm:p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30 flex flex-col justify-between gap-4">
           {snapState ? (
             <>
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="inline-flex h-2.5 w-2.5 rounded-full bg-amber-500" />
-                    <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+                    <h2 className="text-base font-extrabold text-[#141816] dark:text-[#eef2f0]">
                       Last Recorded Server State
                     </h2>
                   </div>
                   <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-mono font-semibold text-amber-800 dark:text-amber-300">
                     <History className="h-3 w-3" />
                     <span>
-                      Recorded {formatSnapshotAge(cachedSnapshot!.recordedAt)} (
+                      {formatSnapshotAge(cachedSnapshot!.recordedAt)} (
                       {formatIstDateTime(cachedSnapshot!.recordedAt, { includeSeconds: false })})
                     </span>
                   </span>
@@ -769,7 +1253,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 
                 {/* Live-style 4-metric offline summary */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-2.5">
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#101614] p-2.5">
                     <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#525c57] dark:text-[#94a39c]">
                       <Activity className="h-3 w-3 text-teal-600" />
                       <span>Last Status</span>
@@ -785,7 +1269,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-2.5">
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#101614] p-2.5">
                     <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#525c57] dark:text-[#94a39c]">
                       <Users className="h-3 w-3 text-sky-500" />
                       <span>Active</span>
@@ -798,7 +1282,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-2.5">
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#101614] p-2.5">
                     <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#525c57] dark:text-[#94a39c]">
                       <HardDrive className="h-3 w-3 text-amber-500" />
                       <span>World</span>
@@ -811,7 +1295,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] p-2.5">
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#101614] p-2.5">
                     <div className="flex items-center gap-1 text-[10px] font-bold uppercase text-[#525c57] dark:text-[#94a39c]">
                       <Terminal className="h-3 w-3 text-emerald-500" />
                       <span>Ports</span>
@@ -825,13 +1309,16 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                   </div>
                 </div>
 
-                {/* Inline Offline Sub-Tabs: Inspect directly without entering live admin panel */}
+                {/* Inline Offline Sub-Tabs */}
                 <div className="grid grid-cols-3 gap-1 rounded-xl bg-[#f4f5f2] dark:bg-[#0b0e0d] p-1 border border-[#e2e5df] dark:border-[#232c28]">
                   {(
                     [
                       { id: 'overview', label: 'Session Info' },
                       { id: 'logs', label: `Console (${snapLogs.length})` },
-                      { id: 'players', label: `Players (${snapPlayers.length || snapState.players.length})` },
+                      {
+                        id: 'players',
+                        label: `Players (${snapPlayers.length || snapState.players.length})`,
+                      },
                     ] as const
                   ).map((t) => (
                     <button
@@ -850,7 +1337,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 </div>
 
                 {archiveTab === 'overview' && (
-                  <div key="arch-overview" className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3.5 text-xs space-y-2">
+                  <div
+                    key="arch-overview"
+                    className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3.5 text-xs space-y-2"
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-[#525c57] dark:text-[#94a39c]">Playit / Bedrock Bridge</span>
                       <span className="font-mono font-semibold text-[#141816] dark:text-[#eef2f0]">
@@ -860,7 +1350,8 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="text-[#525c57] dark:text-[#94a39c]">Last Colab RAM</span>
                       <span className="font-mono font-semibold text-[#141816] dark:text-[#eef2f0]">
-                        {snapState.vm_used.toFixed(1)} / {snapState.vm_total.toFixed(1)} GB ({snapState.vm_pct.toFixed(0)}%)
+                        {snapState.vm_used.toFixed(1)} / {snapState.vm_total.toFixed(1)} GB (
+                        {snapState.vm_pct.toFixed(0)}%)
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
@@ -879,7 +1370,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 )}
 
                 {archiveTab === 'logs' && (
-                  <div key="arch-logs" className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#0b0f0e] p-3 h-[160px] overflow-y-auto font-mono text-[11px] leading-relaxed text-[#cfd8d3] space-y-0.5">
+                  <div
+                    key="arch-logs"
+                    className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#0b0f0e] p-3 h-[175px] overflow-y-auto font-mono text-[11px] leading-relaxed text-[#cfd8d3] space-y-0.5"
+                  >
                     {snapLogs.length === 0 ? (
                       <div className="text-[#7a847e]">No recorded console lines in this snapshot.</div>
                     ) : (
@@ -893,7 +1387,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 )}
 
                 {archiveTab === 'players' && (
-                  <div key="arch-players" className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3 max-h-[160px] overflow-y-auto space-y-1.5">
+                  <div
+                    key="arch-players"
+                    className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3 max-h-[175px] overflow-y-auto space-y-1.5"
+                  >
                     {snapPlayers.length > 0 ? (
                       snapPlayers.map((kp) => (
                         <div
@@ -961,25 +1458,104 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
               </div>
             </>
           ) : (
-            <div className="h-full flex flex-col items-center justify-center text-center py-6 px-4 space-y-3">
-              <div className="h-12 w-12 rounded-2xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#111614] flex items-center justify-center text-amber-600 dark:text-amber-400">
-                <History className="h-6 w-6" />
+            <div className="h-full flex flex-col justify-between gap-5">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="h-9 w-9 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50 dark:bg-teal-500/10 flex items-center justify-center text-teal-700 dark:text-teal-300">
+                      <Layers className="h-4.5 w-4.5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-extrabold text-[#141816] dark:text-[#eef2f0]">
+                        End-to-End Encrypted Control Vault
+                      </h2>
+                      <p className="text-xs text-[#525c57] dark:text-[#8ea198]">
+                        Built for Fabric 26.3 + Crossplay administration
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#0f1412] p-3.5 flex items-start gap-3">
+                    <ShieldCheck className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
+                    <div>
+                      <h3 className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                        PIN-Gated Direct &amp; Hash Links
+                      </h3>
+                      <p className="text-[11.5px] text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-relaxed">
+                        Opening a <code>#api=...&amp;k=...</code> tunnel link strips secrets from the
+                        address bar and verifies your Master PIN via rate-limited HMAC before opening the console.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#0f1412] p-3.5 flex items-start gap-3">
+                    <Github className="h-4.5 w-4.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <h3 className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                        AES-256-GCM Secret Gist + Offline Archive
+                      </h3>
+                      <p className="text-[11.5px] text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-relaxed">
+                        Decrypt your rotating Cloudflare bridge URL and offline TPS, chat, and player
+                        snapshots directly in browser WebCrypto using PBKDF2-SHA256.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#0f1412] p-3.5 flex items-start gap-3">
+                    <Activity className="h-4.5 w-4.5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
+                    <div>
+                      <h3 className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                        3D World Map, Ledger Audits &amp; Live Console
+                      </h3>
+                      <p className="text-[11.5px] text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-relaxed">
+                        Explore 3D surface chunks, player trails, grief rollbacks, Modrinth plugins, and
+                        rolling Drive backups with friend read-only invitations.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1 max-w-sm">
-                <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
-                  Offline Server Status Archive
-                </h2>
-                <p className="text-xs text-[#525c57] dark:text-[#94a39c] leading-relaxed">
-                  Your last recorded world status, player coordinates, TPS, and console logs are stored encrypted inside your GitHub Secret Gist.
+
+              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#0e1311] p-3.5">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#8ea198] mb-2">
+                  Quick Access Workflow
                 </p>
-                <p className="text-xs text-[#525c57] dark:text-[#94a39c] leading-relaxed">
-                  Unlock once with <strong>Secret Gist + PIN</strong> on the left to sync the archive to this device—even when Colab is turned off.
-                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#141816] dark:text-[#d5e0db]">
+                  <div className="rounded-lg bg-white/80 dark:bg-[#151b19] px-2.5 py-2 border border-[#e2e5df] dark:border-[#222b27]">
+                    <span className="font-bold text-teal-700 dark:text-teal-400">1. Start Colab</span>
+                    <p className="text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                      Run cell &amp; copy Secret Gist ID or tunnel link
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white/80 dark:bg-[#151b19] px-2.5 py-2 border border-[#e2e5df] dark:border-[#222b27]">
+                    <span className="font-bold text-teal-700 dark:text-teal-400">2. Verify PIN</span>
+                    <p className="text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                      Decrypt vault or pass server PIN challenge
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-white/80 dark:bg-[#151b19] px-2.5 py-2 border border-[#e2e5df] dark:border-[#222b27]">
+                    <span className="font-bold text-teal-700 dark:text-teal-400">3. Lock Anytime</span>
+                    <p className="text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                      Lock wipes in-memory tokens instantly
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           )}
-        </div>
-      </div>
+        </section>
+      </main>
+
+      <footer className="relative z-10 w-full max-w-6xl mx-auto pt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7a857f] dark:text-[#6f8078]">
+        <span>MC 26.3 Remote Control Panel · Client-side WebCrypto Vault</span>
+        <span>
+          {cachedSnapshot?.recordedAt
+            ? `Last cached telemetry: ${formatIstDateTime(cachedSnapshot.recordedAt)}`
+            : 'No unencrypted bearer tokens cached on this device'}
+        </span>
+      </footer>
     </div>
   );
 };

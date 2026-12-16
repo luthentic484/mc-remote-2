@@ -9,7 +9,14 @@ import {
   normalizeApiUrl,
 } from './cryptoBridge';
 import { createInitialDemoStore } from './demoSimulation';
-import type { CachedServerSnapshot } from './offlineSnapshotCache';
+import { trimSnapshotForStorage, type CachedServerSnapshot } from './offlineSnapshotCache';
+import { extractHostLabel, scrubBridgeMeta } from './bridgeStorage';
+import {
+  AuthEndpointUnavailableError,
+  AuthPinRejectedError,
+  checkBridgeAuth,
+  verifyBridgeMasterPin,
+} from './apiClient';
 
 test('sanitizeGistId strips full URLs, #file fragments, query strings, and trailing slashes', () => {
   assert.equal(sanitizeGistId('a1b2c3d4e5f6'), 'a1b2c3d4e5f6');
@@ -98,6 +105,116 @@ test('fetchGistAndDecrypt decodes mc_endpoint.json + mc_snapshot.json and suppor
     const snapOnly = await fetchGistAndDecrypt('abc123def456', 'pin-99');
     assert.equal(snapOnly.endpoint.url, 'offline://cached');
     assert.equal(snapOnly.snapshot?.state.players.length, demo.state.players.length);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('scrubBridgeMeta strips legacy plaintext token and apiUrl while keeping safe Gist ID & WebAuthn bundle', () => {
+  const legacy = {
+    gistId: 'abc123def456',
+    apiUrl: 'https://demo-tunnel.trycloudflare.com',
+    token: 'super-secret-bearer-token',
+    webAuthnEnabled: true,
+    webAuthnCredentialId: 'cred-id-1',
+    wrappedPin: '{"v":1}',
+  };
+  const { meta, hadLegacySecrets } = scrubBridgeMeta(legacy);
+  assert.equal(hadLegacySecrets, true);
+  assert.ok(meta);
+  assert.equal('token' in meta, false);
+  assert.equal('apiUrl' in meta, false);
+  assert.equal(meta.gistId, 'abc123def456');
+  assert.equal(meta.lastHostLabel, 'demo-tunnel.trycloudflare.com');
+  assert.equal(meta.webAuthnEnabled, true);
+
+  const tokenOnlyLegacy = {
+    gistId: '',
+    apiUrl: '',
+    token: 'leaked-token-only',
+  };
+  const cleared = scrubBridgeMeta(tokenOnlyLegacy);
+  assert.equal(cleared.hadLegacySecrets, true);
+  assert.equal(cleared.meta, null);
+  assert.equal(extractHostLabel('offline://cached'), undefined);
+});
+
+test('trimSnapshotForStorage strips viewer_url bearer token from cached snapshot state', () => {
+  const demo = createInitialDemoStore();
+  const snap: CachedServerSnapshot = {
+    recordedAt: '2026-12-16T00:00:00.000Z',
+    state: { ...demo.state, viewer_url: 'https://tunnel.trycloudflare.com/?k=secret_viewer' },
+  };
+  const trimmed = trimSnapshotForStorage(snap);
+  assert.equal(trimmed.state.viewer_url, undefined);
+});
+
+test('checkBridgeAuth probes auth policy and handles legacy backend fallback cleanly', async () => {
+  const demo = createInitialDemoStore();
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/auth/check')) {
+        return new Response(
+          JSON.stringify({ ok: true, role: 'admin', pin_required: true, status: 'ONLINE' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    }) as typeof fetch;
+
+    const live = await checkBridgeAuth('https://foo.trycloudflare.com', 'tok_admin');
+    assert.equal(live.role, 'admin');
+    assert.equal(live.pin_required, true);
+    assert.equal(live.legacyFallback, undefined);
+
+    globalThis.fetch = (async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/api/auth/check')) {
+        return new Response('Not found', { status: 404 });
+      }
+      return new Response(JSON.stringify({ ...demo.state, role: 'admin' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const legacy = await checkBridgeAuth('https://foo.trycloudflare.com', 'tok_admin');
+    assert.equal(legacy.role, 'admin');
+    assert.equal(legacy.pin_required, true);
+    assert.equal(legacy.legacyFallback, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('verifyBridgeMasterPin maps 200, 403/429 lockouts, and 404 legacy responses cleanly', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ ok: true, role: 'admin', pin_required: true }), {
+        status: 200,
+      })) as typeof fetch;
+    const ok = await verifyBridgeMasterPin('https://foo.trycloudflare.com', 'tok', 'NavinderMC3');
+    assert.equal(ok.ok, true);
+
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({ ok: false, msg: 'Too many attempts', attempts_left: 0, retry_after: 30 }),
+        { status: 429 },
+      )) as typeof fetch;
+    await assert.rejects(
+      () => verifyBridgeMasterPin('https://foo.trycloudflare.com', 'tok', 'wrong'),
+      (err: unknown) =>
+        err instanceof AuthPinRejectedError && err.status === 429 && err.retryAfter === 30,
+    );
+
+    globalThis.fetch = (async () => new Response('Not found', { status: 404 })) as typeof fetch;
+    await assert.rejects(
+      () => verifyBridgeMasterPin('https://foo.trycloudflare.com', 'tok', 'NavinderMC3'),
+      AuthEndpointUnavailableError,
+    );
   } finally {
     globalThis.fetch = origFetch;
   }

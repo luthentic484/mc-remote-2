@@ -163,12 +163,42 @@ export interface ActiveConnection {
 }
 
 export interface SavedBridgeMeta {
+  /** Remembered GitHub Secret Gist ID (stores AES-GCM ciphertext only; zero raw secrets). */
   gistId: string;
-  apiUrl?: string;
-  token?: string;
+  /** Optional non-secret Cloudflare host label shown as a hint (never stores bearer tokens). */
+  lastHostLabel?: string;
   webAuthnEnabled?: boolean;
   webAuthnCredentialId?: string;
   wrappedPin?: string;
+}
+
+export interface AuthCheckResponse {
+  ok: boolean;
+  role: 'admin' | 'viewer';
+  pin_required: boolean;
+  api_version?: number;
+  status?: string;
+  host?: string;
+  legacyFallback?: boolean;
+}
+
+export interface AuthVerifyResponse {
+  ok: boolean;
+  role?: 'admin' | 'viewer';
+  pin_required?: boolean;
+  msg?: string;
+  attempts_left?: number;
+  retry_after?: number;
+}
+
+export interface PendingHashChallenge {
+  apiUrl: string;
+  token: string;
+  role: 'admin' | 'viewer';
+  pinRequired: boolean;
+  hostLabel: string;
+  serverStatus?: string;
+  legacyBackend?: boolean;
 }
 
 export interface PlayerSummary {

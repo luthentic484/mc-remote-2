@@ -27,6 +27,7 @@ interface SidebarProps {
   relinking: boolean;
   onRelink: () => void;
   onOpenBridge: () => void;
+  onLockConsole?: () => void;
 }
 
 const SIDEBAR_COLLAPSED_KEY = 'mc263_sidebar_collapsed_v1';
@@ -42,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   relinking,
   onRelink,
   onOpenBridge,
+  onLockConsole,
 }) => {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -271,6 +273,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <Link2 className="h-4 w-4" />
             </button>
+            {onLockConsole && (
+              <button
+                type="button"
+                onClick={onLockConsole}
+                title="Lock Console Session"
+                aria-label="Lock Console Session"
+                className="w-11 h-10 flex items-center justify-center rounded-xl border border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 transition-colors"
+              >
+                <Lock className="h-4 w-4" />
+              </button>
+            )}
           </div>
         ) : (
           <>
@@ -317,6 +330,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <span>Bridge</span>
               </button>
             </div>
+            {onLockConsole && (
+              <button
+                type="button"
+                onClick={onLockConsole}
+                className="w-full min-h-[36px] flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 px-2.5 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 transition-colors"
+              >
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                <span>Lock Console</span>
+              </button>
+            )}
           </>
         )}
       </div>
