@@ -78,7 +78,7 @@ export function getItemBadge(rawId: string): ItemVisualBadge {
   return { short: letters, accent: '#94a3b8', emoji: '🧱' };
 }
 
-export const MC_TEX_BASE = 'https://assets.mcasset.cloud/26.3/assets/minecraft/textures';
+const MC_TEX_BASE = 'https://assets.mcasset.cloud/26.3/assets/minecraft/textures';
 export const MC_GLINT_TEXTURE_URL = `${MC_TEX_BASE}/misc/enchanted_glint_item.png`;
 const MC_NEROTHE_BASE = 'https://mc.nerothe.com/img/1.21.4';
 const MC_ITEMIDS_BASE = 'https://minecraftitemids.com/item/32';

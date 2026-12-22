@@ -121,7 +121,7 @@ export function getRamBarTone(vmPct: number): {
   };
 }
 
-export const COMMON_CONSOLE_COMMANDS = [
+const COMMON_CONSOLE_COMMANDS = [
   'list',
   'tps',
   'seed',

@@ -1,6 +1,6 @@
 import type { SavedBridgeMeta } from '../types/server';
 
-export const BRIDGE_STORAGE_KEY = 'mc263_bridge_meta_v1';
+const BRIDGE_STORAGE_KEY = 'mc263_bridge_meta_v1';
 
 /** Extract a safe hostname label (never retains tokens or full query strings). */
 export function extractHostLabel(rawUrl?: string): string | undefined {
@@ -21,7 +21,7 @@ export function extractHostLabel(rawUrl?: string): string | undefined {
  * Normalize stored bridge metadata while stripping any legacy plaintext bearer
  * `token` or raw `apiUrl` fields so credentials are never persisted in localStorage.
  */
-export function scrubBridgeMeta(raw: unknown): {
+function scrubBridgeMeta(raw: unknown): {
   meta: SavedBridgeMeta | null;
   hadLegacySecrets: boolean;
 } {

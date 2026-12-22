@@ -1602,7 +1602,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
           {/* 1. Players & Trails Sub-Panel */}
           {sideTab === 'players' && (
-            <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-2.5">
+            <div key="map-side-players" className="mc-anim-fade rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
                   Players &amp; Trails ({allPlayers.length})
@@ -1743,7 +1743,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
           {/* 2. Waypoints Sub-Panel */}
           {sideTab === 'waypoints' && (
-            <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-3">
+            <div key="map-side-waypoints" className="mc-anim-fade rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
                 Waypoints in {formatDimension(dimension)} ({dimWaypoints.length})
               </h3>
@@ -1867,7 +1867,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
           {/* 3. Layers Sub-Panel */}
           {sideTab === 'layers' && (
-            <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-2">
+            <div key="map-side-layers" className="mc-anim-fade rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1">
                 Map Overlays
               </h3>

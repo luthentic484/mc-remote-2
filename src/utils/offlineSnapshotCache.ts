@@ -28,7 +28,7 @@ export interface CachedServerSnapshot {
   ledger?: LedgerResponse | null;
 }
 
-export function trimSnapshotForStorage(snap: CachedServerSnapshot): CachedServerSnapshot {
+function trimSnapshotForStorage(snap: CachedServerSnapshot): CachedServerSnapshot {
   const lines = snap.state?.logs?.lines ?? [];
   const trimmedLines =
     lines.length > MAX_CACHED_LINES ? lines.slice(-MAX_CACHED_LINES) : lines;

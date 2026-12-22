@@ -64,5 +64,4 @@ export const NAV_ITEMS: readonly NavItemMeta[] = [
   },
 ];
 
-export const ALL_NAV_ITEMS: readonly NavItemMeta[] = NAV_ITEMS;
 export const MOBILE_BAR_TABS: readonly NavItemMeta[] = NAV_ITEMS;

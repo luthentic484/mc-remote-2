@@ -195,7 +195,7 @@ const MAT_DEFS: VoxelMaterialDef[] = [
   { id: 161, shape: 'plant', topSlot: 157, sideSlot: 157, botSlot: 157, rgb: [94, 154, 62] }, // vine
 ];
 
-export const VOXEL_MATERIAL_MAP: Record<number, VoxelMaterialDef> = Object.fromEntries(
+const VOXEL_MATERIAL_MAP: Record<number, VoxelMaterialDef> = Object.fromEntries(
   MAT_DEFS.map((m) => [m.id, m]),
 );
 

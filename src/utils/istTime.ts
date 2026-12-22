@@ -35,7 +35,7 @@ export function formatIstTimeFromUtcHms(raw: string, showTz = false): string {
 }
 
 /** Shift a UTC `HH:MM` clock string into IST (+05:30). */
-export function formatIstTimeFromUtcHm(raw?: string | null, showTz = false): string {
+function formatIstTimeFromUtcHm(raw?: string | null, showTz = false): string {
   const trimmed = String(raw ?? '').trim();
   const m = /^(\d{2}):(\d{2})$/.exec(trimmed);
   if (!m) return trimmed || '—';

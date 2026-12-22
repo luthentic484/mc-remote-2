@@ -1,6 +1,6 @@
 import type { TabId } from '../types/server';
 
-export const TAB_ORDER: readonly TabId[] = [
+const TAB_ORDER: readonly TabId[] = [
   'console',
   'health',
   'map',
@@ -21,7 +21,7 @@ export const TAB_LABELS: Record<TabId, string> = {
 export type SwipeDirection = 'prev' | 'next';
 export type SwipeAxisLock = 'pending' | 'horizontal' | 'vertical';
 
-export function getTabIndex(tab: TabId): number {
+function getTabIndex(tab: TabId): number {
   const idx = TAB_ORDER.indexOf(tab);
   return idx >= 0 ? idx : 0;
 }
@@ -42,7 +42,7 @@ export function getTabTransitionDirection(from: TabId, to: TabId): 'next' | 'pre
  * Diminishing asymptotic drag resistance so edge pulls feel elastic and crisp
  * without ever pushing layout past screen bounds.
  */
-export function applyRubberBand(delta: number, maxElastic = 44): number {
+function applyRubberBand(delta: number, maxElastic = 44): number {
   if (delta === 0 || maxElastic <= 0) return 0;
   const sign = delta < 0 ? -1 : 1;
   const abs = Math.abs(delta);

@@ -114,69 +114,71 @@ export const ServerTab: React.FC<ServerTabProps> = ({
         </div>
       </div>
 
-      {subTab === 'mods' && (
-        <ModsTab
-          state={state}
-          modResults={modResults}
-          searchingMods={searchingMods}
-          modBusy={modBusy}
-          onSearchMods={onSearchMods}
-          onModOp={onModOp}
-        />
-      )}
+      <div key={subTab} className="mc-anim-fade">
+        {subTab === 'mods' && (
+          <ModsTab
+            state={state}
+            modResults={modResults}
+            searchingMods={searchingMods}
+            modBusy={modBusy}
+            onSearchMods={onSearchMods}
+            onModOp={onModOp}
+          />
+        )}
 
-      {subTab === 'network' && (
-        <NetworkTab
-          state={state}
-          onAction={onAction}
-          viewerUrl={state.viewer_url}
-        />
-      )}
+        {subTab === 'network' && (
+          <NetworkTab
+            state={state}
+            onAction={onAction}
+            viewerUrl={state.viewer_url}
+          />
+        )}
 
-      {subTab === 'world' && (
-        <GameplayTab
-          settings={settings}
-          loading={loadingSettings}
-          saving={savingSettings}
-          serverStatus={state.status}
-          onReload={onReloadSettings}
-          onSave={onSaveSettings}
-          isViewer={isViewer}
-        />
-      )}
+        {subTab === 'world' && (
+          <GameplayTab
+            settings={settings}
+            loading={loadingSettings}
+            saving={savingSettings}
+            serverStatus={state.status}
+            onReload={onReloadSettings}
+            onSave={onSaveSettings}
+            isViewer={isViewer}
+          />
+        )}
 
-      {subTab === 'runtime' && (
-        <RuntimeTab
-          state={state}
-          settings={settings}
-          loading={loadingSettings}
-          saving={savingSettings}
-          onReload={onReloadSettings}
-          onSave={onSaveSettings}
-          isViewer={isViewer}
-        />
-      )}
+        {subTab === 'runtime' && (
+          <RuntimeTab
+            state={state}
+            settings={settings}
+            loading={loadingSettings}
+            saving={savingSettings}
+            onReload={onReloadSettings}
+            onSave={onSaveSettings}
+            isViewer={isViewer}
+          />
+        )}
 
-      {subTab === 'schedules' && (
-        <AutomationTab
-          schedules={schedules}
-          saving={savingSchedules}
-          onSave={onSaveSchedules}
-          isViewer={isViewer}
-        />
-      )}
+        {subTab === 'schedules' && (
+          <AutomationTab
+            schedules={schedules}
+            saving={savingSchedules}
+            onSave={onSaveSchedules}
+            isViewer={isViewer}
+          />
+        )}
 
-      {subTab === 'discord' && (
-        <DiscordTab
-          settings={settings}
-          loading={loadingSettings}
-          saving={savingSettings}
-          onReload={onReloadSettings}
-          onSave={onSaveSettings}
-          onTestDiscord={() => onAction('discord_test')}
-          isViewer={isViewer}
-        />
-      )}
+        {subTab === 'discord' && (
+          <DiscordTab
+            settings={settings}
+            loading={loadingSettings}
+            saving={savingSettings}
+            onReload={onReloadSettings}
+            onSave={onSaveSettings}
+            onTestDiscord={() => onAction('discord_test')}
+            isViewer={isViewer}
+          />
+        )}
+      </div>
     </div>
   );
 };

@@ -22,6 +22,41 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  button,
+  a,
+  [role="button"],
+  [role="switch"],
+  [role="tab"],
+  summary,
+  label:has(input[type="checkbox"]),
+  label:has(input[type="radio"]) {
+    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:not(:disabled):active,
+  a:active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  [role="switch"]:not(:disabled):active,
+  [role="tab"]:not(:disabled):active {
+    transform: scale(0.97);
+    opacity: 0.88;
+  }
+
+  input,
+  select,
+  textarea {
+    transition-property: color, background-color, border-color, box-shadow, opacity;
+    transition-duration: 180ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:disabled,
+  [aria-disabled="true"] {
+    transition-duration: 160ms;
+  }
+
   code, pre, .font-mono {
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
@@ -226,42 +261,55 @@
   }
 }
 
+@keyframes mc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.mc-anim-fade {
+  animation: mc-fade-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .mc-anim-tab-next {
-  animation: mc-tab-enter-next 270ms var(--mc-spring) both;
+  animation: mc-tab-enter-next 190ms var(--mc-spring) both;
 }
 
 .mc-anim-tab-prev {
-  animation: mc-tab-enter-prev 270ms var(--mc-spring) both;
+  animation: mc-tab-enter-prev 190ms var(--mc-spring) both;
 }
 
 .mc-anim-fade-up {
-  animation: mc-fade-up 230ms var(--mc-spring) both;
+  animation: mc-fade-up 180ms var(--mc-spring) both;
 }
 
 .mc-anim-backdrop {
-  animation: mc-backdrop-in 210ms ease-out both;
+  animation: mc-backdrop-in 170ms ease-out both;
 }
 
 .mc-anim-modal {
-  animation: mc-sheet-enter 270ms var(--mc-spring) both;
+  animation: mc-sheet-enter 200ms var(--mc-spring) both;
 }
 
 @media (min-width: 640px) {
   .mc-anim-modal {
-    animation: mc-modal-enter 240ms var(--mc-spring) both;
+    animation: mc-modal-enter 190ms var(--mc-spring) both;
   }
 }
 
 .mc-anim-fullscreen {
-  animation: mc-fullscreen-in 260ms var(--mc-spring) both;
+  animation: mc-fullscreen-in 195ms var(--mc-spring) both;
 }
 
 .mc-anim-toast {
-  animation: mc-toast-in 230ms var(--mc-spring) both;
+  animation: mc-toast-in 180ms var(--mc-spring) both;
 }
 
 .mc-anim-pop {
-  animation: mc-pop-in 200ms var(--mc-spring) both;
+  animation: mc-pop-in 165ms var(--mc-spring) both;
 }
 
 .mc-spring-transition {

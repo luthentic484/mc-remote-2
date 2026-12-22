@@ -237,9 +237,6 @@ export async function fetchWorldMap(
   return parseJsonOrThrow<RadarResponse>(res, 'Failed to fetch world map data');
 }
 
-export const fetchRadar = (apiUrl: string, token: string, sync = false) =>
-  fetchWorldMap(apiUrl, token, { sync });
-
 export function buildMapTileUrl(
   apiUrl: string,
   token: string,

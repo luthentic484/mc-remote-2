@@ -42,7 +42,7 @@ function fbm(x: number, z: number, seed = 1337): number {
 }
 
 /** Deterministic block-by-block surface sampler for Demo Mode (1 pixel = 1 block). */
-export function sampleDemoSurfaceBlock(
+function sampleDemoSurfaceBlock(
   dim: MapDimension,
   bx: number,
   bz: number,

@@ -27,7 +27,7 @@ function writeOctal(target: Uint8Array, offset: number, width: number, value: nu
 /**
  * Builds a standards-compliant POSIX USTAR archive from in-memory entries.
  */
-export function buildUstarTar(entries: TarEntryInput[]): Uint8Array<ArrayBuffer> {
+function buildUstarTar(entries: TarEntryInput[]): Uint8Array<ArrayBuffer> {
   const blocks: Uint8Array[] = [];
   const defaultMtime = Math.floor(Date.now() / 1000);
 
@@ -95,7 +95,7 @@ export function buildUstarTar(entries: TarEntryInput[]): Uint8Array<ArrayBuffer>
   return out;
 }
 
-export async function gzipTarBytes(
+async function gzipTarBytes(
   tarBytes: Uint8Array<ArrayBuffer>,
 ): Promise<{ bytes: Uint8Array<ArrayBuffer>; gzipped: boolean }> {
   if (typeof CompressionStream === 'undefined') {
