@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 import { detectSwipeAxisLock, evaluateSheetDismiss, type SwipeAxisLock } from '../utils/swipeGestures';
+import { HoldToConfirmButton } from './MotionPrimitives';
 
 interface ConfirmModalProps {
   open: boolean;
@@ -10,6 +11,7 @@ interface ConfirmModalProps {
   cancelLabel?: string;
   tone?: 'danger' | 'warning' | 'teal';
   busy?: boolean;
+  holdToConfirm?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -22,9 +24,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   cancelLabel = 'Cancel',
   tone = 'danger',
   busy = false,
+  holdToConfirm,
   onConfirm,
   onCancel,
 }) => {
+  const useHold = holdToConfirm ?? tone === 'danger';
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -193,14 +197,25 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
           >
             {cancelLabel}
           </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={busy}
-            className={`min-h-[44px] rounded-xl border px-4 py-2.5 text-sm font-semibold active:scale-[0.98] transition-all whitespace-nowrap ${confirmStyle}`}
-          >
-            {busy ? 'Working...' : confirmLabel}
-          </button>
+          {useHold && !busy ? (
+            <HoldToConfirmButton
+              onConfirm={onConfirm}
+              holdMs={850}
+              label={confirmLabel}
+              holdingLabel="Keep holding…"
+              tone={tone}
+              className={`min-h-[44px] rounded-xl border px-4 py-2.5 text-sm font-semibold transition-all whitespace-nowrap ${confirmStyle}`}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={onConfirm}
+              disabled={busy}
+              className={`min-h-[44px] rounded-xl border px-4 py-2.5 text-sm font-semibold active:scale-[0.98] transition-all whitespace-nowrap ${confirmStyle}`}
+            >
+              {busy ? 'Working...' : confirmLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

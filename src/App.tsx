@@ -197,6 +197,7 @@ export default function App() {
   const [relinking, setRelinking] = useState(false);
   const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteOrigin, setPaletteOrigin] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
 
   const selectTab = useCallback((next: TabId) => {
     setActiveTab((prev) => {
@@ -1523,7 +1524,12 @@ export default function App() {
               setShowBridgeModal(true);
             }}
             onLockConsole={handleLockToPortal}
-            onOpenPalette={() => setPaletteOpen(true)}
+            onOpenPalette={(rect) => {
+              setPaletteOrigin(
+                rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
+              );
+              setPaletteOpen(true);
+            }}
           />
         )}
 
@@ -1770,7 +1776,7 @@ export default function App() {
             style={
               toastOffsetX !== 0
                 ? {
-                    transform: `translate3d(${toastOffsetX}px, 0, 0)`,
+                    transform: `translate3d(${toastOffsetX}px, 0, 0) rotate(${Math.max(-5, Math.min(5, toastOffsetX / 22)).toFixed(2)}deg)`,
                     opacity: Math.max(0.2, 1 - Math.abs(toastOffsetX) / 160),
                   }
                 : undefined
@@ -2106,7 +2112,11 @@ export default function App() {
         open={paletteOpen && Boolean(activeState) && !showBridgeModal}
         commands={paletteCommands}
         theme={theme}
-        onClose={() => setPaletteOpen(false)}
+        originRect={paletteOrigin}
+        onClose={() => {
+          setPaletteOpen(false);
+          window.setTimeout(() => setPaletteOrigin(null), 180);
+        }}
         onExecute={handleExecutePaletteCommand}
       />
         </div>

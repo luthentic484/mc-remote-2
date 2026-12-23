@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ActionName, ServerState } from '../types/server';
+import { ExpandableSearchInput } from './MotionPrimitives';
 import {
   classifyLogLine,
   filterLogLines,
@@ -1193,37 +1194,44 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           </div>
 
           {/* Search & Level Filter */}
-          <div className="flex items-center gap-1.5 w-full xl:w-auto xl:flex-1 xl:justify-end">
-            <div className="relative flex-1 sm:max-w-[220px]">
-              <Search className="h-3.5 w-3.5 text-[#7a857f] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                aria-label={chatMode ? 'Search chat messages' : 'Filter console logs'}
-                value={logSearch}
-                onChange={(e) => setLogSearch(e.target.value)}
-                placeholder={chatMode ? 'Search chat...' : 'Filter...'}
-                className="w-full min-h-[34px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#0b0e0d] pl-8 pr-2.5 py-1 text-xs text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none"
-              />
-            </div>
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full xl:w-auto xl:flex-1 xl:justify-end">
+            <ExpandableSearchInput
+              value={logSearch}
+              onChange={setLogSearch}
+              placeholder={chatMode ? 'Search chat...' : 'Filter...'}
+              ariaLabel={chatMode ? 'Search chat messages' : 'Filter console logs'}
+              collapsedWidthClass="flex-1 sm:flex-none sm:w-44"
+              expandedWidthClass="flex-1 sm:flex-none sm:w-64"
+              inputClassName="min-h-[34px] py-1 text-xs rounded-xl bg-white dark:bg-[#0b0e0d]"
+            />
 
-            {!chatMode && (
-              <div className="flex items-center gap-0.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28] shrink-0">
-                {(['all', 'error', 'warn', 'chat', 'info'] as const).map((lvl) => (
-                  <button
-                    key={lvl}
-                    type="button"
-                    onClick={() => setLogFilter(lvl)}
-                    className={`min-h-[28px] rounded-lg px-2 py-0.5 text-[11px] font-semibold capitalize transition-colors ${
-                      logFilter === lvl
-                        ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
-                        : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
-                    }`}
-                  >
-                    {lvl}
-                  </button>
-                ))}
-              </div>
-            )}
+            {!chatMode && (() => {
+              const levels = ['all', 'error', 'warn', 'chat', 'info'] as const;
+              const activeLevelIdx = Math.max(0, levels.indexOf(logFilter as typeof levels[number]));
+              return (
+                <div className="relative grid grid-cols-5 items-center rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28] shrink-0">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/5)] rounded-lg bg-white dark:bg-[#1b2320] shadow-xs transition-transform duration-250 mc-spring-snappy"
+                    style={{ transform: `translate3d(${activeLevelIdx * 100}%, 0, 0)` }}
+                  />
+                  {levels.map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setLogFilter(lvl)}
+                      className={`relative z-10 min-h-[28px] rounded-lg px-2 py-0.5 text-[11px] font-semibold capitalize transition-colors ${
+                        logFilter === lvl
+                          ? 'text-[#141816] dark:text-white'
+                          : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
           </div>
         </div>
 

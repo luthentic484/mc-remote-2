@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Check, Gamepad2, RefreshCw, Save } from 'lucide-react';
 import type { ServerSettings, ServerStatus } from '../types/server';
 import { ConfirmModal } from './ConfirmModal';
+import { ProgressActionButton } from './MotionPrimitives';
 import {
   AdminOnlyCard,
   FIELD_CLASS,
@@ -312,30 +313,33 @@ export const GameplayTab: React.FC<GameplayTabProps> = ({
           </div>
 
           <div className="p-4 sm:p-5 bg-[#f9faf8] dark:bg-[#111614] flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2.5">
-            <button
+            <ProgressActionButton
               type="button"
+              busy={saving}
+              idleIcon={<Check className="h-4 w-4" />}
+              idleLabel="Apply Rules Live"
+              busyLabel="Applying…"
+              doneLabel="Applied"
               onClick={() => {
                 const next = buildNormalizedDraft();
                 setDraft(next);
                 setNumInputs({});
                 void onSave(next, false);
               }}
-              disabled={saving}
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-blue-700/25 dark:border-sky-400/35 bg-blue-50 dark:bg-sky-500/15 px-4 py-2.5 text-sm font-bold text-blue-800 dark:text-sky-300 hover:bg-blue-100 dark:hover:bg-sky-500/25 transition-colors disabled:opacity-50 whitespace-nowrap"
-            >
-              <Check className="h-4 w-4" />
-              <span>Apply Rules Live</span>
-            </button>
+            />
 
-            <button
+            <ProgressActionButton
               type="button"
+              magnetic
+              busy={saving}
+              idleIcon={<Save className="h-4 w-4" />}
+              idleLabel="Save & Sync to Drive"
+              busyLabel="Syncing…"
+              doneLabel="Synced"
               onClick={handleSaveAndRestartClick}
-              disabled={saving}
               className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-5 py-2.5 text-sm font-bold text-white transition-colors disabled:opacity-50 whitespace-nowrap shadow-sm"
-            >
-              <Save className="h-4 w-4" />
-              <span>Save &amp; Sync to Drive</span>
-            </button>
+            />
           </div>
         </div>
       </section>

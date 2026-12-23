@@ -7,6 +7,12 @@ import {
   getRamBarTone,
   getTpsColorClass,
 } from '../utils/consoleFormat';
+import {
+  ProgressActionButton,
+  SkeletonHandoff,
+  SkeletonRows,
+  VelocityTiltCard,
+} from './MotionPrimitives';
 
 interface HealthTabProps {
   state: ServerState;
@@ -63,7 +69,8 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
   const maxSeen = hasSamples ? Math.max(...safeValues).toFixed(1) : '—';
 
   return (
-    <div
+    <VelocityTiltCard
+      maxDeg={2.8}
       style={{ '--stagger-i': staggerIndex } as React.CSSProperties}
       className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
     >
@@ -129,7 +136,7 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
           Max: {maxSeen}{hasSamples ? ` ${unit}` : ''}
         </span>
       </div>
-    </div>
+    </VelocityTiltCard>
   );
 };
 
@@ -147,7 +154,8 @@ export const HealthTab: React.FC<HealthTabProps> = ({
       {/* Detailed KPIs */}
       <section aria-label="Detailed telemetry KPIs" className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* TPS / MSPT */}
-        <div
+        <VelocityTiltCard
+          maxDeg={2.6}
           style={{ '--stagger-i': 0 } as React.CSSProperties}
           className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
         >
@@ -177,10 +185,11 @@ export const HealthTab: React.FC<HealthTabProps> = ({
                 : '—'}
             </span>
           </div>
-        </div>
+        </VelocityTiltCard>
 
         {/* CPU & Load Avg */}
-        <div
+        <VelocityTiltCard
+          maxDeg={2.6}
           style={{ '--stagger-i': 1 } as React.CSSProperties}
           className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
         >
@@ -206,10 +215,11 @@ export const HealthTab: React.FC<HealthTabProps> = ({
               {state.load1.toFixed(2)} / {state.load5.toFixed(2)}
             </span>
           </div>
-        </div>
+        </VelocityTiltCard>
 
         {/* Colab VM RAM & Java Heap */}
-        <div
+        <VelocityTiltCard
+          maxDeg={2.6}
           style={{ '--stagger-i': 2 } as React.CSSProperties}
           className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
         >
@@ -239,7 +249,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
             <span className="whitespace-nowrap font-semibold">RSS: {state.java_rss}</span>
             <span className="text-[#525c57] dark:text-[#94a39c] whitespace-nowrap">{state.heap}</span>
           </div>
-        </div>
+        </VelocityTiltCard>
       </section>
 
       {/* 3 Sparkline Charts */}
@@ -348,31 +358,39 @@ export const HealthTab: React.FC<HealthTabProps> = ({
 
           {onRefreshSpark && (
             <div className="flex flex-wrap items-center gap-2">
-              <button
+              <ProgressActionButton
                 type="button"
+                busy={loadingSpark}
+                idleIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                idleLabel="Refresh Cached"
+                busyLabel="Refreshing…"
+                doneLabel="Updated"
                 onClick={() => onRefreshSpark(false)}
-                disabled={loadingSpark}
                 className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingSpark ? 'animate-spin' : ''}`} />
-                <span>Refresh Cached</span>
-              </button>
+              />
               {!isViewer && (
-                <button
+                <ProgressActionButton
                   type="button"
+                  magnetic
+                  busy={loadingSpark}
+                  disabled={state.status !== 'ONLINE'}
+                  idleIcon={<Flame className="h-3.5 w-3.5" />}
+                  idleLabel="Run Live Spark Scan"
+                  busyLabel="Scanning…"
+                  doneLabel="Scan Ready"
                   onClick={() => onRefreshSpark(true)}
-                  disabled={loadingSpark || state.status !== 'ONLINE'}
                   className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] transition-colors disabled:opacity-50"
-                >
-                  <Flame className={`h-3.5 w-3.5 ${loadingSpark ? 'animate-pulse' : ''}`} />
-                  <span>Run Live Spark Scan</span>
-                </button>
+                />
               )}
             </div>
           )}
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4">
+        <SkeletonHandoff
+          loading={loadingSpark}
+          skeleton={<SkeletonRows count={3} heightClass="h-16" />}
+          className="p-4 sm:p-5 space-y-4"
+        >
           {spark ? (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
@@ -459,7 +477,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
                 : 'No Spark telemetry captured yet. Click Refresh Cached or Run Live Spark Scan.'}
             </div>
           )}
-        </div>
+        </SkeletonHandoff>
       </section>
     </div>
   );

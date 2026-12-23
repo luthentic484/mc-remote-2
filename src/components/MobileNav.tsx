@@ -55,10 +55,13 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         {/* Sliding Spring Top Glow Bar */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/6 transition-transform duration-300 mc-spring-transition flex justify-center"
+          className="pointer-events-none absolute inset-y-0 left-0 w-1/6 transition-transform duration-300 mc-spring-snappy flex justify-center"
           style={{ transform: `translate3d(${activeIdx * 100}%, 0, 0)` }}
         >
-          <span className="h-[3px] w-10 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_10px_rgba(20,184,166,0.65)]" />
+          <span
+            key={activeIdx}
+            className="mc-anim-pop h-[3px] w-10 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_10px_rgba(20,184,166,0.65)]"
+          />
         </div>
 
         {MOBILE_BAR_TABS.map((tab) => {

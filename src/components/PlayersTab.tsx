@@ -7,7 +7,6 @@ import {
   ListChecks,
   Lock,
   RefreshCw,
-  Search,
   Shield,
   ShieldAlert,
   UserMinus,
@@ -23,8 +22,15 @@ import type {
 } from '../types/server';
 import { formatPlaytime } from '../utils/playerFormat';
 import { formatIstDateTime } from '../utils/istTime';
+import { loadFavorites, saveFavorites, toggleFavoriteId } from '../utils/motionPhysics';
 import { ConfirmModal } from './ConfirmModal';
 import { LedgerAuditSection } from './LedgerAuditSection';
+import {
+  ExpandableSearchInput,
+  LiquidHeartButton,
+  SkeletonHandoff,
+  SkeletonRows,
+} from './MotionPrimitives';
 import { PlayerInspectorModal } from './PlayerInspectorModal';
 
 interface PlayersTabProps {
@@ -74,8 +80,18 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   const [busy, setBusy] = useState(false);
   const [dirTab, setDirTab] = useState<DirectoryTab>('known');
   const [search, setSearch] = useState('');
+  const [favPlayers, setFavPlayers] = useState<string[]>(() => loadFavorites().players);
   const inspectorCardRef = useRef<HTMLElement | null>(null);
   const autoPickedRef = useRef(false);
+
+  const toggleFavPlayer = (name: string) => {
+    setFavPlayers((prev) => {
+      const next = toggleFavoriteId(prev, name);
+      const all = loadFavorites();
+      saveFavorites({ ...all, players: next });
+      return next;
+    });
+  };
 
   const trimmed = target.trim();
   const isOffline = state.status === 'OFFLINE';
@@ -139,8 +155,13 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
         ...p,
         online: p.online || liveSet.has(p.name.toLowerCase()),
       }))
-      .sort((a, b) => Number(b.online) - Number(a.online) || b.playtime_sec - a.playtime_sec);
-  }, [overview?.known, state.players]);
+      .sort(
+        (a, b) =>
+          Number(favPlayers.includes(b.name)) - Number(favPlayers.includes(a.name)) ||
+          Number(b.online) - Number(a.online) ||
+          b.playtime_sec - a.playtime_sec,
+      );
+  }, [overview?.known, state.players, favPlayers]);
 
   const filteredKnown = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -590,63 +611,74 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
         {/* Sub-tabs + Search */}
         <div className="p-4 sm:px-5 pb-3 border-b border-[#e2e5df] dark:border-[#232c28] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5 rounded-xl bg-[#f4f5f2] dark:bg-[#111614] p-1 border border-[#e2e5df] dark:border-[#232c28]">
-            {(
-              [
-                { id: 'known', label: `All Players (${overview?.known.length ?? 0})` },
-                { id: 'whitelist', label: `Whitelist (${overview?.whitelist.length ?? 0})` },
-                { id: 'ops', label: `Operators (${overview?.ops.length ?? 0})` },
-                { id: 'banned', label: `Banned (${overview?.banned.length ?? 0})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setDirTab(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                  dirTab === tab.id
-                    ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
-                    : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-[#eef2f0]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          {(() => {
+            const tabs = [
+              { id: 'known', label: `All Players (${overview?.known.length ?? 0})` },
+              { id: 'whitelist', label: `Whitelist (${overview?.whitelist.length ?? 0})` },
+              { id: 'ops', label: `Operators (${overview?.ops.length ?? 0})` },
+              { id: 'banned', label: `Banned (${overview?.banned.length ?? 0})` },
+            ] as const;
+            const activeDirIdx = Math.max(0, tabs.findIndex((t) => t.id === dirTab));
+            return (
+              <div className="relative grid grid-cols-2 sm:grid-cols-4 items-center rounded-xl bg-[#f4f5f2] dark:bg-[#111614] p-1 border border-[#e2e5df] dark:border-[#232c28]">
+                <span
+                  aria-hidden="true"
+                  className="hidden sm:block pointer-events-none absolute top-1 bottom-1 left-1 w-[calc((100%-8px)/4)] rounded-lg bg-white dark:bg-[#1b2320] shadow-xs transition-transform duration-250 mc-spring-snappy"
+                  style={{ transform: `translate3d(${activeDirIdx * 100}%, 0, 0)` }}
+                />
+                {tabs.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDirTab(tab.id)}
+                    className={`relative z-10 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      dirTab === tab.id
+                        ? 'bg-white dark:bg-[#1b2320] sm:bg-transparent sm:dark:bg-transparent text-teal-700 dark:text-teal-300 shadow-xs sm:shadow-none'
+                        : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-[#eef2f0]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
 
-          <div className="relative sm:w-64">
-            <Search className="h-3.5 w-3.5 text-[#7a847e] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter player or reason..."
-              aria-label="Filter players"
-              className="w-full min-h-[36px] rounded-xl bg-[#f9faf8] dark:bg-[#111614] border border-[#d6dad2] dark:border-[#2a3530] pl-8 pr-3 py-1.5 text-xs text-[#141816] dark:text-[#eef2f0] focus:outline-none focus:ring-2 focus:ring-teal-500/35"
-            />
-          </div>
+          <ExpandableSearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Filter player or reason..."
+            ariaLabel="Filter players"
+            collapsedWidthClass="w-full sm:w-52"
+            expandedWidthClass="w-full sm:w-72"
+            inputClassName="min-h-[36px] py-1.5 text-xs bg-[#f9faf8] dark:bg-[#111614]"
+          />
         </div>
 
         {/* Directory Body */}
         <div key={dirTab} className="mc-anim-fade-up p-4 sm:p-5">
-          {!overview && loadingOverview ? (
-            <div className="py-8 text-center text-xs text-[#7a847e]">
-              Loading server player lists from Colab...
-            </div>
-          ) : dirTab === 'known' ? (
-            filteredKnown.length === 0 ? (
-              <div className="py-8 text-center text-xs text-[#7a847e]">
-                No recorded players match your filter yet.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {filteredKnown.map((player) => (
-                  <div
-                    key={player.uuid}
-                    className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
+          <SkeletonHandoff
+            loading={!overview && loadingOverview}
+            skeleton={<SkeletonRows count={4} heightClass="h-16" />}
+          >
+            {dirTab === 'known' ? (
+              filteredKnown.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#7a847e]">
+                  No recorded players match your filter yet.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {filteredKnown.map((player) => (
+                    <div
+                      key={player.uuid}
+                      className={`rounded-xl border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                        favPlayers.includes(player.name)
+                          ? 'border-rose-200/80 dark:border-rose-500/30 bg-[#fffafb] dark:bg-[#141817]'
+                          : 'border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614]'
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
                         <span
                           className={`h-2 w-2 rounded-full ${
                             player.online ? 'bg-emerald-500' : 'bg-[#94a39c]'
@@ -695,6 +727,12 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                     </div>
 
                     <div className="flex items-center gap-2 shrink-0">
+                      <LiquidHeartButton
+                        active={favPlayers.includes(player.name)}
+                        onToggle={() => toggleFavPlayer(player.name)}
+                        label={player.name}
+                        size="md"
+                      />
                       <button
                         type="button"
                         onClick={() =>
@@ -860,6 +898,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
               ))}
             </div>
           )}
+          </SkeletonHandoff>
         </div>
       </section>
 

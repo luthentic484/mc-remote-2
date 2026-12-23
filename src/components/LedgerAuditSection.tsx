@@ -1,8 +1,14 @@
 import React, { useState } from 'react';
-import { History, RefreshCw, RotateCcw, Search, ShieldAlert } from 'lucide-react';
+import { History, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { ActionName, LedgerResponse } from '../types/server';
 import { formatIstDateTime } from '../utils/istTime';
 import { ConfirmModal } from './ConfirmModal';
+import {
+  ExpandableSearchInput,
+  ProgressActionButton,
+  SkeletonHandoff,
+  SkeletonRows,
+} from './MotionPrimitives';
 import { AdminOnlyCard } from './SettingsShared';
 
 interface LedgerAuditSectionProps {
@@ -77,15 +83,16 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
           >
             {playersOnly ? 'Players Only ✓' : 'Include Env'}
           </button>
-          <button
+          <ProgressActionButton
             type="button"
-            disabled={loading}
+            busy={loading}
+            idleIcon={<RefreshCw className="h-3.5 w-3.5" />}
+            idleLabel="Query Log"
+            busyLabel="Querying…"
+            doneLabel="Updated"
             onClick={() => onQuery(playerFilter.trim(), actionFilter, playersOnly)}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Query Log</span>
-          </button>
+            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-3.5 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29]"
+          />
         </div>
       </div>
 
@@ -97,16 +104,16 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
           }}
           className="flex flex-col sm:flex-row gap-2"
         >
-          <div className="relative flex-1">
-            <Search className="h-3.5 w-3.5 text-[#7a847e] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={playerFilter}
-              onChange={(e) => setPlayerFilter(e.target.value)}
-              placeholder="Filter player name (optional)..."
-              className="w-full min-h-[40px] rounded-xl bg-[#f9faf8] dark:bg-[#111614] border border-[#d6dad2] dark:border-[#2a3530] pl-8 pr-3 py-2 text-xs font-mono text-[#141816] dark:text-[#eef2f0]"
-            />
-          </div>
+          <ExpandableSearchInput
+            value={playerFilter}
+            onChange={setPlayerFilter}
+            placeholder="Filter player name (optional)..."
+            ariaLabel="Filter player name"
+            mono
+            collapsedWidthClass="flex-1"
+            expandedWidthClass="flex-1 sm:flex-[1.35]"
+            inputClassName="min-h-[40px] py-2"
+          />
 
           <select
             value={actionFilter}
@@ -134,20 +141,20 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
           </button>
         </form>
 
-        {!ledger ? (
-          <div className="py-8 text-center text-xs text-[#7a847e]">
-            Loading Ledger database...
-          </div>
-        ) : !ledger.available ? (
-          <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
-            {ledger.note || 'Ledger SQLite database is not initialized yet.'}
-          </div>
-        ) : ledger.events.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[#7a847e]">
-            No Ledger events match the current filter.
-          </div>
-        ) : (
-          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+        <SkeletonHandoff
+          loading={loading || !ledger}
+          skeleton={<SkeletonRows count={4} heightClass="h-14" />}
+        >
+          {!ledger ? null : !ledger.available ? (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-300">
+              {ledger.note || 'Ledger SQLite database is not initialized yet.'}
+            </div>
+          ) : ledger.events.length === 0 ? (
+            <div className="py-8 text-center text-xs text-[#7a847e]">
+              No Ledger events match the current filter.
+            </div>
+          ) : (
+            <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
             {ledger.events.map((ev) => {
               const isEnv = ev.is_player === false || ev.player.startsWith('@');
               return (
@@ -210,8 +217,9 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
               </div>
               );
             })}
-          </div>
-        )}
+            </div>
+          )}
+        </SkeletonHandoff>
 
         {/* Quick Custom Rollback Bar */}
         <div className="pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">

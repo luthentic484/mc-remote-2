@@ -61,34 +61,47 @@ interface SwitchCardProps {
   onToggle: () => void;
 }
 
-export const SwitchCard: React.FC<SwitchCardProps> = ({ label, hint, checked, onToggle }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    onClick={onToggle}
-    className={`min-h-[60px] text-left flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
-      checked
-        ? 'border-teal-700/35 dark:border-teal-400/35 bg-teal-50/60 dark:bg-teal-500/10'
-        : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] hover:border-[#cfd4cb] dark:hover:border-[#323e39]'
-    }`}
-  >
-    <div className="min-w-0">
-      <div className="text-sm font-bold text-[#141816] dark:text-white">{label}</div>
-      <div className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-snug">{hint}</div>
-    </div>
+export const SwitchCard: React.FC<SwitchCardProps> = ({ label, hint, checked, onToggle }) => {
+  const [interacted, setInteracted] = React.useState(false);
 
-    <span
-      aria-hidden="true"
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-        checked ? 'bg-teal-700 dark:bg-teal-500' : 'bg-[#cfd4cb] dark:bg-[#2a3530]'
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => {
+        setInteracted(true);
+        onToggle();
+      }}
+      className={`min-h-[60px] text-left flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+        checked
+          ? 'border-teal-700/35 dark:border-teal-400/35 bg-teal-50/60 dark:bg-teal-500/10'
+          : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614] hover:border-[#cfd4cb] dark:hover:border-[#323e39]'
       }`}
     >
+      <div className="min-w-0">
+        <div className="text-sm font-bold text-[#141816] dark:text-white">{label}</div>
+        <div className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-snug">{hint}</div>
+      </div>
+
       <span
-        className={`inline-block h-4.5 w-4.5 rounded-full bg-white shadow transition-transform ${
-          checked ? 'translate-x-5.5' : 'translate-x-1'
+        aria-hidden="true"
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+          checked ? 'bg-teal-700 dark:bg-teal-500' : 'bg-[#cfd4cb] dark:bg-[#2a3530]'
         }`}
-      />
-    </span>
-  </button>
-);
+      >
+        <span
+          className={`mc-toggle-thumb inline-block h-4.5 w-4.5 rounded-full bg-white shadow will-change-transform ${
+            interacted
+              ? checked
+                ? 'mc-toggle-thumb-on'
+                : 'mc-toggle-thumb-off'
+              : checked
+                ? 'translate-x-5.5'
+                : 'translate-x-1'
+          }`}
+        />
+      </span>
+    </button>
+  );
+};

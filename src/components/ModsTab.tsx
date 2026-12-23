@@ -1,7 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Boxes, Search } from 'lucide-react';
+import { Boxes } from 'lucide-react';
 import type { ServerState } from '../types/server';
+import { loadFavorites, saveFavorites, toggleFavoriteId } from '../utils/motionPhysics';
 import { ConfirmModal } from './ConfirmModal';
+import {
+  ExpandableSearchInput,
+  LiquidHeartButton,
+  ProgressActionButton,
+  SkeletonHandoff,
+  SkeletonRows,
+  VelocityTiltCard,
+} from './MotionPrimitives';
 
 interface ModsTabProps {
   state: ServerState;
@@ -24,18 +33,30 @@ export const ModsTab: React.FC<ModsTabProps> = ({
   const [pendingRemoveFile, setPendingRemoveFile] = React.useState<string | null>(null);
   const isViewer = state.role === 'viewer';
   const [modQuery, setModQuery] = useState('');
+  const [favMods, setFavMods] = useState<string[]>(() => loadFavorites().mods);
+
+  const toggleFavMod = (file: string) => {
+    setFavMods((prev) => {
+      const next = toggleFavoriteId(prev, file);
+      const all = loadFavorites();
+      saveFavorites({ ...all, mods: next });
+      return next;
+    });
+  };
 
   const filteredMods = useMemo(() => {
     const q = modQuery.trim().toLowerCase();
     const list = state.mods ?? [];
-    if (!q) return list;
-    return list.filter(
-      (m) =>
-        m.name.toLowerCase().includes(q) ||
-        m.file.toLowerCase().includes(q) ||
-        m.channel.toLowerCase().includes(q),
-    );
-  }, [state.mods, modQuery]);
+    const matched = !q
+      ? list
+      : list.filter(
+          (m) =>
+            m.name.toLowerCase().includes(q) ||
+            m.file.toLowerCase().includes(q) ||
+            m.channel.toLowerCase().includes(q),
+        );
+    return [...matched].sort((a, b) => Number(favMods.includes(b.file)) - Number(favMods.includes(a.file)));
+  }, [state.mods, modQuery, favMods]);
 
   const channelTextClass = (channel: string) => {
     const c = channel.toUpperCase();
@@ -60,17 +81,15 @@ export const ModsTab: React.FC<ModsTabProps> = ({
             </h2>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="h-4 w-4 text-[#7a857f] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              aria-label="Search installed mods"
-              value={modQuery}
-              onChange={(e) => setModQuery(e.target.value)}
-              placeholder="Search mods or .jar..."
-              className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#0b0e0d] pl-10 pr-3.5 py-2 text-sm text-[#141816] dark:text-white placeholder:text-[#7a857f] focus:border-teal-700 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-            />
-          </div>
+          <ExpandableSearchInput
+            value={modQuery}
+            onChange={setModQuery}
+            placeholder="Search mods or .jar..."
+            ariaLabel="Search installed mods"
+            collapsedWidthClass="w-full sm:w-56"
+            expandedWidthClass="w-full sm:w-80"
+            inputClassName="min-h-[42px] py-2"
+          />
         </div>
 
         {filteredMods.length > 0 ? (
@@ -79,27 +98,37 @@ export const ModsTab: React.FC<ModsTabProps> = ({
               const isCoreApi = mod.file.toLowerCase().includes('fabric-api');
               const isDisabled = mod.enabled === false;
               return (
-                <div
+                <VelocityTiltCard
                   key={mod.file}
+                  maxDeg={2.4}
                   style={{ '--stagger-i': idx } as React.CSSProperties}
                   className={`mc-stagger mc-card-hover rounded-xl border p-3.5 flex flex-col justify-between gap-3 ${
                     isDisabled
                       ? 'bg-[#f4f5f2]/70 dark:bg-[#101513] border-[#e2e5df] dark:border-[#1e2622] opacity-80'
-                      : 'bg-[#f9faf8] dark:bg-[#111614] border-[#e2e5df] dark:border-[#232c28] hover:border-[#c8cec4] dark:hover:border-[#303d37]'
+                      : favMods.includes(mod.file)
+                        ? 'bg-[#fffafb] dark:bg-[#141817] border-rose-200/80 dark:border-rose-500/30'
+                        : 'bg-[#f9faf8] dark:bg-[#111614] border-[#e2e5df] dark:border-[#232c28] hover:border-[#c8cec4] dark:hover:border-[#303d37]'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-center justify-between gap-2">
                       <div className="text-sm font-bold text-[#141816] dark:text-white truncate">
                         {mod.name}
                       </div>
-                      <span
-                        className={`shrink-0 text-[10px] font-bold uppercase tracking-wider ${channelTextClass(
-                          mod.channel,
-                        )}`}
-                      >
-                        {mod.channel}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`text-[10px] font-bold uppercase tracking-wider ${channelTextClass(
+                            mod.channel,
+                          )}`}
+                        >
+                          {mod.channel}
+                        </span>
+                        <LiquidHeartButton
+                          active={favMods.includes(mod.file)}
+                          onToggle={() => toggleFavMod(mod.file)}
+                          label={mod.name}
+                        />
+                      </div>
                     </div>
                     <div className="text-[11.5px] font-mono text-[#525c57] dark:text-[#8ea198] truncate mt-0.5">
                       {mod.file}
@@ -153,7 +182,7 @@ export const ModsTab: React.FC<ModsTabProps> = ({
                       </div>
                     )}
                   </div>
-                </div>
+                </VelocityTiltCard>
               );
             })}
           </div>
@@ -195,48 +224,55 @@ export const ModsTab: React.FC<ModsTabProps> = ({
               placeholder="Search Modrinth (e.g. lithium, ferritcore, spark, ledger)..."
               className="flex-1 min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f9faf8] dark:bg-[#111614] px-3.5 py-2 text-sm text-[#141816] dark:text-[#eef2f0]"
             />
-            <button
+            <ProgressActionButton
               type="submit"
-              disabled={searchingMods}
+              magnetic
+              busy={searchingMods}
+              idleLabel="Search Modrinth"
+              busyLabel="Searching…"
+              doneLabel="Results Ready"
               className="min-h-[42px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] disabled:opacity-50 whitespace-nowrap"
-            >
-              {searchingMods ? 'Searching...' : 'Search Modrinth'}
-            </button>
+            />
           </form>
 
-          {modResults.length > 0 && (
-            <div className="divide-y divide-[#e2e5df] dark:divide-[#232c28] rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614]">
-              {modResults.map((hit) => (
-                <div
-                  key={hit.slug}
-                  className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-[#141816] dark:text-white">
-                        {hit.title}
-                      </span>
-                      <span className="text-[11px] font-mono text-[#7a847e]">
-                        {hit.slug} · {(hit.downloads ?? 0).toLocaleString()} downloads
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-[#525c57] dark:text-[#94a39c] line-clamp-2">
-                      {hit.description}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={modBusy}
-                    onClick={() => onModOp('install', hit.slug)}
-                    className="shrink-0 min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] disabled:opacity-45 whitespace-nowrap"
+          <SkeletonHandoff
+            loading={searchingMods}
+            skeleton={<SkeletonRows count={3} heightClass="h-16" />}
+          >
+            {modResults.length > 0 && (
+              <div className="divide-y divide-[#e2e5df] dark:divide-[#232c28] rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#111614]">
+                {modResults.map((hit) => (
+                  <div
+                    key={hit.slug}
+                    className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
-                    1-Click Install
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-[#141816] dark:text-white">
+                          {hit.title}
+                        </span>
+                        <span className="text-[11px] font-mono text-[#7a847e]">
+                          {hit.slug} · {(hit.downloads ?? 0).toLocaleString()} downloads
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-[#525c57] dark:text-[#94a39c] line-clamp-2">
+                        {hit.description}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={modBusy}
+                      onClick={() => onModOp('install', hit.slug)}
+                      className="shrink-0 min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] disabled:opacity-45 whitespace-nowrap"
+                    >
+                      1-Click Install
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </SkeletonHandoff>
         </section>
       )}
 

@@ -25,6 +25,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { MagneticButton, ProgressActionButton } from './MotionPrimitives';
 import {
   decryptGistEnvelope,
   encryptGistEnvelope,
@@ -1082,18 +1083,16 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       <p className="text-xs text-amber-700 dark:text-amber-300">{webAuthnNotice}</p>
                     )}
 
-                    <button
+                    <ProgressActionButton
                       type="submit"
-                      disabled={loading}
+                      magnetic
+                      busy={loading}
+                      idleIcon={<KeyRound className="h-4 w-4" />}
+                      idleLabel="Unlock & Sign In"
+                      busyLabel="Decrypting & Verifying…"
+                      doneLabel="Unlocked"
                       className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60 shadow-sm shadow-teal-700/15"
-                    >
-                      {loading ? (
-                        <RefreshCw className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <KeyRound className="h-4 w-4" />
-                      )}
-                      <span>{loading ? 'Decrypting & Verifying...' : 'Unlock & Sign In'}</span>
-                    </button>
+                    />
                   </form>
                 ) : (
                   <form key="direct-form" onSubmit={handleDirectSubmit} className="mc-anim-fade-up mt-4 space-y-3">
@@ -1230,14 +1229,15 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
               <Lock className="h-3 w-3 text-teal-600 dark:text-teal-400 shrink-0" />
               <span>Tokens reside in RAM only &amp; wipe on lock or reload</span>
             </span>
-            <button
+            <MagneticButton
               type="button"
+              strength={4}
               onClick={onStartDemo}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe3dc] dark:border-[#24302b] bg-[#f7f8f6] dark:bg-[#0e1412] px-2.5 py-1.5 font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-600/40 dark:hover:border-teal-400/40 hover:text-teal-700 dark:hover:text-teal-300 transition-colors ml-auto"
             >
               <Play className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
               <span>Interactive UI Sandbox</span>
-            </button>
+            </MagneticButton>
           </div>
         </section>
 

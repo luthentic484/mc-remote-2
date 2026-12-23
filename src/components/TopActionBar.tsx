@@ -30,6 +30,7 @@ import {
   type SwipeAxisLock,
 } from '../utils/swipeGestures';
 import { ConfirmModal } from './ConfirmModal';
+import { HoldToConfirmButton, MagneticButton } from './MotionPrimitives';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopActionBarProps {
@@ -46,7 +47,7 @@ interface TopActionBarProps {
   onRelink?: () => void;
   onOpenBridge: () => void;
   onLockConsole?: () => void;
-  onOpenPalette?: () => void;
+  onOpenPalette?: (originRect?: DOMRect | null) => void;
   drawerOpen?: boolean;
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
@@ -348,9 +349,10 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             {onOpenPalette && (
-              <button
+              <MagneticButton
                 type="button"
-                onClick={onOpenPalette}
+                strength={3.5}
+                onClick={(e) => onOpenPalette(e.currentTarget.getBoundingClientRect())}
                 title="Open Quick Command Palette (Ctrl+K / ⌘K)"
                 aria-label="Open command palette"
                 className="min-h-[36px] inline-flex items-center gap-2 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#161e1b] px-3 py-1.5 text-xs font-medium text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white hover:border-[#b9c1b6] dark:hover:border-[#394842] transition-colors whitespace-nowrap"
@@ -360,7 +362,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 <kbd className="rounded border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#0f1412] px-1.5 py-0.5 text-[10px] font-mono text-[#7a847e] dark:text-[#8ea198]">
                   ⌘K
                 </kbd>
-              </button>
+              </MagneticButton>
             )}
 
             {isViewer ? (
@@ -370,8 +372,9 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-1.5">
-                <button
+                <MagneticButton
                   type="button"
+                  strength={3.5}
                   onClick={() => onAction('start')}
                   disabled={busyAction !== null}
                   title={javaOnline ? 'Server is already online' : 'Start Server'}
@@ -383,17 +386,18 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 >
                   <Play className="h-3.5 w-3.5 fill-current shrink-0" />
                   <span>Start</span>
-                </button>
+                </MagneticButton>
 
-                <button
+                <MagneticButton
                   type="button"
+                  strength={3}
                   onClick={() => onAction('restart')}
                   disabled={busyAction !== null}
                   className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
                 >
                   <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
                   <span>Restart</span>
-                </button>
+                </MagneticButton>
 
                 <button
                   type="button"
@@ -405,29 +409,34 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   <span>Stop</span>
                 </button>
 
-                <button
+                <MagneticButton
                   type="button"
+                  strength={3}
                   onClick={() => onAction('backup')}
                   disabled={busyAction !== null}
                   className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5 shrink-0" />
                   <span>Save</span>
-                </button>
+                </MagneticButton>
 
-                <button
-                  type="button"
-                  onClick={() => onAction('stop_sync')}
+                <HoldToConfirmButton
+                  onConfirm={() => onAction('stop_sync')}
+                  holdMs={950}
                   disabled={busyAction !== null}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-                >
-                  {busyAction === 'stop_sync' ? (
-                    <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
-                  ) : (
-                    <PowerOff className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span>Stop &amp; Sync</span>
-                </button>
+                  label="Stop & Sync"
+                  holdingLabel="Hold to Stop…"
+                  tone="danger"
+                  title="Hold to cleanly stop server & sync backup to Drive"
+                  icon={
+                    busyAction === 'stop_sync' ? (
+                      <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
+                    ) : (
+                      <PowerOff className="h-3.5 w-3.5 shrink-0" />
+                    )
+                  }
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition-all whitespace-nowrap disabled:opacity-50"
+                />
               </div>
             )}
           </div>

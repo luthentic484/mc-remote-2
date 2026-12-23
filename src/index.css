@@ -496,3 +496,188 @@ html.mc-theme-switching *::after {
   transition-timing-function: var(--mc-spring-snappy);
 }
 
+/* 1) Toggle squash: elastic horizontal stretch during switch travel */
+@keyframes mc-toggle-squash-on {
+  0% { transform: translateX(0.25rem) scaleX(1) scaleY(1); }
+  38% { transform: translateX(0.85rem) scaleX(1.32) scaleY(0.82); }
+  75% { transform: translateX(1.45rem) scaleX(0.92) scaleY(1.06); }
+  100% { transform: translateX(1.375rem) scaleX(1) scaleY(1); }
+}
+
+@keyframes mc-toggle-squash-off {
+  0% { transform: translateX(1.375rem) scaleX(1) scaleY(1); }
+  38% { transform: translateX(0.75rem) scaleX(1.32) scaleY(0.82); }
+  75% { transform: translateX(0.18rem) scaleX(0.92) scaleY(1.06); }
+  100% { transform: translateX(0.25rem) scaleX(1) scaleY(1); }
+}
+
+.mc-toggle-thumb-on {
+  animation: mc-toggle-squash-on 290ms var(--mc-spring) both;
+}
+
+.mc-toggle-thumb-off {
+  animation: mc-toggle-squash-off 290ms var(--mc-spring) both;
+}
+
+button[role="switch"]:active .mc-toggle-thumb {
+  transform: scaleX(1.22) scaleY(0.88);
+}
+
+/* 2) Hold to confirm: subtle shake feedback on early release */
+@keyframes mc-hold-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-4px, 0, 0); }
+  45% { transform: translate3d(4px, 0, 0); }
+  70% { transform: translate3d(-2px, 0, 0); }
+}
+
+.mc-hold-shake {
+  animation: mc-hold-shake 280ms var(--mc-ease-out);
+}
+
+/* 5) Skeleton handoff: GPU shimmer sweep & soft reveal */
+@keyframes mc-shimmer-sweep {
+  from { transform: translate3d(-100%, 0, 0); }
+  to { transform: translate3d(100%, 0, 0); }
+}
+
+.mc-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.mc-shimmer::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translate3d(-100%, 0, 0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.45) 50%,
+    transparent 100%
+  );
+  animation: mc-shimmer-sweep 1.35s var(--mc-ease-out) infinite;
+}
+
+.dark .mc-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(45, 212, 191, 0.08) 50%,
+    transparent 100%
+  );
+}
+
+@keyframes mc-handoff-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.mc-handoff-in {
+  animation: mc-handoff-in 260ms var(--mc-spring) both;
+}
+
+/* 6) Button to progress: animated sheen sweep & checkmark spring pop */
+@keyframes mc-progress-sweep {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+
+.mc-progress-sweep {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    transparent 100%
+  );
+  animation: mc-progress-sweep 1.1s linear infinite;
+}
+
+@keyframes mc-check-pop {
+  0% { opacity: 0; transform: scale(0.4) rotate(-18deg); }
+  65% { opacity: 1; transform: scale(1.22) rotate(4deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+.mc-check-pop {
+  animation: mc-check-pop 280ms var(--mc-spring-snappy) both;
+}
+
+/* 7) Origin-aware menu: scales smoothly from computed inline transform-origin */
+@keyframes mc-origin-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mc-origin-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.93);
+  }
+}
+
+.mc-origin-pop {
+  animation: mc-origin-in 200ms var(--mc-spring) both;
+}
+
+.mc-origin-pop-exit {
+  animation: mc-origin-out 140ms var(--mc-ease-in) both;
+}
+
+/* 10) Liquid heart: spring pop, rising wave fill & droplet burst */
+@keyframes mc-heart-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.28); }
+  65% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+.mc-heart-pop {
+  animation: mc-heart-pop 380ms var(--mc-spring-snappy) both;
+}
+
+.mc-liquid-fill {
+  transition: transform 420ms var(--mc-spring);
+}
+
+@keyframes mc-liquid-wave {
+  0% { transform: translateX(-8px) translateY(8px); opacity: 0.9; }
+  60% { transform: translateX(6px) translateY(-1px); opacity: 0.7; }
+  100% { transform: translateX(12px) translateY(-4px); opacity: 0; }
+}
+
+.mc-liquid-wave {
+  animation: mc-liquid-wave 540ms var(--mc-ease-out) forwards;
+}
+
+@keyframes mc-droplet-burst {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--drop-angle, 0deg)) translateY(-5px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--drop-angle, 0deg)) translateY(-16px) scale(0.2);
+  }
+}
+
+.mc-droplet {
+  animation: mc-droplet-burst 420ms var(--mc-ease-out) forwards;
+}

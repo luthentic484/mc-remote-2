@@ -28,10 +28,13 @@ import {
 } from '../utils/commandPalette';
 import type { ThemeMode } from '../hooks/useTheme';
 
+import { computeTransformOrigin, type RectLike } from '../utils/motionPhysics';
+
 interface CommandPaletteModalProps {
   open: boolean;
   commands: PaletteCommand[];
   theme: ThemeMode;
+  originRect?: RectLike | null;
   onClose: () => void;
   onExecute: (cmd: PaletteCommand) => void;
 }
@@ -93,13 +96,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   open,
   commands,
   theme,
+  originRect = null,
   onClose,
   onExecute,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [originStyle, setOriginStyle] = useState<string>('50% 18%');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   const filtered = useMemo(
     () => filterPaletteCommands(commands, query),
@@ -154,6 +160,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [open, rendered]);
 
+  React.useLayoutEffect(() => {
+    if (!rendered || !open || !panelRef.current) return;
+    setOriginStyle(computeTransformOrigin(originRect, panelRef.current.getBoundingClientRect()));
+  }, [rendered, open, originRect]);
+
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
@@ -185,8 +196,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
+        style={{ transformOrigin: originStyle }}
         className={`w-full max-w-xl rounded-2xl bg-white dark:bg-[#131917] border border-[#d6dad2] dark:border-[#26312d] shadow-2xl shadow-black/20 dark:shadow-black/60 overflow-hidden ${
-          closing ? 'mc-anim-pop-exit' : 'mc-anim-pop'
+          closing ? 'mc-origin-pop-exit' : 'mc-origin-pop'
         }`}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
