@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronRight, PackageOpen, X } from 'lucide-react';
 import type { PlayerItem } from '../types/server';
 import {
@@ -283,14 +284,36 @@ export interface MinecraftTooltipProps {
 }
 
 export const MinecraftTooltip: React.FC<MinecraftTooltipProps> = ({ item, pos, advanced }) => {
-  if (!item || !pos) return null;
+  const tipRef = useRef<HTMLDivElement | null>(null);
+  const [tipSize, setTipSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
 
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
-  const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const estWidth = 280;
-  const estHeight = 180;
-  const left = pos.x + 14 + estWidth > vw ? Math.max(8, pos.x - estWidth - 12) : pos.x + 14;
-  const top = pos.y - 14 + estHeight > vh ? Math.max(8, vh - estHeight - 10) : Math.max(8, pos.y - 14);
+  useLayoutEffect(() => {
+    if (!item || !pos || !tipRef.current) return;
+    const rect = tipRef.current.getBoundingClientRect();
+    setTipSize((prev) =>
+      Math.abs(prev.w - rect.width) > 1 || Math.abs(prev.h - rect.height) > 1
+        ? { w: rect.width, h: rect.height }
+        : prev,
+    );
+  }, [item, advanced, pos?.x, pos?.y]);
+
+  if (!item || !pos || typeof document === 'undefined') return null;
+
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const offsetX = 14;
+  const offsetY = 12;
+  const width = tipSize.w || 220;
+  const height = tipSize.h || 84;
+  const margin = 8;
+
+  const fitsRight = pos.x + offsetX + width <= vw - margin;
+  const left = fitsRight
+    ? pos.x + offsetX
+    : Math.max(margin, pos.x - width - offsetX);
+
+  const rawTop = pos.y - offsetY;
+  const top = Math.max(margin, Math.min(rawTop, vh - height - margin));
 
   const titleColor = getItemRarityColor(item);
   const maxDurability = item.max_damage ?? getDefaultMaxDamage(item.id);
@@ -299,10 +322,11 @@ export const MinecraftTooltip: React.FC<MinecraftTooltipProps> = ({ item, pos, a
   const bundleStats = isBundle ? calcBundleFullness(item.contents) : null;
   const contentsPreview = item.contents?.slice(0, 5) ?? [];
 
-  return (
+  const tooltipNode = (
     <div
+      ref={tipRef}
       role="tooltip"
-      className="mc-tooltip-box mc-tooltip-shadow fixed pointer-events-none z-[90] max-w-[295px] rounded-[2px] px-2.5 py-2 font-mono text-xs leading-snug"
+      className="mc-tooltip-box mc-tooltip-shadow fixed pointer-events-none z-[120] max-w-[295px] rounded-[2px] px-2.5 py-2 font-mono text-xs leading-snug will-change-[left,top]"
       style={{ left, top }}
     >
       <div className="flex items-baseline gap-2">
@@ -380,6 +404,8 @@ export const MinecraftTooltip: React.FC<MinecraftTooltipProps> = ({ item, pos, a
       )}
     </div>
   );
+
+  return createPortal(tooltipNode, document.body);
 };
 
 interface NestedContainerPanelProps {

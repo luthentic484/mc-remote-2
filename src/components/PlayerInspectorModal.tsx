@@ -207,9 +207,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
   };
 
   const handleHoverMove = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (hoveredItem) {
-      setCursorPos({ x: e.clientX, y: e.clientY });
-    }
+    setCursorPos({ x: e.clientX, y: e.clientY });
   };
 
   const handleHoverEnd = () => {
@@ -712,11 +710,11 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                   )}
                 </div>
 
-                {/* Selected / Hover Quick Inspection Strip */}
-                <div className="rounded-xl border border-[#2b3430] bg-[#141918] px-3.5 py-2.5 min-h-[52px] flex flex-wrap items-center justify-between gap-2 text-[#eef2f0]">
+                {/* Selected / Hover Quick Inspection Strip (fixed height prevents inventory jitter) */}
+                <div className="rounded-xl border border-[#2b3430] bg-[#141918] px-3.5 h-[68px] flex items-center justify-between gap-3 overflow-hidden text-[#eef2f0]">
                   {activeInspectItem ? (
                     <>
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 shrink-0 max-w-[55%]">
                         <div className="h-9 w-9 shrink-0 rounded-md mc-gui-slot flex items-center justify-center">
                           <MinecraftItemSprite
                             itemId={activeInspectItem.id}
@@ -725,26 +723,26 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                           />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
                             <span
-                              className={`text-sm font-bold truncate ${
+                              className={`text-sm font-bold truncate leading-tight ${
                                 activeInspectItem.custom_name ? 'italic' : ''
                               }`}
                             >
                               {activeInspectItem.name}
                             </span>
                             {activeInspectItem.count > 1 && (
-                              <span className="rounded bg-[#25302c] px-1.5 py-0.5 text-[11px] font-mono font-bold text-teal-300">
+                              <span className="shrink-0 rounded bg-[#25302c] px-1.5 py-0.5 text-[11px] font-mono font-bold text-teal-300 leading-none">
                                 x{activeInspectItem.count}
                               </span>
                             )}
                             {isBundleItem(activeInspectItem.id) && (
-                              <span className="rounded bg-[#5577ff]/25 border border-[#5577ff]/40 px-1.5 py-0.5 text-[10px] font-bold text-[#9bb3ff]">
+                              <span className="shrink-0 rounded bg-[#5577ff]/25 border border-[#5577ff]/40 px-1.5 py-0.5 text-[10px] font-bold text-[#9bb3ff] leading-none">
                                 {calcBundleFullness(activeInspectItem.contents).usedWeight} / 64 weight
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] font-mono text-[#8da096] truncate">
+                          <div className="mt-0.5 text-[11px] font-mono text-[#8da096] truncate leading-tight">
                             {activeInspectItem.id}
                             {(() => {
                               const maxD =
@@ -757,11 +755,11 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                         </div>
                       </div>
                       {activeInspectItem.enchantments && activeInspectItem.enchantments.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar min-w-0 py-0.5">
                           {activeInspectItem.enchantments.map((ench) => (
                             <span
                               key={ench}
-                              className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-500/25 border border-purple-400/30 text-purple-200"
+                              className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-md text-[11px] font-semibold bg-purple-500/25 border border-purple-400/30 text-purple-200 leading-snug"
                             >
                               {formatEnchantmentRoman(ench)}
                             </span>
@@ -770,7 +768,7 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
                       )}
                     </>
                   ) : (
-                    <span className="text-xs text-[#8da096]">
+                    <span className="text-xs text-[#8da096] line-clamp-2">
                       Hover any slot for Minecraft tooltip &amp; enchantments. Click any Shulker Box or Bundle (even nested inside Ender Chest) to open it.
                     </span>
                   )}

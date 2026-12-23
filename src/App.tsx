@@ -1300,7 +1300,19 @@ export default function App() {
 
   return (
     <ErrorBoundary
+      onRetry={() => {
+        setPaletteOpen(false);
+        setInspectorOpen(false);
+        setInspectorError(null);
+        setMobileDrawerOpen(false);
+        setShowBridgeModal(false);
+        setActiveTab('console');
+      }}
       onResetBridge={() => {
+        setPaletteOpen(false);
+        setInspectorOpen(false);
+        setInspectorError(null);
+        setMobileDrawerOpen(false);
         setBridgeError(null);
         setShowBridgeModal(true);
       }}
@@ -1335,15 +1347,13 @@ export default function App() {
         />
       )}
 
-      {connection && (
+      {connection && !showBridgeModal && (
         <div
           className={`${
             activeTab === 'console' && activeState
               ? 'h-[100dvh] overflow-hidden'
               : 'min-h-[100dvh] min-[841px]:h-[100dvh] min-[841px]:overflow-hidden'
-          } w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-clip transition-colors ${
-            showBridgeModal ? 'hidden' : 'flex'
-          }`}
+          } w-full bg-[#f4f5f2] dark:bg-[#0b0e0d] text-[#141816] dark:text-[#eef2f0] relative overflow-x-clip transition-colors flex`}
         >
       {/* Desktop Sidebar */}
       {activeState && (
@@ -1885,6 +1895,22 @@ export default function App() {
                     : 'mc-anim-fade-up'
               }`}
             >
+              <ErrorBoundary
+                resetKey={activeTab}
+                compact
+                onRetry={() => {
+                  setInspectorOpen(false);
+                  setInspectorError(null);
+                  setPaletteOpen(false);
+                }}
+                onResetBridge={() => {
+                  setInspectorOpen(false);
+                  setInspectorError(null);
+                  setPaletteOpen(false);
+                  setBridgeError(null);
+                  setShowBridgeModal(true);
+                }}
+              >
               {activeTab === 'console' && (
                 <ConsoleTab
                   state={activeState}
@@ -2093,6 +2119,7 @@ export default function App() {
                   onRestore={handleRestoreSnapshot}
                 />
               )}
+              </ErrorBoundary>
             </div>
           )}
           </div>
