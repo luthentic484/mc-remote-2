@@ -115,6 +115,8 @@ import { PlayersTab } from './components/PlayersTab';
 import { WorldMapTab } from './components/WorldMapTab';
 import { ServerTab } from './components/ServerTab';
 import { BackupsTab } from './components/BackupsTab';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { buildPaletteCommands, type PaletteCommand } from './utils/commandPalette';
 
 export default function App() {
   const isBrowserOnline = useOnlineStatus();
@@ -171,7 +173,8 @@ export default function App() {
 
   const [pollError, setPollError] = useState<string | null>(null);
   const [stoppedCleanlyBanner, setStoppedCleanlyBanner] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ msg: string; col: string } | null>(null);
+  const [toast, setToast] = useState<{ id: number; msg: string; col: string } | null>(null);
+  const [toastClosing, setToastClosing] = useState(false);
 
   const [busyAction, setBusyAction] = useState<ActionName | null>(null);
   const [refreshingState, setRefreshingState] = useState(false);
@@ -193,6 +196,7 @@ export default function App() {
   const [downloadingSnapshot, setDownloadingSnapshot] = useState<string | null>(null);
   const [relinking, setRelinking] = useState(false);
   const [consoleExpanded, setConsoleExpanded] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const selectTab = useCallback((next: TabId) => {
     setActiveTab((prev) => {
@@ -251,16 +255,62 @@ export default function App() {
   const sessionPinRef = useRef<string | null>(null);
   const pollAbortRef = useRef<AbortController | null>(null);
   const pollSeqRef = useRef(0);
+  const toastDismissTimerRef = useRef<number | null>(null);
 
   const showNotice = useCallback((msg: string, col = '#10b981') => {
-    setToast({ msg, col });
+    if (toastDismissTimerRef.current !== null) {
+      window.clearTimeout(toastDismissTimerRef.current);
+      toastDismissTimerRef.current = null;
+    }
+    setToastClosing(false);
+    setToast({ id: Date.now() + Math.random(), msg, col });
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    if (toastDismissTimerRef.current !== null) {
+      window.clearTimeout(toastDismissTimerRef.current);
+    }
+    setToastClosing(true);
+    toastDismissTimerRef.current = window.setTimeout(() => {
+      toastDismissTimerRef.current = null;
+      setToast(null);
+      setToastClosing(false);
+    }, 155);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastDismissTimerRef.current !== null) {
+        window.clearTimeout(toastDismissTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4200);
-    return () => clearTimeout(t);
+    const tExit = window.setTimeout(() => setToastClosing(true), 4040);
+    const tClear = window.setTimeout(() => {
+      setToast(null);
+      setToastClosing(false);
+    }, 4200);
+    return () => {
+      window.clearTimeout(tExit);
+      window.clearTimeout(tClear);
+    };
   }, [toast]);
+
+  // Global Cmd+K / Ctrl+K shortcut for Quick Command Palette
+  useEffect(() => {
+    if (!connection) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [connection]);
 
   // Direct URL hash gate (#api=<url>&k=<token>):
   // NEVER auto-enter the console or store bearer tokens in localStorage.
@@ -1196,6 +1246,57 @@ export default function App() {
   const activeState: ServerState | null =
     connection ? (connection.mode === 'demo' ? demoStore.state : realState) : null;
 
+  const activeOverview =
+    connection?.mode === 'demo' ? getDemoPlayersOverview(demoStore) : realPlayersOverview;
+
+  const paletteCommands: PaletteCommand[] = activeState
+    ? buildPaletteCommands({
+        role: activeState.role,
+        status: activeState.status,
+        theme,
+        hasGist: Boolean(connection?.gistId || savedMeta?.gistId),
+        players: activeOverview?.known
+          ? activeOverview.known.map((p) => ({
+              name: p.name,
+              uuid: p.uuid,
+              online: p.online,
+              bedrock: p.bedrock,
+            }))
+          : activeState.players.map((name) => ({
+              name,
+              online: true,
+              bedrock: name.startsWith('.'),
+            })),
+      })
+    : [];
+
+  const handleExecutePaletteCommand = (cmd: PaletteCommand) => {
+    const { payload } = cmd;
+    if (payload.kind === 'tab') {
+      selectTab(payload.tab);
+      if (payload.serverSubTab) {
+        setServerSubTab(payload.serverSubTab);
+      }
+    } else if (payload.kind === 'action') {
+      void handleAction(payload.action);
+    } else if (payload.kind === 'console') {
+      selectTab('console');
+      void handleAction('cmd', payload.cmd);
+    } else if (payload.kind === 'player') {
+      selectTab('players');
+      void handleInspectPlayer({ uuid: payload.uuid, name: payload.name, sync: activeState?.status === 'ONLINE' });
+    } else if (payload.kind === 'theme') {
+      toggleTheme();
+    } else if (payload.kind === 'bridge') {
+      setBridgeError(null);
+      setShowBridgeModal(true);
+    } else if (payload.kind === 'relink') {
+      void handleRelink();
+    } else if (payload.kind === 'lock') {
+      handleLockToPortal();
+    }
+  };
+
   return (
     <ErrorBoundary
       onResetBridge={() => {
@@ -1422,6 +1523,7 @@ export default function App() {
               setShowBridgeModal(true);
             }}
             onLockConsole={handleLockToPortal}
+            onOpenPalette={() => setPaletteOpen(true)}
           />
         )}
 
@@ -1638,6 +1740,7 @@ export default function App() {
         {/* Action Feedback Toast (floating cleanly above dock/nav, swipe to dismiss on phone) */}
         {toast && (
           <div
+            key={toast.id}
             role="status"
             data-swipe-ignore="true"
             onTouchStart={(e) => {
@@ -1655,7 +1758,7 @@ export default function App() {
               toastDragRef.current = null;
               if (cur && Math.abs(cur.lastX - cur.startX) > 72) {
                 setToastOffsetX(0);
-                setToast(null);
+                dismissToast();
               } else {
                 setToastOffsetX(0);
               }
@@ -1672,10 +1775,12 @@ export default function App() {
                   }
                 : undefined
             }
-            className={`fixed right-4 z-[110] max-w-sm flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl ${
+            className={`fixed right-4 z-[110] max-w-sm overflow-hidden flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl ${
               toastOffsetX !== 0
                 ? 'transition-none'
-                : 'mc-anim-toast transition-transform duration-200 mc-spring-transition'
+                : toastClosing
+                  ? 'mc-anim-toast-exit'
+                  : 'mc-anim-toast transition-transform duration-200 mc-spring-transition'
             } ${consoleExpanded ? 'bottom-20' : 'bottom-20 min-[841px]:bottom-5'}`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -1687,12 +1792,17 @@ export default function App() {
             </div>
             <button
               type="button"
-              onClick={() => setToast(null)}
+              onClick={dismissToast}
               aria-label="Dismiss status message"
               className="text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white shrink-0"
             >
               <X className="h-4 w-4" />
             </button>
+            <span
+              aria-hidden="true"
+              className="mc-toast-progress pointer-events-none absolute inset-x-0 bottom-0 h-[2px] opacity-65"
+              style={{ backgroundColor: toast.col || '#10b981' }}
+            />
           </div>
         )}
 
@@ -1990,6 +2100,15 @@ export default function App() {
           onSelectTab={selectTab}
         />
       )}
+
+      {/* Global Quick Command Palette (Cmd+K / Ctrl+K) */}
+      <CommandPaletteModal
+        open={paletteOpen && Boolean(activeState) && !showBridgeModal}
+        commands={paletteCommands}
+        theme={theme}
+        onClose={() => setPaletteOpen(false)}
+        onExecute={handleExecutePaletteCommand}
+      />
         </div>
       )}
     </ErrorBoundary>

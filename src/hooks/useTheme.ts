@@ -36,7 +36,12 @@ export function useTheme() {
   }, [theme]);
 
   const toggleTheme = () => {
+    const root = document.documentElement;
+    root.classList.add('mc-theme-switching');
     setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
+    window.setTimeout(() => {
+      root.classList.remove('mc-theme-switching');
+    }, 260);
   };
 
   return { theme, setTheme, toggleTheme };

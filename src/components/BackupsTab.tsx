@@ -87,7 +87,8 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
               return (
                 <div
                   key={snap.name}
-                  className="py-4 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
+                  style={{ '--stagger-i': idx } as React.CSSProperties}
+                  className="mc-stagger py-4 first:pt-1 last:pb-1 px-2 -mx-2 rounded-xl hover:bg-[#f7f8f6] dark:hover:bg-[#19221f]/60 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3.5"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <ArchiveRestore className="h-5 w-5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />

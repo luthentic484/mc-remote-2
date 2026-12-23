@@ -24,6 +24,7 @@ interface SparklineCardProps {
   stroke: string;
   fillId: string;
   latestValue: string;
+  staggerIndex?: number;
 }
 
 const SparklineCard: React.FC<SparklineCardProps> = ({
@@ -35,6 +36,7 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
   stroke,
   fillId,
   latestValue,
+  staggerIndex = 0,
 }) => {
   const safeValues = values.length >= 2 ? values : [minDomain, values[0] ?? minDomain];
   const width = 320;
@@ -61,7 +63,10 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
   const maxSeen = hasSamples ? Math.max(...safeValues).toFixed(1) : '—';
 
   return (
-    <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
+    <div
+      style={{ '--stagger-i': staggerIndex } as React.CSSProperties}
+      className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+    >
       <div className="flex items-baseline justify-between gap-2 mb-3">
         <h3 className="text-sm font-bold text-[#141816] dark:text-[#eef2f0]">{title}</h3>
         <span className="text-base font-mono font-bold tabular-nums text-[#141816] dark:text-white whitespace-nowrap">
@@ -96,20 +101,23 @@ const SparklineCard: React.FC<SparklineCardProps> = ({
           strokeDasharray="4 4"
           strokeWidth="1"
         />
-        <path d={areaPath} fill={`url(#${fillId})`} />
+        <path d={areaPath} fill={`url(#${fillId})`} className="mc-anim-fade" />
         <path
           d={linePath}
+          pathLength={1}
           fill="none"
           stroke={stroke}
           strokeWidth="2.5"
           strokeLinecap="round"
           strokeLinejoin="round"
+          className="mc-sparkline-path"
         />
         <circle
           cx={points[points.length - 1].x}
           cy={points[points.length - 1].y}
           r="3.8"
           fill={stroke}
+          className="mc-anim-pop"
         />
       </svg>
 
@@ -139,7 +147,10 @@ export const HealthTab: React.FC<HealthTabProps> = ({
       {/* Detailed KPIs */}
       <section aria-label="Detailed telemetry KPIs" className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {/* TPS / MSPT */}
-        <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between">
+        <div
+          style={{ '--stagger-i': 0 } as React.CSSProperties}
+          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+        >
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
@@ -169,7 +180,10 @@ export const HealthTab: React.FC<HealthTabProps> = ({
         </div>
 
         {/* CPU & Load Avg */}
-        <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between">
+        <div
+          style={{ '--stagger-i': 1 } as React.CSSProperties}
+          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+        >
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
@@ -195,7 +209,10 @@ export const HealthTab: React.FC<HealthTabProps> = ({
         </div>
 
         {/* Colab VM RAM & Java Heap */}
-        <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between">
+        <div
+          style={{ '--stagger-i': 2 } as React.CSSProperties}
+          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+        >
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
@@ -213,7 +230,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
             </div>
             <div className="mt-2.5 h-2.5 w-full rounded-full bg-[#eceee9] dark:bg-[#0b0e0d] overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all duration-300 ${ramTone.barClass}`}
+                className={`h-full rounded-full transition-all duration-300 mc-anim-bar ${ramTone.barClass}`}
                 style={{ width: `${Math.min(100, Math.max(2, state.vm_pct))}%` }}
               />
             </div>
@@ -236,6 +253,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
           stroke="#059669"
           fillId="spark-tps"
           latestValue={formatMetric(state.tps, 1)}
+          staggerIndex={3}
         />
         <SparklineCard
           title="CPU % History"
@@ -246,6 +264,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
           stroke="#0284c7"
           fillId="spark-cpu"
           latestValue={formatMetric(state.cpu, 1)}
+          staggerIndex={4}
         />
         <SparklineCard
           title="VM RAM % History"
@@ -256,6 +275,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
           stroke="#0f766e"
           fillId="spark-ram"
           latestValue={formatMetric(state.vm_pct, 1)}
+          staggerIndex={5}
         />
       </section>
 

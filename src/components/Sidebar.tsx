@@ -141,7 +141,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
                   className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
                 >
-                  {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                  {theme === 'light' ? (
+                    <Moon key="moon" className="h-3.5 w-3.5 mc-icon-swap" />
+                  ) : (
+                    <Sun key="sun" className="h-3.5 w-3.5 mc-icon-swap" />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -188,57 +192,77 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Clean 6-Button Main Navigation (No Clutter) */}
-      <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-3 py-3 flex flex-col justify-center gap-2">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = activeTab === item.id;
-          const locked = Boolean(item.adminOnly && state.role === 'viewer');
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectTab(item.id)}
-              title={collapsed ? `${item.label} — ${item.subtitle}` : undefined}
-              aria-label={item.label}
-              aria-current={active ? 'page' : undefined}
-              className={`flex items-center rounded-2xl active:scale-[0.98] transition-all duration-150 mc-spring-transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                collapsed
-                  ? 'w-12 h-12 mx-auto justify-center px-0'
-                  : 'w-full min-h-[54px] justify-between gap-3 px-3 py-2.5'
-              } ${
-                active
-                  ? 'bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-700/25 dark:border-teal-400/35 shadow-xs'
-                  : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#151b19] hover:text-[#141816] dark:hover:text-[#eef2f0] border border-transparent'
-              }`}
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-                    active
-                      ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
-                      : 'bg-[#f4f5f2] dark:bg-[#18201d] text-[#525c57] dark:text-[#94a39c]'
-                  }`}
-                >
-                  <Icon className="h-[19px] w-[19px]" />
-                </span>
-                {!collapsed && (
-                  <span className="min-w-0 text-left">
-                    <span className="block text-[13.5px] font-bold leading-tight truncate">
-                      {item.label}
-                    </span>
-                    <span className="block text-[11px] font-medium opacity-75 leading-tight mt-0.5 truncate">
-                      {item.subtitle}
-                    </span>
-                  </span>
-                )}
-              </span>
-              {!collapsed && locked && (
-                <Lock className="h-3.5 w-3.5 shrink-0 opacity-60" aria-hidden="true" />
-              )}
-            </button>
+      {/* Clean 6-Button Main Navigation with Gliding Active Highlight */}
+      <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-2.5 py-3 select-none">
+        {(() => {
+          const activeIndex = Math.max(
+            0,
+            NAV_ITEMS.findIndex((it) => it.id === activeTab),
           );
-        })}
+          const itemStep = collapsed ? 48 : 52;
+          return (
+            <div className="relative flex flex-col gap-1">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-0 rounded-xl bg-teal-50/95 dark:bg-teal-500/14 border border-teal-700/15 dark:border-teal-400/25 transition-transform duration-300 mc-spring-transition ${
+                  collapsed ? 'left-1/2 -ml-[22px] w-11 h-11' : 'inset-x-0 h-[48px]'
+                }`}
+                style={{
+                  transform: `translate3d(0, ${activeIndex * itemStep}px, 0)`,
+                }}
+              />
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                const locked = Boolean(item.adminOnly && state.role === 'viewer');
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectTab(item.id)}
+                    title={collapsed ? `${item.label} — ${item.subtitle}` : undefined}
+                    aria-label={item.label}
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative z-10 flex items-center rounded-xl active:scale-[0.98] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                      collapsed
+                        ? 'w-11 h-11 mx-auto justify-center px-0'
+                        : 'w-full h-[48px] justify-between gap-2.5 px-2.5 py-2'
+                    } ${
+                      active
+                        ? 'text-teal-900 dark:text-teal-200'
+                        : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2]/80 dark:hover:bg-[#171f1c]/80 hover:text-[#141816] dark:hover:text-[#eef2f0]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all duration-200 mc-spring-transition ${
+                          active
+                            ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] scale-100'
+                            : 'text-[#525c57] dark:text-[#8ea198] scale-95'
+                        }`}
+                      >
+                        <Icon className="h-[17px] w-[17px]" />
+                      </span>
+                      {!collapsed && (
+                        <span className="min-w-0 text-left">
+                          <span className={`block text-[13px] leading-tight truncate ${active ? 'font-bold' : 'font-semibold'}`}>
+                            {item.label}
+                          </span>
+                          <span className="block text-[10.5px] opacity-70 leading-tight mt-0.5 truncate">
+                            {item.subtitle}
+                          </span>
+                        </span>
+                      )}
+                    </span>
+                    {!collapsed && locked && (
+                      <Lock className="h-3.5 w-3.5 shrink-0 opacity-55" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })()}
       </nav>
 
       {/* Bottom Summary & Bridge Controls */}
@@ -252,7 +276,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
               className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
             >
-              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              {theme === 'light' ? (
+                <Moon key="moon-c" className="h-4 w-4 mc-icon-swap" />
+              ) : (
+                <Sun key="sun-c" className="h-4 w-4 mc-icon-swap" />
+              )}
             </button>
             <button
               type="button"

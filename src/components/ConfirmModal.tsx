@@ -34,23 +34,34 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
     lock: SwipeAxisLock;
   } | null>(null);
   const [sheetDragY, setSheetDragY] = useState(0);
+  const [rendered, setRendered] = useState(open);
+  const [closing, setClosing] = useState(false);
 
   useEffect(() => {
-    if (!open) {
-      setSheetDragY(0);
-      dragRef.current = null;
-      return;
+    if (open) {
+      setRendered(true);
+      setClosing(false);
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && !busy) {
+          onCancel();
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
     }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, busy, onCancel]);
+    setSheetDragY(0);
+    dragRef.current = null;
+    if (rendered) {
+      setClosing(true);
+      const id = window.setTimeout(() => {
+        setRendered(false);
+        setClosing(false);
+      }, 155);
+      return () => window.clearTimeout(id);
+    }
+  }, [open, busy, onCancel, rendered]);
 
-  if (!open) return null;
+  if (!rendered) return null;
 
   const confirmStyle =
     tone === 'danger'
@@ -75,7 +86,9 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       aria-labelledby="confirm-modal-title"
       data-swipe-ignore="true"
       style={{ backgroundColor: `rgba(0, 0, 0, ${backdropAlpha.toFixed(3)})` }}
-      className="mc-anim-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center backdrop-blur-xs p-0 sm:p-4"
+      className={`fixed inset-0 z-50 flex items-end sm:items-center justify-center backdrop-blur-xs p-0 sm:p-4 ${
+        closing ? 'mc-anim-backdrop-exit pointer-events-none' : 'mc-anim-backdrop'
+      }`}
       onClick={() => {
         if (!busy) onCancel();
       }}
@@ -83,9 +96,11 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       <div
         style={sheetDragY > 0 ? { transform: `translate3d(0, ${sheetDragY}px, 0)` } : undefined}
         className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] px-6 pt-3 pb-6 sm:p-6 shadow-2xl ${
-          sheetDragY > 0
-            ? 'transition-none'
-            : 'mc-anim-modal transition-transform duration-200 mc-spring-transition'
+          closing
+            ? 'mc-anim-modal-exit'
+            : sheetDragY > 0
+              ? 'transition-none'
+              : 'mc-anim-modal transition-transform duration-200 mc-spring-transition'
         }`}
         onClick={(e) => e.stopPropagation()}
         onTouchStart={(e) => {

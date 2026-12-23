@@ -967,7 +967,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               </div>
               <div className="h-2 w-full rounded-full bg-[#eceee9] dark:bg-[#0b0e0d] overflow-hidden">
                 <div
-                  className={`h-full rounded-full transition-all duration-300 ${ramTone.barClass}`}
+                  className={`h-full rounded-full transition-all duration-300 mc-anim-bar ${ramTone.barClass}`}
                   style={{ width: `${Math.min(100, Math.max(2, state.vm_pct))}%` }}
                 />
               </div>
@@ -1015,149 +1015,180 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         aria-label="Live server console"
         className="flex-1 min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
       >
-        {/* Clean Toolbar with Chat Mode Toggle */}
+        {/* Clean Segmented Toolbar */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-2">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
-            {/* Chat Mode Toggle Button */}
-            <button
-              type="button"
-              onClick={() => setChatMode((v) => !v)}
-              aria-pressed={chatMode}
-              title="Toggle Server Chat Mode (shows player chat only & sends via say)"
-              className={`shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
-                chatMode
-                  ? 'border-sky-500 bg-sky-600 text-white shadow-xs'
-                  : 'border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25'
-              }`}
-            >
-              <MessageCircle className="h-3.5 w-3.5" />
-              <span>{chatMode ? 'Chat ON' : 'Chat'}</span>
-            </button>
-
-            {!chatMode && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onAction('toggle_ab')}
-                  aria-pressed={state.auto_backup}
-                  className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    state.auto_backup
-                      ? 'border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
-                  }`}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Auto-Backup</span>
-                  <span>{state.auto_backup ? 'ON' : 'OFF'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onAction('toggle_rev')}
-                  aria-pressed={state.newest_top}
-                  className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    state.newest_top
-                      ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0]'
-                  }`}
-                >
-                  <ArrowUpDown className="h-3 w-3" />
-                  <span>{state.newest_top ? 'Newest' : 'Old->New'}</span>
-                </button>
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setAutoScroll((v) => !v)}
-              aria-pressed={autoScroll}
-              title="Toggle automatic scroll-to-latest"
-              className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                autoScroll
-                  ? 'border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300'
-                  : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
-              }`}
-            >
-              {autoScroll ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-              <span>{autoScroll ? 'Live' : 'Paused'}</span>
-            </button>
-
-            {!chatMode && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setWordWrap((v) => !v)}
-                  aria-pressed={wordWrap}
-                  title="Toggle line wrapping"
-                  className={`shrink-0 min-h-[34px] hidden sm:inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    wordWrap
-                      ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
-                  }`}
-                >
-                  <WrapText className="h-3.5 w-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowLineNums((v) => !v)}
-                  aria-pressed={showLineNums}
-                  title="Toggle line numbers"
-                  className={`shrink-0 min-h-[34px] hidden sm:inline-flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    showLineNums
-                      ? 'border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
-                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c]'
-                  }`}
-                >
-                  <Hash className="h-3.5 w-3.5" />
-                </button>
-
-                {onChangeLogLinesLimit && (
-                  <select
-                    aria-label="Console history lines"
-                    value={logLinesLimit}
-                    onChange={(e) => onChangeLogLinesLimit(Number(e.target.value))}
-                    className="shrink-0 min-h-[34px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-mono font-semibold text-[#141816] dark:text-[#eef2f0] cursor-pointer"
-                  >
-                    {LINE_LIMIT_OPTIONS.map((cnt) => (
-                      <option key={cnt} value={cnt}>
-                        {cnt}L
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </>
-            )}
-
-            <button
-              type="button"
-              onClick={handleCopyLogs}
-              title={chatMode ? 'Copy chat transcript' : 'Copy visible console lines'}
-              className="shrink-0 min-h-[34px] hidden md:inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
-            >
-              {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            </button>
-
-            {!chatMode && (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap">
+            {/* Cluster 1: Mode (Chat | Log) with Sliding Thumb */}
+            <div className="relative inline-grid grid-cols-2 items-center rounded-lg bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#dfe3dc] dark:border-[#232c28] shrink-0">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-md shadow-xs transition-[transform,background-color] duration-250 mc-spring-transition ${
+                  chatMode ? 'bg-sky-600' : 'bg-white dark:bg-[#1b2320]'
+                }`}
+                style={{
+                  transform: chatMode ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
+                }}
+              />
               <button
                 type="button"
-                onClick={handleDownloadLogs}
-                title="Download visible console as .log"
-                className="shrink-0 min-h-[34px] hidden md:inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#1b2320] px-2 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+                onClick={() => setChatMode(false)}
+                aria-pressed={!chatMode}
+                className={`relative z-10 min-h-[28px] inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-0.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  !chatMode
+                    ? 'text-[#141816] dark:text-white'
+                    : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-white'
+                }`}
               >
-                <Download className="h-3.5 w-3.5" />
+                <span>Logs</span>
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => setChatMode(true)}
+                aria-pressed={chatMode}
+                title="Toggle Server Chat Mode (shows player chat only & sends via say)"
+                className={`relative z-10 min-h-[28px] inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-0.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  chatMode
+                    ? 'text-white'
+                    : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-white'
+                }`}
+              >
+                <MessageCircle className="h-3 w-3" />
+                <span>Chat</span>
+              </button>
+            </div>
+
+            {/* Cluster 2: Runtime & Stream Controls */}
+            <div className="inline-flex items-center divide-x divide-[#dfe3dc] dark:divide-[#232c28] rounded-lg border border-[#dfe3dc] dark:border-[#232c28] bg-white dark:bg-[#161e1b] overflow-hidden shrink-0">
+              {!chatMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onAction('toggle_ab')}
+                    aria-pressed={state.auto_backup}
+                    className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      state.auto_backup
+                        ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-500/10'
+                        : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
+                    }`}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Auto-Backup</span>
+                    <span>{state.auto_backup ? 'ON' : 'OFF'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onAction('toggle_rev')}
+                    aria-pressed={state.newest_top}
+                    className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      state.newest_top
+                        ? 'text-teal-700 dark:text-teal-400 bg-teal-50/70 dark:bg-teal-500/10'
+                        : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
+                    }`}
+                  >
+                    <ArrowUpDown className="h-3 w-3" />
+                    <span className="hidden sm:inline">{state.newest_top ? 'Newest' : 'Old→New'}</span>
+                    <span className="sm:hidden">{state.newest_top ? 'New' : 'Old'}</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setAutoScroll((v) => !v)}
+                aria-pressed={autoScroll}
+                title="Toggle automatic scroll-to-latest"
+                className={`min-h-[30px] inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  autoScroll
+                    ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-500/10'
+                    : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
+                }`}
+              >
+                {autoScroll ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                <span>{autoScroll ? 'Live' : 'Paused'}</span>
+              </button>
+            </div>
+
+            {/* Cluster 3: View Utilities */}
+            <div className="hidden sm:inline-flex items-center divide-x divide-[#dfe3dc] dark:divide-[#232c28] rounded-lg border border-[#dfe3dc] dark:border-[#232c28] bg-white dark:bg-[#161e1b] overflow-hidden shrink-0">
+              {!chatMode && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setWordWrap((v) => !v)}
+                    aria-pressed={wordWrap}
+                    title="Toggle line wrapping"
+                    className={`min-h-[30px] inline-flex items-center justify-center px-2 py-1 text-xs transition-colors ${
+                      wordWrap
+                        ? 'text-teal-700 dark:text-teal-400 bg-teal-50/70 dark:bg-teal-500/10'
+                        : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
+                    }`}
+                  >
+                    <WrapText className="h-3.5 w-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowLineNums((v) => !v)}
+                    aria-pressed={showLineNums}
+                    title="Toggle line numbers"
+                    className={`min-h-[30px] inline-flex items-center justify-center px-2 py-1 text-xs transition-colors ${
+                      showLineNums
+                        ? 'text-teal-700 dark:text-teal-400 bg-teal-50/70 dark:bg-teal-500/10'
+                        : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
+                    }`}
+                  >
+                    <Hash className="h-3.5 w-3.5" />
+                  </button>
+
+                  {onChangeLogLinesLimit && (
+                    <select
+                      aria-label="Console history lines"
+                      value={logLinesLimit}
+                      onChange={(e) => onChangeLogLinesLimit(Number(e.target.value))}
+                      className="min-h-[30px] bg-transparent px-2 py-1 text-[11px] font-mono font-semibold text-[#141816] dark:text-[#eef2f0] cursor-pointer focus:outline-none"
+                    >
+                      {LINE_LIMIT_OPTIONS.map((cnt) => (
+                        <option key={cnt} value={cnt} className="bg-white dark:bg-[#151b19]">
+                          {cnt}L
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={handleCopyLogs}
+                title={chatMode ? 'Copy chat transcript' : 'Copy visible console lines'}
+                className="min-h-[30px] hidden md:inline-flex items-center justify-center px-2 py-1 text-xs text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623] hover:text-[#141816] dark:hover:text-white transition-colors"
+              >
+                {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+              </button>
+
+              {!chatMode && (
+                <button
+                  type="button"
+                  onClick={handleDownloadLogs}
+                  title="Download visible console as .log"
+                  className="min-h-[30px] hidden md:inline-flex items-center justify-center px-2 py-1 text-xs text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623] hover:text-[#141816] dark:hover:text-white transition-colors"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
 
             <button
               type="button"
               onClick={() => setExpanded(true)}
               aria-expanded={expanded}
+              aria-label="Expand console full-screen"
               title="Open distraction-free full-screen view"
-              className="shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-teal-600/35 bg-teal-50 dark:bg-teal-500/15 px-2.5 sm:px-3 py-1 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 transition-colors whitespace-nowrap"
+              className="shrink-0 min-h-[30px] inline-flex items-center gap-1.5 rounded-lg border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-2 sm:px-2.5 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 transition-colors whitespace-nowrap"
             >
               <Maximize2 className="h-3.5 w-3.5" />
-              <span>Expand</span>
+              <span className="hidden sm:inline">Expand</span>
             </button>
           </div>
 
@@ -1223,23 +1254,28 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
 
           {!chatMode && state.role !== 'viewer' && (
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[#7a847e] dark:text-[#6f8078] pr-1">
+                Quick
+              </span>
               {SERVER_QUICK_CMDS.map((cmd) => (
                 <button
                   key={cmd}
                   type="button"
                   onClick={() => onAction('cmd', cmd)}
-                  className="shrink-0 min-h-[34px] rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2.5 py-1 text-xs font-mono font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.97] transition-all whitespace-nowrap"
+                  className="shrink-0 min-h-[28px] rounded-md border border-[#dfe3dc] dark:border-[#25302c] bg-[#f4f5f2] dark:bg-[#1a221f] px-2 py-0.5 text-[11px] font-mono font-medium text-[#141816] dark:text-[#d5e0db] hover:border-teal-600/40 dark:hover:border-teal-400/40 hover:text-teal-800 dark:hover:text-teal-300 transition-colors whitespace-nowrap"
                 >
                   {cmd}
                 </button>
               ))}
+
+              <span className="shrink-0 h-3.5 w-px bg-[#dfe3dc] dark:bg-[#25302c] mx-0.5" aria-hidden="true" />
 
               {BEDROCK_QUICK_CMDS.map((cmd) => (
                 <button
                   key={cmd}
                   type="button"
                   onClick={() => onAction('cmd', cmd)}
-                  className="shrink-0 min-h-[34px] rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-2.5 py-1 text-xs font-mono font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.97] transition-all whitespace-nowrap"
+                  className="shrink-0 min-h-[28px] rounded-md border border-teal-700/20 dark:border-teal-400/25 bg-teal-50/70 dark:bg-teal-500/10 px-2 py-0.5 text-[11px] font-mono font-medium text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 transition-colors whitespace-nowrap"
                 >
                   {cmd}
                 </button>
@@ -1248,9 +1284,9 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               <button
                 type="button"
                 onClick={() => onAction('playit')}
-                className="shrink-0 min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] active:scale-[0.97] transition-all whitespace-nowrap"
+                className="shrink-0 min-h-[28px] inline-flex items-center gap-1 rounded-md border border-[#dfe3dc] dark:border-[#25302c] bg-[#f4f5f2] dark:bg-[#1a221f] px-2 py-0.5 text-[11px] font-semibold text-[#141816] dark:text-[#d5e0db] hover:border-teal-600/40 dark:hover:border-teal-400/40 transition-colors whitespace-nowrap"
               >
-                <RotateCw className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
+                <RotateCw className="h-3 w-3 text-teal-700 dark:text-teal-400" />
                 <span>Playit</span>
               </button>
             </div>

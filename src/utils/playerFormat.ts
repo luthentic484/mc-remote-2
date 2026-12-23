@@ -89,6 +89,7 @@ const ITEM_2D_ALIASES: Record<string, string[]> = {
   compass: ['item/compass_00'],
   recovery_compass: ['item/recovery_compass_00'],
   clock: ['item/clock_00'],
+  enchanted_golden_apple: ['item/golden_apple'],
 };
 
 const BLOCK_TEXTURE_ALIASES: Record<string, string[]> = {
@@ -113,7 +114,72 @@ const BLOCK_TEXTURE_ALIASES: Record<string, string[]> = {
   pumpkin: ['block/pumpkin_side'],
   carved_pumpkin: ['block/carved_pumpkin'],
   jack_o_lantern: ['block/jack_o_lantern'],
+  observer: ['block/observer_front'],
+  sticky_piston: ['block/piston_top_sticky'],
+  piston: ['block/piston_top'],
+  torch: ['block/torch'],
+  soul_torch: ['block/soul_torch'],
+  redstone_torch: ['block/redstone_torch'],
+  beacon: ['block/beacon'],
 };
+
+const BLOCK_ONLY_EXACT = new Set([
+  'torch',
+  'soul_torch',
+  'redstone_torch',
+  'beacon',
+  'observer',
+  'sticky_piston',
+  'piston',
+  'stone',
+  'deepslate',
+  'cobblestone',
+  'netherrack',
+  'obsidian',
+  'crying_obsidian',
+  'chest',
+  'trapped_chest',
+  'ender_chest',
+  'crafting_table',
+  'furnace',
+  'blast_furnace',
+  'smoker',
+  'barrel',
+  'grass_block',
+  'podzol',
+  'mycelium',
+  'tnt',
+  'cactus',
+  'enchanting_table',
+  'jukebox',
+  'respawn_anchor',
+  'lodestone',
+  'melon',
+  'pumpkin',
+  'carved_pumpkin',
+  'jack_o_lantern',
+  'ancient_debris',
+  'shulker_box',
+]);
+
+const BLOCK_ONLY_SUFFIXES = [
+  '_shulker_box',
+  '_block',
+  '_ore',
+  '_planks',
+  '_log',
+  '_wood',
+  '_stairs',
+  '_slab',
+  '_wall',
+  '_fence',
+  '_leaves',
+];
+
+function isBlockOnlyTexture(cleanId: string): boolean {
+  if (BLOCK_ONLY_EXACT.has(cleanId)) return true;
+  return BLOCK_ONLY_SUFFIXES.some((s) => cleanId.endsWith(s));
+}
 
 export function isCorsAssetUrl(url: string): boolean {
   return url.startsWith('https://assets.mcasset.cloud/');
@@ -142,13 +208,39 @@ export function getItemTextureCandidates(rawId: string): string[] {
     }
   };
 
-  // 1. Mojang 26.3 flat 2D item sprites (CORS=* so enchanted_glint_item.png masks pixels cleanly)
-  for (const rel of ITEM_2D_ALIASES[clean] ?? []) {
-    push(`${MC_TEX_BASE}/${rel}.png`);
+  // Shulker boxes render cleanest as 3D isometric Invicons and have no /item/ or flat /block/ PNG.
+  if (clean === 'shulker_box' || clean.endsWith('_shulker_box')) {
+    push(`${MC_NEROTHE_BASE}/minecraft_${clean}.png`);
+    push(`${MC_ITEMIDS_BASE}/${clean}.png`);
+    push(`${MC_TEX_BASE}/block/${clean}.png`);
+    return urls;
   }
-  push(`${MC_TEX_BASE}/item/${clean}.png`);
 
-  // 2. Aternos-style 64x64 / 32x31 3D isometric Invicons (blocks, beds, chests, shulkers, boats, shield, torch)
+  // Known block-only textures (e.g. torch, diamond_block, observer) skip missing /item/ probe to avoid 404s.
+  if (isBlockOnlyTexture(clean)) {
+    for (const rel of BLOCK_TEXTURE_ALIASES[clean] ?? []) {
+      push(`${MC_TEX_BASE}/${rel}.png`);
+    }
+    push(`${MC_TEX_BASE}/block/${clean}.png`);
+    push(`${MC_NEROTHE_BASE}/minecraft_${clean}.png`);
+    push(`${MC_ITEMIDS_BASE}/${clean}.png`);
+    for (const suffix of ['_front', '_side', '_top']) {
+      push(`${MC_TEX_BASE}/block/${clean}${suffix}.png`);
+    }
+    return urls;
+  }
+
+  // 1. Mojang 26.3 flat 2D item sprites (CORS=* so enchanted_glint_item.png masks pixels cleanly)
+  const itemAliases = ITEM_2D_ALIASES[clean];
+  if (itemAliases && itemAliases.length > 0) {
+    for (const rel of itemAliases) {
+      push(`${MC_TEX_BASE}/${rel}.png`);
+    }
+  } else {
+    push(`${MC_TEX_BASE}/item/${clean}.png`);
+  }
+
+  // 2. Aternos-style 64x64 / 32x31 3D isometric Invicons (blocks, beds, chests, boats, shield)
   push(`${MC_NEROTHE_BASE}/minecraft_${clean}.png`);
   push(`${MC_ITEMIDS_BASE}/${clean}.png`);
 
@@ -159,7 +251,9 @@ export function getItemTextureCandidates(rawId: string): string[] {
   for (const suffix of ['', '_front', '_side', '_top']) {
     push(`${MC_TEX_BASE}/block/${clean}${suffix}.png`);
   }
-  push(`${MC_RAW_BASE}/item/${clean}.png`);
+  if (!itemAliases) {
+    push(`${MC_RAW_BASE}/item/${clean}.png`);
+  }
   return urls;
 }
 

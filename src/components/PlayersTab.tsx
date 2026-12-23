@@ -173,20 +173,31 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-2">
-        <div role="tablist" aria-label="Player sections" className="grid grid-cols-2 gap-2">
+      <div className="rounded-xl bg-[#e9ece7] dark:bg-[#0f1412] border border-[#dfe3dc] dark:border-[#212b27] p-1">
+        <div role="tablist" aria-label="Player sections" className="relative grid grid-cols-2 gap-1">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-[calc(50%-2px)] rounded-lg bg-white dark:bg-[#19221f] shadow-xs border border-[#d6dad2]/80 dark:border-[#2b3833] transition-transform duration-300 mc-spring-transition"
+            style={{
+              transform: section === 'audit' ? 'translate3d(calc(100% + 4px), 0, 0)' : 'translate3d(0, 0, 0)',
+            }}
+          />
           <button
             type="button"
             role="tab"
             aria-selected={section === 'roster'}
             onClick={() => setSection('roster')}
-            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all active:scale-95 ${
+            className={`relative z-10 min-h-[38px] flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors ${
               section === 'roster'
-                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
-                : 'bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                ? 'text-[#141816] dark:text-white'
+                : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0]'
             }`}
           >
-            <Users className="h-4 w-4 shrink-0" />
+            <Users
+              className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                section === 'roster' ? 'text-teal-700 dark:text-teal-400' : 'opacity-75'
+              }`}
+            />
             <span>Roster &amp; Access</span>
           </button>
           <button
@@ -199,30 +210,36 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                 onQueryLedger('', 'all', false);
               }
             }}
-            className={`min-h-[44px] flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold transition-all active:scale-95 ${
+            className={`relative z-10 min-h-[38px] flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors ${
               section === 'audit'
-                ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] shadow-xs'
-                : 'bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                ? 'text-[#141816] dark:text-white'
+                : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0]'
             }`}
           >
-            <History className="h-4 w-4 shrink-0" />
+            <History
+              className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                section === 'audit' ? 'text-teal-700 dark:text-teal-400' : 'opacity-75'
+              }`}
+            />
             <span>Grief Audit</span>
-            {isViewer && <Lock className="h-3 w-3 shrink-0 opacity-70" />}
+            {isViewer && <Lock className="h-3 w-3 shrink-0 opacity-65" />}
           </button>
         </div>
       </div>
 
       {section === 'audit' ? (
-        <LedgerAuditSection
-          ledger={ledger}
-          loading={loadingLedger}
-          serverOnline={!isOffline}
-          isViewer={isViewer}
-          onQuery={(pl, act, po) => onQueryLedger?.(pl, act, po)}
-          onAction={onAction}
-        />
+        <div key="audit-section" className="mc-anim-fade-up">
+          <LedgerAuditSection
+            ledger={ledger}
+            loading={loadingLedger}
+            serverOnline={!isOffline}
+            isViewer={isViewer}
+            onQuery={(pl, act, po) => onQueryLedger?.(pl, act, po)}
+            onAction={onAction}
+          />
+        </div>
       ) : (
-        <>
+        <div key="roster-section" className="space-y-4 mc-anim-fade-up">
       {/* Online Players Card */}
           <section className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -405,13 +422,20 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
             </h2>
           </div>
 
-          <div className="inline-flex rounded-xl bg-[#f4f5f2] dark:bg-[#111614] p-1 border border-[#e2e5df] dark:border-[#232c28]">
+          <div className="relative inline-grid grid-cols-2 rounded-xl bg-[#f4f5f2] dark:bg-[#111614] p-1 border border-[#e2e5df] dark:border-[#232c28]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-lg bg-white dark:bg-[#1b2320] shadow-xs transition-transform duration-250 mc-spring-transition"
+              style={{
+                transform: wlMode === 'bedrock' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
+              }}
+            />
             <button
               type="button"
               onClick={() => setWlMode('java')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+              className={`relative z-10 px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 wlMode === 'java'
-                  ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0] shadow-xs'
+                  ? 'text-[#141816] dark:text-[#eef2f0]'
                   : 'text-[#525c57] dark:text-[#94a39c]'
               }`}
             >
@@ -420,9 +444,9 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
             <button
               type="button"
               onClick={() => setWlMode('bedrock')}
-              className={`px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
+              className={`relative z-10 px-3 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 wlMode === 'bedrock'
-                  ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0] shadow-xs'
+                  ? 'text-[#141816] dark:text-[#eef2f0]'
                   : 'text-[#525c57] dark:text-[#94a39c]'
               }`}
             >
@@ -862,7 +886,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
           await runCmd(cmd);
         }}
       />
-        </>
+        </div>
       )}
     </div>
   );

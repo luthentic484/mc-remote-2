@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCw,
   Save,
+  Search,
   Square,
   Sun,
   X,
@@ -45,6 +46,7 @@ interface TopActionBarProps {
   onRelink?: () => void;
   onOpenBridge: () => void;
   onLockConsole?: () => void;
+  onOpenPalette?: () => void;
   drawerOpen?: boolean;
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
@@ -64,6 +66,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   onRelink,
   onOpenBridge,
   onLockConsole,
+  onOpenPalette,
   drawerOpen,
   onDrawerOpenChange,
   edgeDragPx = null,
@@ -215,8 +218,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                       {state.online}/{state.max}
                     </span>
                   </div>
-                  <div className="text-[10px] font-mono text-[#525c57] dark:text-[#94a39c] truncate">
-                    {formatMetric(state.tps, 1)} TPS · {state.vm_pct.toFixed(0)}% RAM
+                  <div className="text-[10px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c] whitespace-nowrap">
+                    {formatMetric(state.tps, 1)} TPS · {state.vm_pct.toFixed(0)}%
                   </div>
                 </div>
               </button>
@@ -229,14 +232,18 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               </div>
             ) : (
               <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Quick server controls">
-                {/* Start: Green Triangle */}
+                {/* Start: Vibrant when offline, subdued when already online */}
                 <button
                   type="button"
                   onClick={() => onAction('start')}
                   disabled={busyAction !== null}
                   aria-label="Start server"
-                  title="Start Server"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#052e16] shadow-xs active:scale-95 transition-all disabled:opacity-45"
+                  title={javaOnline ? 'Server is already online' : 'Start Server'}
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all disabled:opacity-45 ${
+                    javaOnline
+                      ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#7a847e] dark:text-[#7f8f88]'
+                      : 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#052e16] shadow-xs'
+                  }`}
                 >
                   <Play className="h-4 w-4 fill-current translate-x-[0.5px]" />
                 </button>
@@ -339,68 +346,91 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
             {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
           </div>
 
-          {isViewer ? (
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300">
-              <Eye className="h-3.5 w-3.5" />
-              <span>Read-Only Friend Mode</span>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {onOpenPalette && (
               <button
                 type="button"
-                onClick={() => onAction('start')}
-                disabled={busyAction !== null}
-                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 dark:bg-emerald-500 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                onClick={onOpenPalette}
+                title="Open Quick Command Palette (Ctrl+K / ⌘K)"
+                aria-label="Open command palette"
+                className="min-h-[36px] inline-flex items-center gap-2 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#161e1b] px-3 py-1.5 text-xs font-medium text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white hover:border-[#b9c1b6] dark:hover:border-[#394842] transition-colors whitespace-nowrap"
               >
-                <Play className="h-3.5 w-3.5 fill-current shrink-0" />
-                <span>Start</span>
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden lg:inline">Commands</span>
+                <kbd className="rounded border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#0f1412] px-1.5 py-0.5 text-[10px] font-mono text-[#7a847e] dark:text-[#8ea198]">
+                  ⌘K
+                </kbd>
               </button>
+            )}
 
-              <button
-                type="button"
-                onClick={() => onAction('restart')}
-                disabled={busyAction !== null}
-                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-              >
-                <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-                <span>Restart</span>
-              </button>
+            {isViewer ? (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300">
+                <Eye className="h-3.5 w-3.5" />
+                <span>Read-Only Friend Mode</span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => onAction('start')}
+                  disabled={busyAction !== null}
+                  title={javaOnline ? 'Server is already online' : 'Start Server'}
+                  className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50 ${
+                    javaOnline
+                      ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-transparent text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1a221f]'
+                      : 'bg-emerald-700 dark:bg-emerald-500 text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 font-bold'
+                  }`}
+                >
+                  <Play className="h-3.5 w-3.5 fill-current shrink-0" />
+                  <span>Start</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onAction('stop')}
-                disabled={busyAction !== null}
-                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3.5 py-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-              >
-                <Square className="h-3.5 w-3.5 shrink-0" />
-                <span>Stop</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onAction('restart')}
+                  disabled={busyAction !== null}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                >
+                  <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
+                  <span>Restart</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onAction('backup')}
-                disabled={busyAction !== null}
-                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3.5 py-1.5 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-              >
-                <Save className="h-3.5 w-3.5 shrink-0" />
-                <span>Save</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onAction('stop')}
+                  disabled={busyAction !== null}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                >
+                  <Square className="h-3.5 w-3.5 shrink-0" />
+                  <span>Stop</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => onAction('stop_sync')}
-                disabled={busyAction !== null}
-                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/35 bg-rose-50 dark:bg-rose-500/15 px-3.5 py-1.5 text-xs font-bold text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
-              >
-                {busyAction === 'stop_sync' ? (
-                  <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
-                ) : (
-                  <PowerOff className="h-3.5 w-3.5 shrink-0" />
-                )}
-                <span>Stop &amp; Sync</span>
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={() => onAction('backup')}
+                  disabled={busyAction !== null}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5 shrink-0" />
+                  <span>Save</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onAction('stop_sync')}
+                  disabled={busyAction !== null}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-rose-700/25 dark:border-rose-400/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                >
+                  {busyAction === 'stop_sync' ? (
+                    <HardDriveDownload className="h-3.5 w-3.5 shrink-0 animate-pulse" />
+                  ) : (
+                    <PowerOff className="h-3.5 w-3.5 shrink-0" />
+                  )}
+                  <span>Stop &amp; Sync</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
@@ -532,7 +562,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-[#e2e5df] dark:bg-[#0b0e0d] overflow-hidden">
                     <div
-                      className={`h-full rounded-full transition-all ${getRamBarTone(state.vm_pct).barClass}`}
+                      className={`h-full rounded-full transition-all duration-300 mc-anim-bar ${getRamBarTone(state.vm_pct).barClass}`}
                       style={{ width: `${Math.min(100, Math.max(3, state.vm_pct))}%` }}
                     />
                   </div>
@@ -609,7 +639,12 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                         onAction('start');
                       }}
                       disabled={busyAction !== null}
-                      className="h-9 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] text-xs font-bold active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45"
+                      title={javaOnline ? 'Server is already online' : 'Start Server'}
+                      className={`h-9 inline-flex items-center justify-center gap-1.5 rounded-xl text-xs active:scale-95 transition-all duration-150 mc-spring-transition disabled:opacity-45 ${
+                        javaOnline
+                          ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1a221f] text-[#7a847e] dark:text-[#8ea198] font-semibold'
+                          : 'bg-emerald-600 dark:bg-emerald-500 text-white dark:text-[#052e16] font-bold'
+                      }`}
                     >
                       <Play className="h-3.5 w-3.5 fill-current" />
                       <span>Start</span>
@@ -627,7 +662,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                       <span>Restart</span>
                     </button>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -734,7 +769,11 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                     onClick={onToggleTheme}
                     className="h-9 flex items-center justify-center gap-1 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
                   >
-                    {theme === 'light' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+                    {theme === 'light' ? (
+                      <Moon key="moon-m" className="h-3.5 w-3.5 mc-icon-swap" />
+                    ) : (
+                      <Sun key="sun-m" className="h-3.5 w-3.5 mc-icon-swap" />
+                    )}
                     <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
                   </button>
                   {onRelink && (

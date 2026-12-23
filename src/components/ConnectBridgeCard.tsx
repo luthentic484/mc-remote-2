@@ -602,40 +602,34 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
 
   return (
     <div className="relative min-h-[100dvh] w-full bg-[#f4f5f2] dark:bg-[#090d0c] text-[#141816] dark:text-[#eef2f0] overflow-x-hidden flex flex-col justify-between p-4 sm:p-6 lg:p-8">
-      {/* Subtle Ambient Atmospheric Glow & Grid */}
+      {/* Subtle Architectural Grid Backdrop */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden"
       >
-        <div className="absolute -top-40 left-1/2 -translate-x-1/2 h-[420px] w-[780px] rounded-full bg-teal-500/10 dark:bg-teal-500/12 blur-[120px]" />
         <div
-          className="absolute inset-0 opacity-[0.03] dark:opacity-[0.045]"
+          className="absolute inset-0 opacity-[0.035] dark:opacity-[0.055]"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 1px 1px, currentColor 1px, transparent 0)',
-            backgroundSize: '24px 24px',
+              'linear-gradient(to right, currentColor 1px, transparent 1px), linear-gradient(to bottom, currentColor 1px, transparent 1px)',
+            backgroundSize: '48px 48px',
           }}
         />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,transparent_0%,#f4f5f2_78%)] dark:bg-[radial-gradient(ellipse_at_top,transparent_0%,#090d0c_78%)]" />
       </div>
 
       {/* Top Utility Header */}
       <header className="relative z-10 w-full max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-teal-600 to-emerald-700 dark:from-teal-400 dark:to-emerald-500 text-white dark:text-[#090d0c] shadow-sm shadow-teal-700/20">
-            <Terminal className="h-5 w-5" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#090d0c]">
+            <Terminal className="h-4.5 w-4.5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <span className="text-base sm:text-lg font-extrabold tracking-tight">
-                MC 26.3 Remote
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/15 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-teal-800 dark:text-teal-300">
-                <Lock className="h-2.5 w-2.5" />
-                Zero-Token Auth
-              </span>
+            <div className="text-base sm:text-lg font-extrabold tracking-tight leading-tight">
+              MC 26.3 Remote
             </div>
             <p className="text-[11.5px] text-[#525c57] dark:text-[#8ea198]">
-              Fabric 26.3 · Geyser &amp; Floodgate · Playit.gg · IST (+05:30)
+              Fabric 26.3 · Geyser &amp; Floodgate · Playit.gg · IST
             </p>
           </div>
         </div>
@@ -659,7 +653,11 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
             aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'}
             className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#dfe3dc] dark:border-[#24302b] bg-white/90 dark:bg-[#151b19]/90 text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
           >
-            {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            {theme === 'light' ? (
+              <Moon key="moon-l" className="h-4 w-4 mc-icon-swap" />
+            ) : (
+              <Sun key="sun-l" className="h-4 w-4 mc-icon-swap" />
+            )}
           </button>
           {onCancel && (
             <button
@@ -677,7 +675,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
       {/* Main Two-Column Portal */}
       <main className="relative z-10 w-full max-w-6xl mx-auto my-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Left: Strictly Gated Console Sign-In Portal */}
-        <section className="lg:col-span-6 rounded-2xl bg-white/95 dark:bg-[#131917]/95 backdrop-blur-sm border border-[#dfe3dc] dark:border-[#24302b] p-5 sm:p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30 flex flex-col justify-between transition-all duration-200">
+        <section
+          style={{ '--stagger-i': 0 } as React.CSSProperties}
+          className="mc-stagger lg:col-span-6 rounded-2xl bg-white/95 dark:bg-[#131917]/95 backdrop-blur-sm border border-[#dfe3dc] dark:border-[#24302b] p-5 sm:p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30 flex flex-col justify-between transition-all duration-200"
+        >
           <div>
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -920,8 +921,18 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                   </div>
                 )}
 
-                {/* Auth Method Switcher */}
-                <div className="mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-1 border border-[#dfe3dc] dark:border-[#24302b]">
+                {/* Auth Method Switcher with Gliding Thumb */}
+                <div className="relative mt-5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-1 border border-[#dfe3dc] dark:border-[#24302b]">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-7px)] rounded-lg bg-white dark:bg-[#1b2320] shadow-xs transition-transform duration-300 mc-spring-transition"
+                    style={{
+                      transform:
+                        bridgeTab === 'direct'
+                          ? 'translate3d(calc(100% + 6px), 0, 0)'
+                          : 'translate3d(0, 0, 0)',
+                    }}
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -929,9 +940,9 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       setError(null);
                       setOfflineNotice(null);
                     }}
-                    className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-bold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
+                    className={`relative z-10 min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-bold active:scale-[0.98] transition-colors whitespace-nowrap ${
                       bridgeTab === 'gist'
-                        ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
+                        ? 'text-[#141816] dark:text-white'
                         : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
                     }`}
                   >
@@ -945,9 +956,9 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       setError(null);
                       setOfflineNotice(null);
                     }}
-                    className={`min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-bold active:scale-95 transition-all duration-150 mc-spring-transition whitespace-nowrap ${
+                    className={`relative z-10 min-h-[40px] flex items-center justify-center gap-2 rounded-lg py-2 px-3 text-xs sm:text-sm font-bold active:scale-[0.98] transition-colors whitespace-nowrap ${
                       bridgeTab === 'direct'
-                        ? 'bg-white dark:bg-[#1b2320] text-[#141816] dark:text-white shadow-xs'
+                        ? 'text-[#141816] dark:text-white'
                         : 'text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
                     }`}
                   >
@@ -957,7 +968,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 </div>
 
                 {bridgeTab === 'gist' ? (
-                  <form onSubmit={handleGistSubmit} className="mt-4 space-y-3.5">
+                  <form key="gist-form" onSubmit={handleGistSubmit} className="mc-anim-fade-up mt-4 space-y-3.5">
                     <div>
                       <label
                         htmlFor="bridge-gist-id"
@@ -1085,7 +1096,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     </button>
                   </form>
                 ) : (
-                  <form onSubmit={handleDirectSubmit} className="mt-4 space-y-3">
+                  <form key="direct-form" onSubmit={handleDirectSubmit} className="mc-anim-fade-up mt-4 space-y-3">
                     <div>
                       <label
                         htmlFor="direct-hash-paste"
@@ -1231,7 +1242,10 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
         </section>
 
         {/* Right: Active Offline Archive OR Security & Capabilities Overview */}
-        <section className="lg:col-span-6 rounded-2xl bg-white/95 dark:bg-[#131917]/95 backdrop-blur-sm border border-[#dfe3dc] dark:border-[#24302b] p-5 sm:p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30 flex flex-col justify-between gap-4">
+        <section
+          style={{ '--stagger-i': 2 } as React.CSSProperties}
+          className="mc-stagger lg:col-span-6 rounded-2xl bg-white/95 dark:bg-[#131917]/95 backdrop-blur-sm border border-[#dfe3dc] dark:border-[#24302b] p-5 sm:p-7 shadow-lg shadow-black/[0.03] dark:shadow-black/30 flex flex-col justify-between gap-4"
+        >
           {snapState ? (
             <>
               <div className="space-y-4">
@@ -1458,58 +1472,54 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
               </div>
             </>
           ) : (
-            <div className="h-full flex flex-col justify-between gap-5">
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-9 w-9 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50 dark:bg-teal-500/10 flex items-center justify-center text-teal-700 dark:text-teal-300">
-                      <Layers className="h-4.5 w-4.5" />
-                    </div>
-                    <div>
-                      <h2 className="text-base font-extrabold text-[#141816] dark:text-[#eef2f0]">
-                        End-to-End Encrypted Control Vault
-                      </h2>
-                      <p className="text-xs text-[#525c57] dark:text-[#8ea198]">
-                        Built for Fabric 26.3 + Crossplay administration
-                      </p>
-                    </div>
+            <div className="h-full flex flex-col justify-between gap-6">
+              <div>
+                <div className="flex items-center gap-2.5 pb-4 border-b border-[#e2e5df] dark:border-[#232c28]">
+                  <Layers className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                  <div>
+                    <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0] leading-tight">
+                      End-to-End Encrypted Control Vault
+                    </h2>
+                    <p className="text-xs text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                      Zero-token architecture for Fabric 26.3 + Crossplay administration
+                    </p>
                   </div>
                 </div>
 
-                <div className="space-y-2.5">
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#0f1412] p-3.5 flex items-start gap-3">
+                <div className="divide-y divide-[#e2e5df] dark:divide-[#232c28]">
+                  <div className="py-4 flex items-start gap-3.5">
                     <ShieldCheck className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400 shrink-0 mt-0.5" />
                     <div>
-                      <h3 className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                      <h3 className="text-[13px] font-bold text-[#141816] dark:text-[#eef2f0]">
                         PIN-Gated Direct &amp; Hash Links
                       </h3>
-                      <p className="text-[11.5px] text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-relaxed">
-                        Opening a <code>#api=...&amp;k=...</code> tunnel link strips secrets from the
+                      <p className="text-xs text-[#525c57] dark:text-[#94a39c] mt-1 leading-relaxed">
+                        Opening a <code className="font-mono text-[11px]">#api=...&amp;k=...</code> tunnel link strips secrets from the
                         address bar and verifies your Master PIN via rate-limited HMAC before opening the console.
                       </p>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#0f1412] p-3.5 flex items-start gap-3">
+                  <div className="py-4 flex items-start gap-3.5">
                     <Github className="h-4.5 w-4.5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
                     <div>
-                      <h3 className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                      <h3 className="text-[13px] font-bold text-[#141816] dark:text-[#eef2f0]">
                         AES-256-GCM Secret Gist + Offline Archive
                       </h3>
-                      <p className="text-[11.5px] text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-relaxed">
+                      <p className="text-xs text-[#525c57] dark:text-[#94a39c] mt-1 leading-relaxed">
                         Decrypt your rotating Cloudflare bridge URL and offline TPS, chat, and player
                         snapshots directly in browser WebCrypto using PBKDF2-SHA256.
                       </p>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f7f8f6] dark:bg-[#0f1412] p-3.5 flex items-start gap-3">
+                  <div className="py-4 flex items-start gap-3.5">
                     <Activity className="h-4.5 w-4.5 text-sky-600 dark:text-sky-400 shrink-0 mt-0.5" />
                     <div>
-                      <h3 className="text-xs font-bold text-[#141816] dark:text-[#eef2f0]">
+                      <h3 className="text-[13px] font-bold text-[#141816] dark:text-[#eef2f0]">
                         3D World Map, Ledger Audits &amp; Live Console
                       </h3>
-                      <p className="text-[11.5px] text-[#525c57] dark:text-[#94a39c] mt-0.5 leading-relaxed">
+                      <p className="text-xs text-[#525c57] dark:text-[#94a39c] mt-1 leading-relaxed">
                         Explore 3D surface chunks, player trails, grief rollbacks, Modrinth plugins, and
                         rolling Drive backups with friend read-only invitations.
                       </p>
@@ -1518,26 +1528,29 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#0e1311] p-3.5">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#8ea198] mb-2">
+              <div className="pt-4 border-t border-[#e2e5df] dark:border-[#232c28]">
+                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#7a847e] dark:text-[#8ea198] mb-3">
                   Quick Access Workflow
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-[#141816] dark:text-[#d5e0db]">
-                  <div className="rounded-lg bg-white/80 dark:bg-[#151b19] px-2.5 py-2 border border-[#e2e5df] dark:border-[#222b27]">
-                    <span className="font-bold text-teal-700 dark:text-teal-400">1. Start Colab</span>
-                    <p className="text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 text-xs">
+                  <div>
+                    <span className="font-mono text-[11px] font-bold text-teal-700 dark:text-teal-400">01</span>
+                    <div className="font-bold text-[#141816] dark:text-[#eef2f0] mt-0.5">Start Colab</div>
+                    <p className="text-[11.5px] text-[#525c57] dark:text-[#8ea198] mt-0.5 leading-snug">
                       Run cell &amp; copy Secret Gist ID or tunnel link
                     </p>
                   </div>
-                  <div className="rounded-lg bg-white/80 dark:bg-[#151b19] px-2.5 py-2 border border-[#e2e5df] dark:border-[#222b27]">
-                    <span className="font-bold text-teal-700 dark:text-teal-400">2. Verify PIN</span>
-                    <p className="text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                  <div>
+                    <span className="font-mono text-[11px] font-bold text-teal-700 dark:text-teal-400">02</span>
+                    <div className="font-bold text-[#141816] dark:text-[#eef2f0] mt-0.5">Verify PIN</div>
+                    <p className="text-[11.5px] text-[#525c57] dark:text-[#8ea198] mt-0.5 leading-snug">
                       Decrypt vault or pass server PIN challenge
                     </p>
                   </div>
-                  <div className="rounded-lg bg-white/80 dark:bg-[#151b19] px-2.5 py-2 border border-[#e2e5df] dark:border-[#222b27]">
-                    <span className="font-bold text-teal-700 dark:text-teal-400">3. Lock Anytime</span>
-                    <p className="text-[#525c57] dark:text-[#8ea198] mt-0.5">
+                  <div>
+                    <span className="font-mono text-[11px] font-bold text-teal-700 dark:text-teal-400">03</span>
+                    <div className="font-bold text-[#141816] dark:text-[#eef2f0] mt-0.5">Lock Anytime</div>
+                    <p className="text-[11.5px] text-[#525c57] dark:text-[#8ea198] mt-0.5 leading-snug">
                       Lock wipes in-memory tokens instantly
                     </p>
                   </div>
