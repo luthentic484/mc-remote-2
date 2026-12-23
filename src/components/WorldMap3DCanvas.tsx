@@ -3,12 +3,16 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Compass,
+  Eye,
   Hand,
   Loader2,
   Move3D,
   Orbit,
   RefreshCw,
+  X,
 } from 'lucide-react';
 import type {
   ConnectionMode,
@@ -42,6 +46,20 @@ import {
   parseVoxelPatchBuffer,
   type DecodedVoxelPatch,
 } from '../utils/voxelMaterials';
+import {
+  buildDoorBox,
+  buildFenceBoxes,
+  buildStairBoxes,
+  buildTrapdoorBox,
+  clampFlyPositionToRegion,
+  computeFenceConnections,
+  computeStairShape,
+  decodeVoxelStateByte,
+  inferDoorFacing,
+  inferStairFacing,
+  type CardinalFacing,
+  type NeighborVoxelInfo,
+} from '../utils/voxelGeometry';
 
 export interface WorldMap3DPlayer extends RadarPlayer {
   normDim: MapDimension;
@@ -69,6 +87,8 @@ interface WorldMap3DCanvasProps {
   showWaypoints: boolean;
   showBedsDeaths: boolean;
   showGrid: boolean;
+  showPlayerLabels: boolean;
+  flyMode: boolean;
   hiddenTrailPlayers: Record<string, boolean>;
   highlightedPlayer: string | null;
   followPlayerName: string | null;
@@ -76,6 +96,7 @@ interface WorldMap3DCanvasProps {
   cameraGoal: { x: number; y?: number; z: number; distance?: number; seq: number } | null;
   flushSeq: number;
   onStopFollow: () => void;
+  onFlyModeChange: (active: boolean) => void;
   onSelectPlayer: (pl: WorldMap3DPlayer) => void;
   onSelectWaypoint: (wp: WorldMap3DWaypoint) => void;
   onInspectBlock: (x: number, z: number, y?: number) => void;
@@ -451,6 +472,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   showWaypoints,
   showBedsDeaths,
   showGrid,
+  showPlayerLabels,
+  flyMode,
   hiddenTrailPlayers,
   highlightedPlayer,
   followPlayerName,
@@ -458,6 +481,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   cameraGoal,
   flushSeq,
   onStopFollow,
+  onFlyModeChange,
   onSelectPlayer,
   onSelectWaypoint,
   onInspectBlock,
@@ -466,6 +490,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [touchMode, setTouchMode] = useState<'orbit' | 'pan'>('orbit');
+  const [flySpeed, setFlySpeed] = useState(28);
   const [buildOrigin, setBuildOrigin] = useState<{ x: number; z: number }>(() => {
     const first = allPlayers.find((p) => p.normDim === dimension && p.online) ?? allPlayers[0];
     return first ? { x: Math.round(first.x), z: Math.round(first.z) } : { x: 0, z: 0 };
@@ -494,10 +519,32 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   const reticleGroupRef = useRef<THREE.Group | null>(null);
   const pickMeshesRef = useRef<{ mesh: THREE.Mesh; isCutout: boolean }[]>([]);
   const pickTargetsRef = useRef<{ object: THREE.Object3D; kind: 'player' | 'waypoint'; payload: unknown }[]>([]);
+  const distanceSpritesRef = useRef<{ sprite: THREE.Sprite; baseW: number; baseH: number; minDist: number }[]>([]);
+  const labelElsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const rebuildTimerRef = useRef<number | null>(null);
 
   const dimPlayersRef = useRef(dimPlayers);
   dimPlayersRef.current = dimPlayers;
+  const showPlayerLabelsRef = useRef(showPlayerLabels);
+  showPlayerLabelsRef.current = showPlayerLabels;
+
+  // Spectator fly-around state stored in refs for silky 60fps updates (no React re-renders per frame)
+  const flyModeRef = useRef(flyMode);
+  flyModeRef.current = flyMode;
+  const flySpeedRef = useRef(flySpeed);
+  flySpeedRef.current = flySpeed;
+  const flyKeysRef = useRef<Set<string>>(new Set());
+  const flyDragRef = useRef<{ active: boolean; lastX: number; lastY: number; pointerId: number }>({
+    active: false,
+    lastX: 0,
+    lastY: 0,
+    pointerId: -1,
+  });
+  const flyEulerRef = useRef({ yaw: 0, pitch: -0.35 });
+  const flyRegionRef = useRef({ originX: 256, originZ: 256 });
+  const flyLastBuildRef = useRef({ x: 0, z: 0 });
+  const onFlyModeChangeRef = useRef(onFlyModeChange);
+  onFlyModeChangeRef.current = onFlyModeChange;
 
   const sampleTerrainYRef = useRef<(wx: number, wz: number) => number>(() => 64);
 
@@ -842,10 +889,112 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     ro.observe(container);
 
     let rafId = 0;
+    let lastTime = performance.now();
+    const projVec = new THREE.Vector3();
+    const plVec = new THREE.Vector3();
+    const fwdVec = new THREE.Vector3();
+    const rightVec = new THREE.Vector3();
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+
     const animate = () => {
       rafId = window.requestAnimationFrame(animate);
-      controls.update();
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
+      if (flyModeRef.current) {
+        euler.set(flyEulerRef.current.pitch, flyEulerRef.current.yaw, 0, 'YXZ');
+        camera.quaternion.setFromEuler(euler);
+
+        const keys = flyKeysRef.current;
+        const speed = flySpeedRef.current;
+        let moveF = 0;
+        let moveR = 0;
+        let moveY = 0;
+        if (keys.has('KeyW') || keys.has('ArrowUp')) moveF += 1;
+        if (keys.has('KeyS') || keys.has('ArrowDown')) moveF -= 1;
+        if (keys.has('KeyD') || keys.has('ArrowRight')) moveR += 1;
+        if (keys.has('KeyA') || keys.has('ArrowLeft')) moveR -= 1;
+        if (keys.has('Space') || keys.has('KeyE')) moveY += 1;
+        if (keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyQ') || keys.has('KeyC')) moveY -= 1;
+
+        if (moveF !== 0 || moveR !== 0 || moveY !== 0) {
+          camera.getWorldDirection(fwdVec).normalize();
+          rightVec.crossVectors(fwdVec, upVec).normalize();
+          const step = plVec.set(0, 0, 0);
+          step.addScaledVector(fwdVec, moveF);
+          step.addScaledVector(rightVec, moveR);
+          step.y += moveY;
+          if (step.lengthSq() > 1) step.normalize();
+          camera.position.addScaledVector(step, speed * dt);
+
+          const clamped = clampFlyPositionToRegion(
+            camera.position.x,
+            camera.position.y,
+            camera.position.z,
+            flyRegionRef.current.originX,
+            flyRegionRef.current.originZ,
+            256,
+            -64,
+            320,
+          );
+          camera.position.set(clamped.x, clamped.y, clamped.z);
+
+          const lx = flyLastBuildRef.current.x;
+          const lz = flyLastBuildRef.current.z;
+          if (Math.hypot(clamped.x - lx, clamped.z - lz) >= REBUILD_MOVE_THRESHOLD) {
+            const nx = Math.round(clamped.x);
+            const nz = Math.round(clamped.z);
+            flyLastBuildRef.current = { x: nx, z: nz };
+            setBuildOrigin({ x: nx, z: nz });
+          }
+        }
+      } else {
+        controls.update();
+      }
+
       renderer.render(scene, camera);
+
+      // Gently clamp distance-scaled sprites (waypoints / death markers) so they never balloon up close
+      for (const ds of distanceSpritesRef.current) {
+        const dist = camera.position.distanceTo(ds.sprite.position);
+        const factor = Math.max(0.22, Math.min(1.85, dist / ds.minDist));
+        ds.sprite.scale.set(ds.baseW * factor, ds.baseH * factor, 1);
+      }
+
+      // Project screen-relative HTML player labels directly via DOM transform (zero React re-renders!)
+      const cw = container.clientWidth;
+      const ch = container.clientHeight;
+      if (showPlayerLabelsRef.current && cw > 0 && ch > 0) {
+        for (const pl of dimPlayersRef.current) {
+          const el = labelElsRef.current.get(pl.name);
+          if (!el) continue;
+          const py = (Number.isFinite(pl.y) ? pl.y : sampleTerrainYRef.current(pl.x, pl.z)) + 2.8;
+          plVec.set(pl.x + 0.5, py, pl.z + 0.5);
+          projVec.copy(plVec).project(camera);
+          const visible =
+            projVec.z >= -1 &&
+            projVec.z <= 1 &&
+            projVec.x >= -1.15 &&
+            projVec.x <= 1.15 &&
+            projVec.y >= -1.15 &&
+            projVec.y <= 1.15;
+          if (!visible) {
+            el.style.opacity = '0';
+            el.style.pointerEvents = 'none';
+            continue;
+          }
+          const sx = (projVec.x * 0.5 + 0.5) * cw;
+          const sy = (-projVec.y * 0.5 + 0.5) * ch;
+          const dist = camera.position.distanceTo(plVec);
+          // Subtle screen-relative shrink when zoomed super close so labels stay sleek & unobtrusive
+          const relScale = dist < 38 ? 0.78 + (dist / 38) * 0.22 : Math.max(0.84, 1 - Math.max(0, dist - 140) * 0.0008);
+          el.style.opacity = pl.online ? '1' : '0.82';
+          el.style.pointerEvents = 'auto';
+          el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${relScale.toFixed(3)})`;
+        }
+      }
     };
     animate();
 
@@ -875,6 +1024,78 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       pickMeshesRef.current = [];
     };
   }, []);
+
+  // Toggle between OrbitControls and Spectator Fly-Around mode smoothly
+  useEffect(() => {
+    const controls = controlsRef.current;
+    const camera = cameraRef.current;
+    if (!controls || !camera) return;
+
+    if (flyMode) {
+      if (followPlayerName) onStopFollow();
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir).normalize();
+      const pitch = Math.asin(Math.max(-0.98, Math.min(0.98, dir.y)));
+      const yaw = Math.atan2(-dir.x, -dir.z);
+      flyEulerRef.current = { yaw, pitch };
+
+      // Anchor spectator clamp to the single active 512x512 region around current focus
+      const ax = Math.floor(controls.target.x / 512) * 512 + 256;
+      const az = Math.floor(controls.target.z / 512) * 512 + 256;
+      flyRegionRef.current = { originX: ax, originZ: az };
+      flyLastBuildRef.current = { x: Math.round(camera.position.x), z: Math.round(camera.position.z) };
+      flyKeysRef.current.clear();
+      controls.enabled = false;
+    } else {
+      flyKeysRef.current.clear();
+      flyDragRef.current.active = false;
+      // Place orbit target ahead of current camera look vector to avoid jarring jumps
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir).normalize();
+      const target = camera.position.clone().addScaledVector(dir, 28);
+      target.y = Math.max(0, Math.min(260, target.y));
+      controls.target.copy(target);
+      controls.enabled = true;
+      controls.update();
+      setBuildOrigin({ x: Math.round(target.x), z: Math.round(target.z) });
+    }
+  }, [flyMode]);
+
+  // Keyboard bindings for Spectator Fly-Around mode
+  useEffect(() => {
+    if (!flyMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        onFlyModeChangeRef.current(false);
+        return;
+      }
+      if (
+        e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || e.code === 'KeyD' ||
+        e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight' ||
+        e.code === 'Space' || e.code === 'KeyE' || e.code === 'KeyQ' || e.code === 'KeyC' ||
+        e.code === 'ShiftLeft' || e.code === 'ShiftRight'
+      ) {
+        if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+        flyKeysRef.current.add(e.code);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      flyKeysRef.current.delete(e.code);
+    };
+    const onBlur = () => flyKeysRef.current.clear();
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      flyKeysRef.current.clear();
+    };
+  }, [flyMode]);
 
   // Touch drag mode (1-finger orbit vs 1-finger pan)
   useEffect(() => {
@@ -972,9 +1193,53 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         const waterB = new MeshBufferBuilder(2048);
         const colTopMap = new Map<number, number>();
 
+        // Pass 1: Build neighbor lookup across all loaded patches (+1 border) for connecting fences, walls, doors & stairs
+        const neighborMap = new Map<string, NeighborVoxelInfo>();
+        const stairRecords: { key: string; wx: number; wy: number; wz: number }[] = [];
+
         for (const p of loadedPatches) {
           const baseX = p.px * 64;
           const baseZ = p.pz * 64;
+          const stArr = p.state;
+          for (let i = 0; i < p.count; i += 1) {
+            const wx = baseX + p.lx[i];
+            const wz = baseZ + p.lz[i];
+            if (wx < minWx - 1 || wx > maxWx || wz < minWz - 1 || wz > maxWz) continue;
+            const wy = p.y[i];
+            const matId = p.mat[i];
+            const mat = getVoxelMaterial(matId);
+            const fmask = p.mask[i];
+            const decoded = stArr ? decodeVoxelStateByte(stArr[i]) : null;
+            const isTopHalf = decoded ? decoded.isTopHalf : (fmask & 0x40) !== 0;
+            const key = `${wx},${wy},${wz}`;
+            neighborMap.set(key, {
+              matId,
+              shape: mat.shape,
+              isTopHalf,
+              facing: decoded ? decoded.facing : undefined,
+            });
+            if (mat.shape === 'stair' && !decoded) {
+              stairRecords.push({ key, wx, wy, wz });
+            }
+          }
+        }
+
+        const makeNeighborGetter = (wx: number, wy: number, wz: number) =>
+          (dx: number, dy: number, dz: number): NeighborVoxelInfo | undefined =>
+            neighborMap.get(`${wx + dx},${wy + dy},${wz + dz}`);
+
+        // Pass 1b: Infer facing for MCV1 stairs lacking explicit state bytes so stair corners connect cleanly
+        for (const sr of stairRecords) {
+          const info = neighborMap.get(sr.key);
+          if (!info) continue;
+          info.facing = inferStairFacing(makeNeighborGetter(sr.wx, sr.wy, sr.wz));
+        }
+
+        // Pass 2: Emit voxel geometry with accurate rotations, corners, fence/wall arms, trapdoors, doors & flat wildflowers
+        for (const p of loadedPatches) {
+          const baseX = p.px * 64;
+          const baseZ = p.pz * 64;
+          const stArr = p.state;
           for (let i = 0; i < p.count; i += 1) {
             const wx = baseX + p.lx[i];
             const wz = baseZ + p.lz[i];
@@ -983,13 +1248,15 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
             const wy = p.y[i];
             const mat = getVoxelMaterial(p.mat[i]);
             const fmask = p.mask[i];
-            const isTopHalf = (fmask & 0x40) !== 0;
+            const decoded = stArr ? decodeVoxelStateByte(stArr[i]) : null;
+            const isTopHalf = decoded ? decoded.isTopHalf : (fmask & 0x40) !== 0;
+            const isOpen = decoded ? decoded.isOpen : (fmask & 0x80) !== 0;
             const lightB = p.light[i];
             const sky = (lightB >> 4) & 0x0f;
             const blk = lightB & 0x0f;
 
             // Update surface estimator cleanly for ground/camera defaults
-            if (mat.shape !== 'plant') {
+            if (mat.shape !== 'plant' && mat.shape !== 'floor_mat') {
               const key = ((wx - minWx) << 10) | (wz - minWz);
               const curTop = colTopMap.get(key);
               if (curTop === undefined || wy + 1 > curTop) colTopMap.set(key, wy + 1);
@@ -1010,6 +1277,25 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                 fmask & 0x3f,
                 mat.topSlot, mat.sideSlot, mat.botSlot,
                 lr, lg, lb,
+              );
+              continue;
+            }
+
+            if (mat.shape === 'floor_mat') {
+              // Flat 2D wildflower / pink petal mat lying flush on top of the ground block
+              const col = mat.topSlot & 15;
+              const row = mat.topSlot >> 4;
+              const u0 = col / 16 + ATLAS_INSET;
+              const u1 = (col + 1) / 16 - ATLAS_INSET;
+              const v1 = 1 - row / 16 - ATLAS_INSET;
+              const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+              const my = wy + 0.035;
+              cutoutB.pushQuad(
+                wx + 0.02, my, wz + 0.98,
+                wx + 0.98, my, wz + 0.98,
+                wx + 0.98, my, wz + 0.02,
+                wx + 0.02, my, wz + 0.02,
+                u0, v0, u1, v1, lr, lg, lb,
               );
               continue;
             }
@@ -1038,7 +1324,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
               continue;
             }
 
-            const targetB = mat.shape === 'cutout_cube' ? cutoutB : solidB;
+            const targetB = mat.shape === 'cutout_cube' || mat.shape === 'trapdoor' ? cutoutB : solidB;
 
             if (mat.shape === 'slab') {
               const y0 = isTopHalf ? wy + 0.5 : wy;
@@ -1050,22 +1336,50 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                 lr, lg, lb,
               );
             } else if (mat.shape === 'stair') {
-              // Base half + raised rear step half -> classic Minecraft roof step & hollow underside!
+              const getN = makeNeighborGetter(wx, wy, wz);
+              const facing: CardinalFacing =
+                decoded?.facing ?? neighborMap.get(`${wx},${wy},${wz}`)?.facing ?? inferStairFacing(getN);
+              const cornerShape = computeStairShape(facing, isTopHalf, getN);
+              const boxes = buildStairBoxes(facing, isTopHalf, cornerShape);
+              for (const b of boxes) {
+                targetB.pushBox(
+                  wx + b.x0, wy + b.y0, wz + b.z0,
+                  wx + b.x1, wy + b.y1, wz + b.z1,
+                  0x3f,
+                  mat.topSlot, mat.sideSlot, mat.botSlot,
+                  lr, lg, lb,
+                );
+              }
+            } else if (mat.shape === 'fence' || mat.shape === 'wall') {
+              const getN = makeNeighborGetter(wx, wy, wz);
+              const conns = computeFenceConnections(mat.shape, getN);
+              const boxes = buildFenceBoxes(mat.shape, conns);
+              for (const b of boxes) {
+                targetB.pushBox(
+                  wx + b.x0, wy + b.y0, wz + b.z0,
+                  wx + b.x1, wy + b.y1, wz + b.z1,
+                  0x3f,
+                  mat.topSlot, mat.sideSlot, mat.botSlot,
+                  lr, lg, lb,
+                );
+              }
+            } else if (mat.shape === 'trapdoor') {
+              const facing: CardinalFacing = decoded?.facing ?? 'south';
+              const b = buildTrapdoorBox(isTopHalf, isOpen, facing);
               targetB.pushBox(
-                wx, wy, wz, wx + 1, wy + 0.5, wz + 1,
+                wx + b.x0, wy + b.y0, wz + b.z0,
+                wx + b.x1, wy + b.y1, wz + b.z1,
                 0x3f,
                 mat.topSlot, mat.sideSlot, mat.botSlot,
                 lr, lg, lb,
               );
+            } else if (mat.shape === 'door') {
+              const getN = makeNeighborGetter(wx, wy, wz);
+              const facing: CardinalFacing = decoded?.facing ?? inferDoorFacing(getN);
+              const b = buildDoorBox(facing, isOpen);
               targetB.pushBox(
-                wx, wy + 0.5, wz + 0.48, wx + 1, wy + 1.0, wz + 1,
-                0x3f,
-                mat.topSlot, mat.sideSlot, mat.botSlot,
-                lr, lg, lb,
-              );
-            } else if (mat.shape === 'fence') {
-              targetB.pushBox(
-                wx + 0.34, wy, wz + 0.34, wx + 0.66, wy + 1.0, wz + 0.66,
+                wx + b.x0, wy + b.y0, wz + b.z0,
+                wx + b.x1, wy + b.y1, wz + b.z1,
                 0x3f,
                 mat.topSlot, mat.sideSlot, mat.botSlot,
                 lr, lg, lb,
@@ -1257,6 +1571,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     if (!overlayGroup) return;
     disposeObject3D(overlayGroup, atlasTexRef.current);
     pickTargetsRef.current = [];
+    distanceSpritesRef.current = [];
 
     const sampleY = sampleTerrainYRef.current;
 
@@ -1315,6 +1630,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         sp.position.set(wp.x + 0.5, wy + 23.2, wp.z + 0.5);
         sp.renderOrder = 20;
         overlayGroup.add(sp);
+        distanceSpritesRef.current.push({ sprite: sp, baseW: 15, baseH: 3.7, minDist: 95 });
       }
     }
 
@@ -1337,10 +1653,11 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
           const dy = Number.isFinite(pl.death_pos.y) ? pl.death_pos.y + 2.5 : sampleY(dx, dz) + 2;
           const tex = makeTextPillTexture(`✕ ${pl.name}`, 'Death', '#fb7185', false);
           const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-          sp.scale.set(15, 3.8, 1);
+          sp.scale.set(14, 3.5, 1);
           sp.position.set(dx + 0.5, dy + 3.2, dz + 0.5);
           sp.renderOrder = 18;
           overlayGroup.add(sp);
+          distanceSpritesRef.current.push({ sprite: sp, baseW: 13.5, baseH: 3.35, minDist: 95 });
         }
       }
     }
@@ -1360,11 +1677,27 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
     for (const pl of dimPlayers) {
       const baseY = Number.isFinite(pl.y) ? pl.y : sampleY(pl.x, pl.z);
-      const stem = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.18, 9.5, 8),
-        new THREE.MeshBasicMaterial({ color: pl.color, transparent: true, opacity: pl.online ? 0.8 : 0.4 }),
+      // Subtle grounded ring beacon so player locations remain legible without giant floating sprites
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.45, 0.72, 20),
+        new THREE.MeshBasicMaterial({
+          color: pl.color,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: pl.online ? 0.85 : 0.4,
+        }),
       );
-      stem.position.set(pl.x + 0.5, baseY + 4.75, pl.z + 0.5);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(pl.x + 0.5, baseY + 0.08, pl.z + 0.5);
+      overlayGroup.add(ring);
+
+      if (!showPlayerLabels) continue;
+
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.11, 2.2, 8),
+        new THREE.MeshBasicMaterial({ color: pl.color, transparent: true, opacity: pl.online ? 0.72 : 0.35 }),
+      );
+      stem.position.set(pl.x + 0.5, baseY + 1.1, pl.z + 0.5);
       overlayGroup.add(stem);
 
       const url = getPlayerHeadUrl(pl.name, pl.bedrock);
@@ -1388,27 +1721,12 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         }
       }
       const headSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: headTex, transparent: true }));
-      const sz = pl.online ? 4.6 : 3.6;
+      const sz = pl.online ? 1.15 : 0.9;
       headSprite.scale.set(sz, sz, 1);
-      headSprite.position.set(pl.x + 0.5, baseY + 11, pl.z + 0.5);
+      headSprite.position.set(pl.x + 0.5, baseY + 2.35, pl.z + 0.5);
       headSprite.renderOrder = 22;
       overlayGroup.add(headSprite);
       pickTargetsRef.current.push({ object: headSprite, kind: 'player', payload: pl });
-
-      const tagTex = makeTextPillTexture(
-        `${pl.name}${pl.online ? ' ●' : ''}`,
-        `(${Math.round(pl.x)}, ${Math.round(pl.y)}, ${Math.round(pl.z)})`,
-        pl.color,
-        pl.online,
-      );
-      const tagSprite = new THREE.Sprite(
-        new THREE.SpriteMaterial({ map: tagTex, transparent: true, depthTest: false }),
-      );
-      tagSprite.scale.set(18.5, 4.6, 1);
-      tagSprite.position.set(pl.x + 0.5, baseY + 15.8, pl.z + 0.5);
-      tagSprite.renderOrder = 25;
-      overlayGroup.add(tagSprite);
-      pickTargetsRef.current.push({ object: tagSprite, kind: 'player', payload: pl });
     }
   }, [
     allPlayers,
@@ -1420,6 +1738,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     showTrails,
     showWaypoints,
     showBedsDeaths,
+    showPlayerLabels,
     hiddenTrailPlayers,
     highlightedPlayer,
     meshVer,
@@ -1527,13 +1846,48 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
   return (
     <div
-      className="relative w-full h-full bg-[#090d0c]"
+      className={`relative w-full h-full bg-[#090d0c] overflow-hidden ${flyMode ? 'cursor-grab active:cursor-grabbing' : ''}`}
       data-swipe-ignore="true"
+      onWheel={(e) => {
+        if (!flyMode) return;
+        e.stopPropagation();
+        const delta = e.deltaY < 0 ? 4 : -4;
+        setFlySpeed((prev) => {
+          const next = Math.max(8, Math.min(90, prev + delta));
+          flySpeedRef.current = next;
+          return next;
+        });
+      }}
       onPointerDown={(e) => {
+        if ((e.target as HTMLElement)?.tagName !== 'CANVAS') {
+          downPosRef.current = null;
+          return;
+        }
         downPosRef.current = { x: e.clientX, y: e.clientY };
+        if (flyMode) {
+          flyDragRef.current = {
+            active: true,
+            lastX: e.clientX,
+            lastY: e.clientY,
+            pointerId: e.pointerId,
+          };
+        }
       }}
       onPointerMove={(e) => {
-        if (e.pointerType !== 'mouse') return;
+        if (flyMode && flyDragRef.current.active && e.pointerId === flyDragRef.current.pointerId) {
+          const dx = e.clientX - flyDragRef.current.lastX;
+          const dy = e.clientY - flyDragRef.current.lastY;
+          flyDragRef.current.lastX = e.clientX;
+          flyDragRef.current.lastY = e.clientY;
+          const sens = 0.0042;
+          flyEulerRef.current.yaw -= dx * sens;
+          flyEulerRef.current.pitch = Math.max(
+            -1.52,
+            Math.min(1.52, flyEulerRef.current.pitch - dy * sens),
+          );
+          return;
+        }
+        if (e.pointerType !== 'mouse' || (e.target as HTMLElement)?.tagName !== 'CANVAS') return;
         const hit = raycastWorld(e.clientX, e.clientY);
         if (hit && hit.type === 'block') {
           onHoverWorld({ x: hit.x, y: hit.y, z: hit.z });
@@ -1542,9 +1896,12 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         }
       }}
       onPointerUp={(e) => {
+        if (flyDragRef.current.active && e.pointerId === flyDragRef.current.pointerId) {
+          flyDragRef.current.active = false;
+        }
         const down = downPosRef.current;
         downPosRef.current = null;
-        if (!down) return;
+        if (!down || (e.target as HTMLElement)?.tagName !== 'CANVAS') return;
         if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) return;
         const hit = raycastWorld(e.clientX, e.clientY);
         if (!hit) return;
@@ -1556,28 +1913,108 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
           onInspectBlock(hit.x, hit.z, hit.y);
         }
       }}
+      onPointerCancel={() => {
+        flyDragRef.current.active = false;
+      }}
     >
       <div ref={mountRef} data-swipe-ignore="true" className="w-full h-full" />
+
+      {/* Screen-Relative Frosted-Glass Player Labels (constant compact pixel size, never balloon!) */}
+      {showPlayerLabels && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden z-[5]">
+          {dimPlayers.map((pl) => {
+            const headUrl = getPlayerHeadUrl(pl.name, pl.bedrock);
+            return (
+              <button
+                key={pl.name}
+                ref={(el) => {
+                  if (el) labelElsRef.current.set(pl.name, el);
+                  else labelElsRef.current.delete(pl.name);
+                }}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectPlayer(pl);
+                }}
+                style={{
+                  opacity: 0,
+                  transform: 'translate3d(-999px, -999px, 0)',
+                  willChange: 'transform, opacity',
+                }}
+                className="group absolute top-0 left-0 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#090f0d]/82 hover:bg-[#0f1b17]/95 backdrop-blur-md px-2 py-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)] transition-[background-color,border-color] duration-150 cursor-pointer whitespace-nowrap"
+              >
+                <span
+                  className="relative h-4 w-4 rounded-sm overflow-hidden shrink-0 border border-white/20 flex items-center justify-center text-[8px] font-bold text-[#090d0c]"
+                  style={{ backgroundColor: pl.color }}
+                >
+                  {headUrl ? (
+                    <img
+                      src={headUrl}
+                      alt=""
+                      className="h-full w-full [image-rendering:pixelated]"
+                      loading="lazy"
+                    />
+                  ) : (
+                    pl.name.replace(/^\./, '').slice(0, 2).toUpperCase()
+                  )}
+                </span>
+                <span className="flex flex-col items-start leading-none">
+                  <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold tracking-tight text-[#f3f6f4]">
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                        pl.online ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.85)]' : 'bg-slate-400'
+                      }`}
+                    />
+                    {pl.name}
+                  </span>
+                  <span className="font-mono text-[8.5px] text-[#9cb0a7]/85 mt-0.5 tabular-nums">
+                    {Math.round(pl.x)}, {Math.round(pl.y)}, {Math.round(pl.z)}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Top-Right 3D Camera Controls */}
       <div className="absolute top-3 right-3 flex flex-col gap-1.5 z-10">
         <button
           type="button"
-          onClick={() => setTouchMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
-          title={touchMode === 'orbit' ? '1-Finger Orbit (tap to switch to Pan)' : '1-Finger Pan (tap to switch to Orbit)'}
+          onClick={() => onFlyModeChange(!flyMode)}
+          title={flyMode ? 'Exit Spectator Fly Mode (Esc)' : 'Fly Around Spectator Mode (wkd.gg style)'}
           className={`h-9 px-2.5 inline-flex items-center gap-1 rounded-xl border text-[11px] font-bold backdrop-blur-md shadow-lg active:scale-95 transition-all ${
-            touchMode === 'pan'
-              ? 'border-teal-400/50 bg-teal-950/90 text-teal-200'
+            flyMode
+              ? 'border-amber-400/60 bg-amber-500/25 text-amber-200 shadow-amber-900/30'
               : 'border-white/15 bg-[#0b110f]/88 text-[#eef2f0] hover:bg-[#172320]'
           }`}
         >
-          {touchMode === 'orbit' ? <Orbit className="h-3.5 w-3.5" /> : <Hand className="h-3.5 w-3.5" />}
-          <span>{touchMode === 'orbit' ? 'Orbit' : 'Pan'}</span>
+          <Eye className="h-3.5 w-3.5" />
+          <span>{flyMode ? 'Flying' : 'Fly'}</span>
         </button>
+
+        {!flyMode && (
+          <button
+            type="button"
+            onClick={() => setTouchMode((m) => (m === 'orbit' ? 'pan' : 'orbit'))}
+            title={touchMode === 'orbit' ? '1-Finger Orbit (tap to switch to Pan)' : '1-Finger Pan (tap to switch to Orbit)'}
+            className={`h-9 px-2.5 inline-flex items-center gap-1 rounded-xl border text-[11px] font-bold backdrop-blur-md shadow-lg active:scale-95 transition-all ${
+              touchMode === 'pan'
+                ? 'border-teal-400/50 bg-teal-950/90 text-teal-200'
+                : 'border-white/15 bg-[#0b110f]/88 text-[#eef2f0] hover:bg-[#172320]'
+            }`}
+          >
+            {touchMode === 'orbit' ? <Orbit className="h-3.5 w-3.5" /> : <Hand className="h-3.5 w-3.5" />}
+            <span>{touchMode === 'orbit' ? 'Orbit' : 'Pan'}</span>
+          </button>
+        )}
 
         <button
           type="button"
-          onClick={resetTilt45}
+          onClick={() => {
+            if (flyMode) onFlyModeChange(false);
+            resetTilt45();
+          }}
           title="Angled 3D View (45°)"
           className="h-9 px-2.5 inline-flex items-center justify-center gap-1 rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[11px] font-bold text-[#eef2f0] hover:bg-[#172320] active:scale-95 shadow-lg"
         >
@@ -1587,7 +2024,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
         <button
           type="button"
-          onClick={resetTopAngle}
+          onClick={() => {
+            if (flyMode) onFlyModeChange(false);
+            resetTopAngle();
+          }}
           title="High Isometric Top View"
           className="h-9 px-2.5 inline-flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[11px] font-bold text-[#eef2f0] hover:bg-[#172320] active:scale-95 shadow-lg"
         >
@@ -1598,6 +2038,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
           type="button"
           onClick={() => {
             onStopFollow();
+            if (flyMode) onFlyModeChange(false);
             const controls = controlsRef.current;
             const camera = cameraRef.current;
             if (controls && camera) {
@@ -1614,6 +2055,85 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
           <Compass className="h-4 w-4" />
         </button>
       </div>
+
+      {/* Spectator Fly-Around HUD (compact single-row frosted bar + touch controls on small screens) */}
+      {flyMode && (
+        <div
+          className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[calc(100%-24px)]"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="w-fit flex items-center gap-2 rounded-2xl border border-amber-400/35 bg-[#090f0d]/90 backdrop-blur-md px-3 py-1.5 text-[11px] text-[#eef2f0] shadow-[0_12px_32px_rgba(0,0,0,0.5)] whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
+              <Eye className="h-3.5 w-3.5 shrink-0" />
+              <span>Spectator Fly</span>
+            </span>
+            <span className="hidden sm:inline text-white/20">·</span>
+            <span className="hidden sm:inline font-mono text-[10px] text-[#b4c4bc]">
+              <kbd className="rounded bg-white/10 px-1 py-0.5 text-white">WASD</kbd> Move
+            </span>
+            <span className="hidden sm:inline font-mono text-[10px] text-[#b4c4bc]">
+              <kbd className="rounded bg-white/10 px-1 py-0.5 text-white">Drag</kbd> Look
+            </span>
+            <span className="hidden lg:inline font-mono text-[10px] text-[#b4c4bc]">
+              <kbd className="rounded bg-white/10 px-1 py-0.5 text-white">Space</kbd>/<kbd className="rounded bg-white/10 px-1 py-0.5 text-white">Shift</kbd> Alt
+            </span>
+            <span className="font-mono text-[10px] text-teal-300 tabular-nums">
+              {flySpeed} b/s
+            </span>
+            <button
+              type="button"
+              onClick={() => onFlyModeChange(false)}
+              className="inline-flex items-center gap-1 rounded-lg border border-white/15 bg-white/10 hover:bg-white/20 px-2 py-0.5 text-[10.5px] font-bold text-white transition-colors"
+            >
+              <X className="h-3 w-3" />
+              <span>Exit</span>
+            </button>
+          </div>
+          {/* Touch movement buttons for mobile/tablet spectator roaming */}
+          <div className="flex sm:hidden items-center gap-1.5 rounded-xl border border-white/15 bg-[#090f0d]/85 backdrop-blur-md p-1 shadow-lg">
+            <button
+              type="button"
+              onPointerDown={() => flyKeysRef.current.add('KeyW')}
+              onPointerUp={() => flyKeysRef.current.delete('KeyW')}
+              onPointerLeave={() => flyKeysRef.current.delete('KeyW')}
+              aria-label="Fly Forward"
+              className="h-8 px-2.5 rounded-lg bg-white/10 text-[10px] font-bold text-white active:bg-amber-500/30"
+            >
+              Fwd
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => flyKeysRef.current.add('KeyS')}
+              onPointerUp={() => flyKeysRef.current.delete('KeyS')}
+              onPointerLeave={() => flyKeysRef.current.delete('KeyS')}
+              aria-label="Fly Back"
+              className="h-8 px-2.5 rounded-lg bg-white/10 text-[10px] font-bold text-white active:bg-amber-500/30"
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => flyKeysRef.current.add('Space')}
+              onPointerUp={() => flyKeysRef.current.delete('Space')}
+              onPointerLeave={() => flyKeysRef.current.delete('Space')}
+              aria-label="Fly Up"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-white/10 text-white active:bg-amber-500/30"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onPointerDown={() => flyKeysRef.current.add('ShiftLeft')}
+              onPointerUp={() => flyKeysRef.current.delete('ShiftLeft')}
+              onPointerLeave={() => flyKeysRef.current.delete('ShiftLeft')}
+              aria-label="Fly Down"
+              className="h-8 w-8 inline-flex items-center justify-center rounded-lg bg-white/10 text-white active:bg-amber-500/30"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Loading / Texture / Legacy Diagnostic Pill */}
       {(tileStatus.loadingCount > 0 || tileStatus.errorMsg || tileStatus.synthRelief || tileStatus.hasMojangTex) && (

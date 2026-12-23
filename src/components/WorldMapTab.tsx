@@ -144,13 +144,15 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     seq: number;
   } | null>(null);
 
-  // Layer toggles
-  const [showTrails, setShowTrails] = useState(true);
-  const [showWaypoints, setShowWaypoints] = useState(true);
-  const [showBedsDeaths, setShowBedsDeaths] = useState(true);
-  const [showGrid, setShowGrid] = useState(true);
-  const [showOfflinePlayers, setShowOfflinePlayers] = useState(true);
+  // Layer toggles (overlays default OFF for a clean world view)
+  const [showTrails, setShowTrails] = useState(false);
+  const [showWaypoints, setShowWaypoints] = useState(false);
+  const [showBedsDeaths, setShowBedsDeaths] = useState(false);
+  const [showGrid, setShowGrid] = useState(false);
+  const [showOfflinePlayers, setShowOfflinePlayers] = useState(false);
   const [showLedgerPins, setShowLedgerPins] = useState(false);
+  const [showPlayerLabels, setShowPlayerLabels] = useState(true);
+  const [flyMode, setFlyMode] = useState(false);
   const [hiddenTrailPlayers, setHiddenTrailPlayers] = useState<Record<string, boolean>>({});
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
   const [followPlayerName, setFollowPlayerName] = useState<string | null>(null);
@@ -741,18 +743,40 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.stroke();
 
-      const label = `${pl.name} (${Math.round(pl.x)}, ${Math.round(pl.z)})`;
-      ctx.font = '700 11px "JetBrains Mono", monospace';
-      const lw = ctx.measureText(label).width;
-      ctx.fillStyle = pl.online ? 'rgba(9, 15, 13, 0.88)' : 'rgba(22, 28, 26, 0.78)';
-      ctx.beginPath();
-      ctx.roundRect(sx - lw / 2 - 6, sy + r + 5, lw + 12, 18, 5);
-      ctx.fill();
-      ctx.strokeStyle = pl.online ? pl.color : 'rgba(148, 163, 184, 0.45)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.fillStyle = pl.online ? '#f8faf9' : '#cbd5e1';
-      ctx.fillText(label, sx - lw / 2, sy + r + 18);
+      if (showPlayerLabels) {
+        const nameText = pl.name;
+        const coordText = `${Math.round(pl.x)}, ${Math.round(pl.z)}`;
+        ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
+        const nw = ctx.measureText(nameText).width;
+        ctx.font = '500 9px "JetBrains Mono", monospace';
+        const cw = ctx.measureText(coordText).width;
+        const padX = 8;
+        const dotW = 9;
+        const pillW = Math.max(nw + dotW, cw) + padX * 2;
+        const pillH = 26;
+        const px0 = sx - pillW / 2;
+        const py0 = sy + r + 5;
+        ctx.fillStyle = pl.online ? 'rgba(9, 15, 13, 0.86)' : 'rgba(20, 26, 24, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(px0, py0, pillW, pillH, 8);
+        ctx.fill();
+        ctx.strokeStyle = pl.online ? 'rgba(255, 255, 255, 0.16)' : 'rgba(148, 163, 184, 0.3)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        // Live status dot + name
+        ctx.fillStyle = pl.online ? '#34d399' : '#94a3b8';
+        ctx.beginPath();
+        ctx.arc(px0 + padX + 2.5, py0 + 9.5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
+        ctx.fillStyle = pl.online ? '#f3f6f4' : '#cbd5e1';
+        ctx.fillText(nameText, px0 + padX + dotW, py0 + 13);
+
+        ctx.font = '500 9px "JetBrains Mono", monospace';
+        ctx.fillStyle = 'rgba(156, 176, 167, 0.9)';
+        ctx.fillText(coordText, px0 + padX, py0 + 22.5);
+      }
     }
 
     // 8. Selected Block Target Reticle (exact 1x1 block highlight)
@@ -790,6 +814,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     showBedsDeaths,
     showGrid,
     showOfflinePlayers,
+    showPlayerLabels,
     hiddenTrailPlayers,
     highlightedPlayer,
     followPlayerName,
@@ -1003,6 +1028,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
   const handleSwitchDimension = (nextDim: MapDimension) => {
     setDimension(nextDim);
+    setFlyMode(false);
     setTileDiagError(null);
     setSelectedCoord(null);
     setInspectedBlock(null);
@@ -1144,7 +1170,10 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('2d')}
+              onClick={() => {
+                setViewMode('2d');
+                setFlyMode(false);
+              }}
               className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all ${
                 viewMode === '2d'
                   ? 'bg-white dark:bg-[#1b2320] text-teal-700 dark:text-teal-300 shadow-xs'
@@ -1346,6 +1375,8 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                 showWaypoints={showWaypoints}
                 showBedsDeaths={showBedsDeaths}
                 showGrid={showGrid}
+                showPlayerLabels={showPlayerLabels}
+                flyMode={flyMode}
                 hiddenTrailPlayers={hiddenTrailPlayers}
                 highlightedPlayer={highlightedPlayer}
                 followPlayerName={followPlayerName}
@@ -1357,6 +1388,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                 cameraGoal={cameraGoal}
                 flushSeq={flushSeq}
                 onStopFollow={() => setFollowPlayerName(null)}
+                onFlyModeChange={setFlyMode}
                 onSelectPlayer={(pl) => {
                   setHighlightedPlayer((prev) => (prev === pl.name ? null : pl.name));
                   setFollowPlayerName(pl.name);
@@ -1391,7 +1423,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
             <div className="rounded-xl border border-white/10 bg-[#0b110f]/88 backdrop-blur-md px-2.5 py-1 text-[11px] font-mono text-[#eef2f0] shadow-lg">
               {hoverWorld
                 ? `X:${hoverWorld.x}${hoverWorld.y !== undefined ? ` Y:${hoverWorld.y}` : ''} Z:${hoverWorld.z} · Chunk(${blockToChunk(hoverWorld.x)},${blockToChunk(hoverWorld.z)})`
-                : `${formatDimension(dimension)} · ${viewMode === '3d' ? '3D Orbit' : `${zoomHud}x`}`}
+                : `${formatDimension(dimension)} · ${viewMode === '3d' ? (flyMode ? 'Spectator Fly' : '3D Orbit') : `${zoomHud}x`}`}
             </div>
             {followPlayerName && (
               <button
@@ -1465,7 +1497,9 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
           {/* Bottom-Left Inspected Block Card */}
           {selectedCoord && (
-            <div className="absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-sm rounded-2xl border border-white/15 bg-[#0c1412]/92 backdrop-blur-md p-3 text-xs text-[#eef2f0] shadow-2xl mc-anim-pop">
+            <div
+              className={`absolute ${viewMode === '3d' && flyMode ? 'bottom-16' : 'bottom-3'} left-3 right-3 sm:right-auto sm:max-w-sm rounded-2xl border border-white/15 bg-[#0c1412]/92 backdrop-blur-md p-3 text-xs text-[#eef2f0] shadow-2xl mc-anim-pop z-20`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
@@ -1872,6 +1906,24 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                 Map Overlays
               </h3>
               {[
+                {
+                  label: 'Player Labels',
+                  hint: 'Show screen-relative name & coordinate tags on players',
+                  checked: showPlayerLabels,
+                  toggle: () => setShowPlayerLabels((v) => !v),
+                  icon: Eye,
+                },
+                ...(viewMode === '3d'
+                  ? [
+                      {
+                        label: 'Fly-Around Spectator Mode',
+                        hint: 'Roam freely around the active 512×512 region (WASD + drag)',
+                        checked: flyMode,
+                        toggle: () => setFlyMode((v) => !v),
+                        icon: Navigation,
+                      },
+                    ]
+                  : []),
                 {
                   label: 'Player Trails',
                   hint: 'Color-coded movement breadcrumb paths',

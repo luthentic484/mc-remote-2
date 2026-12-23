@@ -4,7 +4,11 @@ export type VoxelShape =
   | 'water'
   | 'slab'
   | 'plant'
+  | 'floor_mat'
   | 'fence'
+  | 'wall'
+  | 'door'
+  | 'trapdoor'
   | 'stair'
   | 'carpet'
   | 'farmland';
@@ -29,6 +33,8 @@ export interface DecodedVoxelPatch {
   mat: Uint8Array;
   mask: Uint8Array;
   light: Uint8Array;
+  /** Optional MCV2 / demo per-voxel state byte (facing, topHalf, isOpen, axis). */
+  state?: Uint8Array;
 }
 
 const MAT_DEFS: VoxelMaterialDef[] = [
@@ -101,7 +107,7 @@ const MAT_DEFS: VoxelMaterialDef[] = [
   { id: 67, shape: 'plant', topSlot: 72, sideSlot: 72, botSlot: 72, rgb: [238, 212, 54] }, // dandelion
   { id: 68, shape: 'plant', topSlot: 73, sideSlot: 73, botSlot: 73, rgb: [218, 54, 48] }, // poppy
   { id: 69, shape: 'plant', topSlot: 74, sideSlot: 74, botSlot: 74, rgb: [226, 232, 240] }, // azure_bluet
-  { id: 70, shape: 'plant', topSlot: 75, sideSlot: 75, botSlot: 75, rgb: [236, 208, 114] }, // wildflowers
+  { id: 70, shape: 'floor_mat', topSlot: 75, sideSlot: 75, botSlot: 75, rgb: [236, 208, 114] }, // wildflowers (flat 2D mat)
   { id: 71, shape: 'plant', topSlot: 76, sideSlot: 76, botSlot: 76, rgb: [126, 182, 82] }, // sugar_cane
   { id: 72, shape: 'plant', topSlot: 77, sideSlot: 77, botSlot: 77, rgb: [218, 186, 64] }, // wheat
   { id: 73, shape: 'plant', topSlot: 78, sideSlot: 78, botSlot: 78, rgb: [96, 154, 48] }, // carrots
@@ -134,10 +140,10 @@ const MAT_DEFS: VoxelMaterialDef[] = [
   { id: 100, shape: 'stair', topSlot: 14, sideSlot: 14, botSlot: 14, rgb: [122, 122, 124] }, // stone_brick_stairs
   { id: 101, shape: 'fence', topSlot: 38, sideSlot: 38, botSlot: 38, rgb: [162, 130, 78] }, // oak_fence
   { id: 102, shape: 'fence', topSlot: 44, sideSlot: 44, botSlot: 44, rgb: [106, 78, 46] }, // spruce_fence
-  { id: 103, shape: 'fence', topSlot: 12, sideSlot: 12, botSlot: 12, rgb: [112, 112, 114] }, // cobble_wall
-  { id: 104, shape: 'fence', topSlot: 101, sideSlot: 101, botSlot: 101, rgb: [158, 124, 72] }, // oak_door
-  { id: 105, shape: 'fence', topSlot: 155, sideSlot: 155, botSlot: 155, rgb: [106, 78, 46] }, // spruce_door
-  { id: 106, shape: 'carpet', topSlot: 102, sideSlot: 102, botSlot: 102, rgb: [148, 116, 68] }, // trapdoor
+  { id: 103, shape: 'wall', topSlot: 12, sideSlot: 12, botSlot: 12, rgb: [112, 112, 114] }, // cobble_wall
+  { id: 104, shape: 'door', topSlot: 101, sideSlot: 101, botSlot: 101, rgb: [158, 124, 72] }, // oak_door
+  { id: 105, shape: 'door', topSlot: 155, sideSlot: 155, botSlot: 155, rgb: [106, 78, 46] }, // spruce_door
+  { id: 106, shape: 'trapdoor', topSlot: 102, sideSlot: 102, botSlot: 102, rgb: [148, 116, 68] }, // trapdoor
   { id: 107, shape: 'cube', topSlot: 38, sideSlot: 103, botSlot: 38, rgb: [148, 112, 76] }, // bookshelf
   { id: 108, shape: 'fence', topSlot: 100, sideSlot: 100, botSlot: 100, rgb: [126, 132, 136] }, // iron_bars
   { id: 109, shape: 'cube', topSlot: 105, sideSlot: 105, botSlot: 105, rgb: [98, 98, 102] }, // coal_ore
@@ -193,6 +199,20 @@ const MAT_DEFS: VoxelMaterialDef[] = [
   { id: 159, shape: 'slab', topSlot: 90, sideSlot: 166, botSlot: 90, rgb: [162, 118, 62] }, // chest
   { id: 160, shape: 'plant', topSlot: 156, sideSlot: 156, botSlot: 156, rgb: [108, 168, 76] }, // bush
   { id: 161, shape: 'plant', topSlot: 157, sideSlot: 157, botSlot: 157, rgb: [94, 154, 62] }, // vine
+  // Extended rotated/variant blocks (IDs 162+) — preserves MCV1 IDs 1..161
+  { id: 162, shape: 'trapdoor', topSlot: 167, sideSlot: 167, botSlot: 167, rgb: [106, 78, 46] }, // spruce_trapdoor
+  { id: 163, shape: 'trapdoor', topSlot: 102, sideSlot: 102, botSlot: 102, rgb: [158, 124, 72] }, // oak_trapdoor
+  { id: 164, shape: 'trapdoor', topSlot: 168, sideSlot: 168, botSlot: 168, rgb: [212, 200, 152] }, // birch_trapdoor
+  { id: 165, shape: 'slab', topSlot: 46, sideSlot: 46, botSlot: 46, rgb: [66, 44, 22] }, // dark_oak_slab
+  { id: 166, shape: 'stair', topSlot: 46, sideSlot: 46, botSlot: 46, rgb: [66, 44, 22] }, // dark_oak_stairs
+  { id: 167, shape: 'fence', topSlot: 46, sideSlot: 46, botSlot: 46, rgb: [66, 44, 22] }, // dark_oak_fence
+  { id: 168, shape: 'fence', topSlot: 41, sideSlot: 41, botSlot: 41, rgb: [212, 200, 152] }, // birch_fence
+  { id: 169, shape: 'wall', topSlot: 14, sideSlot: 14, botSlot: 14, rgb: [122, 122, 124] }, // stone_brick_wall
+  { id: 170, shape: 'slab', topSlot: 15, sideSlot: 15, botSlot: 15, rgb: [76, 78, 84] }, // deepslate_slab
+  { id: 171, shape: 'stair', topSlot: 15, sideSlot: 15, botSlot: 15, rgb: [76, 78, 84] }, // deepslate_stairs
+  { id: 172, shape: 'slab', topSlot: 21, sideSlot: 21, botSlot: 21, rgb: [232, 228, 222] }, // quartz_slab
+  { id: 173, shape: 'stair', topSlot: 21, sideSlot: 21, botSlot: 21, rgb: [232, 228, 222] }, // quartz_stairs
+  { id: 174, shape: 'floor_mat', topSlot: 169, sideSlot: 169, botSlot: 169, rgb: [244, 178, 212] }, // pink_petals (flat 2D mat)
 ];
 
 const VOXEL_MATERIAL_MAP: Record<number, VoxelMaterialDef> = Object.fromEntries(
@@ -207,12 +227,13 @@ export function getVoxelMaterial(id: number): VoxelMaterialDef {
 
 const FOLIAGE_SLOTS = new Set([58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 85]);
 const PLANT_SLOTS = new Set([
-  69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 82, 83, 92, 93, 156, 157, 161, 162,
+  69, 70, 71, 72, 73, 74, 76, 77, 78, 79, 82, 83, 92, 93, 156, 157, 161, 162,
 ]);
+const FLOOR_MAT_SLOTS = new Set([75, 169]);
 
 /**
- * Decode MCV1 binary voxel patch returned by GET /api/map/mesh.
- * Automatically handles raw gzip streams (0x1f 0x8b) if any HTTP proxy passes compressed bytes.
+ * Decode MCV1 (7B/voxel) or MCV2 (8B/voxel with explicit state byte) binary voxel patch
+ * returned by GET /api/map/mesh. Automatically handles raw gzip streams (0x1f 0x8b).
  */
 export async function parseVoxelPatchBuffer(rawBuf: ArrayBuffer): Promise<DecodedVoxelPatch> {
   let buf = rawBuf;
@@ -232,14 +253,16 @@ export async function parseVoxelPatchBuffer(rawBuf: ArrayBuffer): Promise<Decode
   const view = new DataView(buf);
   const magic =
     String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3));
-  if (magic !== 'MCV1') {
+  if (magic !== 'MCV1' && magic !== 'MCV2') {
     throw new Error(`Unexpected mesh payload header "${magic}".`);
   }
+  const isV2 = magic === 'MCV2';
+  const recSize = isV2 ? 8 : 7;
   const px = view.getInt32(4, true);
   const pz = view.getInt32(8, true);
   const count = view.getUint32(12, true);
   const bytes = new Uint8Array(buf);
-  const maxRecs = Math.min(count, Math.floor((buf.byteLength - 16) / 7));
+  const maxRecs = Math.min(count, Math.floor((buf.byteLength - 16) / recSize));
 
   const lx = new Uint8Array(maxRecs);
   const lz = new Uint8Array(maxRecs);
@@ -247,6 +270,7 @@ export async function parseVoxelPatchBuffer(rawBuf: ArrayBuffer): Promise<Decode
   const mat = new Uint8Array(maxRecs);
   const mask = new Uint8Array(maxRecs);
   const light = new Uint8Array(maxRecs);
+  const state = isV2 ? new Uint8Array(maxRecs) : undefined;
 
   let off = 16;
   for (let i = 0; i < maxRecs; i += 1) {
@@ -256,10 +280,11 @@ export async function parseVoxelPatchBuffer(rawBuf: ArrayBuffer): Promise<Decode
     mat[i] = bytes[off + 4];
     mask[i] = bytes[off + 5];
     light[i] = bytes[off + 6];
-    off += 7;
+    if (state) state[i] = bytes[off + 7];
+    off += recSize;
   }
 
-  return { px, pz, count: maxRecs, lx, lz, y, mat, mask, light };
+  return { px, pz, count: maxRecs, lx, lz, y, mat, mask, light, ...(state ? { state } : {}) };
 }
 
 /** Synthesize crisp 256x256 (16x16 grid) pixel-art fallback texture atlas for Demo Mode & instant paint. */
@@ -287,12 +312,13 @@ export function buildFallbackVoxelAtlasCanvas(): HTMLCanvasElement {
   slotColor[92] = [254, 212, 108];
   slotColor[93] = [248, 196, 98];
 
-  for (let slot = 0; slot < 168; slot += 1) {
+  for (let slot = 0; slot < 180; slot += 1) {
     const rgb = slotColor[slot] ?? [132, 134, 130];
     const gx = (slot & 15) * 16;
     const gy = (slot >> 4) * 16;
     const isFoliage = FOLIAGE_SLOTS.has(slot);
     const isPlant = PLANT_SLOTS.has(slot);
+    const isFloorMat = FLOOR_MAT_SLOTS.has(slot);
 
     for (let yy = 0; yy < 16; yy += 1) {
       for (let xx = 0; xx < 16; xx += 1) {
@@ -300,6 +326,104 @@ export function buildFallbackVoxelAtlasCanvas(): HTMLCanvasElement {
         const h = ((xx * 37 + yy * 73 + slot * 19) ^ (xx * yy)) & 31;
         const delta = (h - 15) * 2;
 
+        if (isFloorMat) {
+          // Flat 2D flower cluster / petal mat laid on the ground with transparent gaps
+          const isWild = slot === 75;
+          const petals: [number, number, number, number, number][] = isWild
+            ? [
+                [3, 4, 248, 224, 92],
+                [4, 4, 255, 248, 200],
+                [3, 5, 242, 204, 62],
+                [10, 3, 252, 248, 232],
+                [11, 3, 250, 212, 68],
+                [11, 4, 248, 244, 226],
+                [6, 10, 246, 206, 62],
+                [7, 10, 255, 242, 132],
+                [6, 11, 252, 248, 232],
+                [12, 11, 244, 198, 56],
+                [13, 12, 254, 248, 214],
+                [2, 12, 252, 246, 220],
+              ]
+            : [
+                [3, 3, 252, 196, 224],
+                [4, 4, 238, 152, 196],
+                [10, 4, 254, 208, 232],
+                [11, 5, 236, 148, 194],
+                [6, 10, 252, 192, 222],
+                [7, 11, 240, 158, 202],
+                [12, 12, 254, 202, 228],
+                [3, 12, 242, 162, 206],
+              ];
+          let matched: [number, number, number] | null = null;
+          for (const [px, py, r, g, b] of petals) {
+            if (xx === px && yy === py) {
+              matched = [r, g, b];
+              break;
+            }
+          }
+          if (matched) {
+            data[idx] = matched[0];
+            data[idx + 1] = matched[1];
+            data[idx + 2] = matched[2];
+            data[idx + 3] = 255;
+            continue;
+          }
+          // Subtle green leaf stems anchoring the scattered petals
+          const stem =
+            ((xx === 4 && yy === 5) ||
+              (xx === 10 && yy === 5) ||
+              (xx === 7 && yy === 11) ||
+              (xx === 12 && yy === 12) ||
+              (xx === 3 && yy === 11) ||
+              (xx === 5 && yy === 9) ||
+              (xx === 11 && yy === 10)) &&
+            (isWild || xx % 2 === 0);
+          if (stem) {
+            data[idx] = isWild ? 98 : 88;
+            data[idx + 1] = isWild ? 148 : 138;
+            data[idx + 2] = 60;
+            data[idx + 3] = 255;
+            continue;
+          }
+          data[idx + 3] = 0;
+          continue;
+        }
+        if (slot === 167 || slot === 102 || slot === 168) {
+          // Spruce / Oak / Birch trapdoor: crisp framed wood plank slats with iron hinges
+          const isSpruce = slot === 167;
+          const isBirch = slot === 168;
+          const base: [number, number, number] = isSpruce
+            ? [106, 78, 46]
+            : isBirch
+              ? [212, 200, 152]
+              : [158, 124, 72];
+          const frame = xx < 2 || xx > 13 || yy < 2 || yy > 13;
+          const plankBand = isSpruce
+            ? yy === 5 || yy === 10
+            : isBirch
+              ? (xx >= 5 && xx <= 10 && yy >= 5 && yy <= 10)
+              : ((xx >= 3 && xx <= 6) || (xx >= 9 && xx <= 12)) &&
+                ((yy >= 3 && yy <= 6) || (yy >= 9 && yy <= 12));
+          const hinge = (xx === 1 || xx === 2) && (yy === 3 || yy === 4 || yy === 11 || yy === 12);
+          const latch = (xx === 12 || xx === 13) && (yy === 7 || yy === 8);
+          if (!isSpruce && !frame && plankBand && !isBirch) {
+            data[idx + 3] = 0; // open window cutout on oak trapdoor
+            continue;
+          }
+          if (hinge || latch) {
+            data[idx] = 64;
+            data[idx + 1] = 64;
+            data[idx + 2] = 68;
+            data[idx + 3] = 255;
+            continue;
+          }
+          const shade = frame ? -14 : plankBand ? -22 : 4;
+          data[idx] = Math.max(0, Math.min(255, base[0] + shade + (delta >> 1)));
+          data[idx + 1] = Math.max(0, Math.min(255, base[1] + shade + (delta >> 1)));
+          data[idx + 2] = Math.max(0, Math.min(255, base[2] + shade + (delta >> 1)));
+          data[idx + 3] = 255;
+          continue;
+        }
         if (isPlant) {
           const dx = Math.abs(xx - 7.5);
           if (yy < 3 || dx > 2.2 + (15 - yy) * 0.25 || (xx + yy * 3 + slot) % 5 === 0) {

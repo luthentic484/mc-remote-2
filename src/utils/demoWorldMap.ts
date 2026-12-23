@@ -372,7 +372,7 @@ export function getDemoMapBlock(
   };
 }
 
-/** Generate a hollow 3D exposed-voxel demo patch with trees, fishing hut, shore pier roof, and cave entrance. */
+/** Generate a hollow 3D exposed-voxel demo patch with trees, fishing hut, shore pier roof, and wildflowers. */
 export function generateDemoVoxelPatch(
   dim: MapDimension,
   px: number,
@@ -387,20 +387,63 @@ export function generateDemoVoxelPatch(
   const mats: number[] = [];
   const masks: number[] = [];
   const lights: number[] = [];
+  const states: number[] = [];
 
-  const pushVox = (wx: number, wy: number, wz: number, mat: number, mask = 0x3f, light = 0xf0) => {
+  const isHutShowcase = dim === 'overworld' && px === 0 && pz === 0;
+  // Clear natural grass/plants/trees inside the showcase plot so the hut & yard read cleanly
+  const inHutPlot = (wx: number, wz: number) =>
+    isHutShowcase && wx >= 11 && wx <= 24 && wz >= 16 && wz <= 29;
+
+  const pushVox = (
+    wx: number,
+    wy: number,
+    wz: number,
+    mat: number,
+    mask = 0x3f,
+    light = 0xf0,
+    state = 0,
+  ) => {
+    if (wx < x0 || wx >= x0 + 64 || wz < z0 || wz >= z0 + 64) return;
     lxs.push(wx - x0);
     lzs.push(wz - z0);
     ys.push(wy);
     mats.push(mat);
     masks.push(mask);
     lights.push(light);
+    states.push(state);
   };
+
+  let hutBaseY = 64;
+  if (isHutShowcase) {
+    const centerSample = sampleDemoSurfaceBlock(dim, 17, 22, source);
+    hutBaseY = Math.max(63, Math.min(72, centerSample.y));
+  }
 
   for (let lz = 0; lz < 64; lz += 1) {
     const wz = z0 + lz;
     for (let lx = 0; lx < 64; lx += 1) {
       const wx = x0 + lx;
+      if (inHutPlot(wx, wz)) {
+        // Level yard pad around the showcase hut (grass + cobble stepping path)
+        const isPath = wx >= 16 && wx <= 18 && wz >= 16 && wz <= 20;
+        const isYardFlower =
+          !isPath &&
+          ((wx === 12 && (wz === 20 || wz === 22 || wz === 24)) ||
+            (wx === 13 && (wz === 19 || wz === 21 || wz === 23)) ||
+            (wx === 22 && (wz === 21 || wz === 22 || wz === 24)) ||
+            (wx === 23 && (wz === 20 || wz === 23)) ||
+            (wx === 15 && wz === 17) ||
+            (wx === 20 && wz === 17) ||
+            (wx === 19 && wz === 18));
+        pushVox(wx, hutBaseY, wz, isPath ? 4 : 1, 0x3f, 0xf0);
+        if (isYardFlower) {
+          // Alternate wildflowers (70) and pink_petals (174) — both flat 2D floor mats!
+          const flowerMat = (wx + wz) % 3 === 0 ? 174 : 70;
+          pushVox(wx, hutBaseY + 1, wz, flowerMat, 0x3f, 0xf0);
+        }
+        continue;
+      }
+
       const s = sampleDemoSurfaceBlock(dim, wx, wz, source);
       if (s.blockId === 'minecraft:void_air') continue;
 
@@ -440,11 +483,13 @@ export function generateDemoVoxelPatch(
       if (s.blockId.includes('wheat')) {
         pushVox(wx, s.y + 1, wz, 72, 0x3f, 0xf0);
       } else if (dim === 'overworld' && groundMat === 1 && hash2D(wx, wz, 4242) > 0.88) {
-        pushVox(wx, s.y + 1, wz, hash2D(wx, wz, 99) > 0.5 ? 64 : 70, 0x3f, 0xf0);
+        pushVox(wx, s.y + 1, wz, hash2D(wx, wz, 99) > 0.45 ? 64 : 70, 0x3f, 0xf0);
       }
 
-      // Hollow demo birch trees every ~11 blocks in forested bands
+      // Hollow demo birch trees every ~11 blocks in forested bands (skip near hut yard)
+      const nearHut = isHutShowcase && wx >= 8 && wx <= 27 && wz >= 13 && wz <= 32;
       if (
+        !nearHut &&
         dim === 'overworld' &&
         groundMat === 1 &&
         Math.abs(wx % 11) === 4 &&
@@ -470,25 +515,111 @@ export function generateDemoVoxelPatch(
     }
   }
 
-  // Hollow shoreline Fishing Hut + Pier Roof near (12..22, 18..28) in Overworld patch (0,0)
-  if (dim === 'overworld' && px === 0 && pz === 0) {
+  // Hollow showcase Spruce Cabin + Porch + Connecting Fences + Trapdoors + Pitched Stair Roof
+  if (isHutShowcase) {
+    const floorY = hutBaseY + 1;
+    // Encoding helper: facing(0=N,1=E,2=S,3=W) | topHalf(4) | open(8)
+    const enc = (facing: 0 | 1 | 2 | 3, top = false, open = false) =>
+      facing | (top ? 4 : 0) | (open ? 8 : 0);
+
+    // Foundation planks & cobble border under cabin (x=14..20, z=20..25)
     for (let x = 14; x <= 20; x += 1) {
       for (let z = 20; z <= 25; z += 1) {
-        const floorY = 64;
-        pushVox(x, floorY, z, 35, 0x3f, 0xa8); // floor planks
-        const onEdge = x === 14 || x === 20 || z === 20 || z === 25;
-        const isDoor = z === 20 && (x === 17 || x === 18);
-        if (onEdge && !isDoor) {
-          for (let wy = 1; wy <= 3; wy += 1) {
-            const isWin = wy === 2 && (x === 16 || x === 19 || z === 22 || z === 23);
-            pushVox(x, floorY + wy, z, isWin ? 81 : 35, 0x3f, 0xb8);
-          }
-        }
-        // Floating pitched stair/slab roof with open doorway & interior air!
-        pushVox(x, floorY + 4, z, 97, 0x3f, 0xf0);
+        const isCorner = (x === 14 || x === 20) && (z === 20 || z === 25);
+        pushVox(x, floorY, z, isCorner ? 38 : 35, 0x3f, 0xa8);
       }
     }
-    pushVox(17, 67, 23, 86, 0x3f, 0x4f); // warm hanging lantern inside hut!
+    // Front porch deck made of bottom spruce slabs (x=14..20, z=18..19) + stairs entry
+    for (let x = 14; x <= 20; x += 1) {
+      for (let z = 18; z <= 19; z += 1) {
+        if (z === 18 && x === 17) {
+          pushVox(x, floorY, z, 97, 0x3f, 0xf0, enc(2)); // entry spruce stair rising south toward door
+        } else {
+          pushVox(x, floorY, z, 92, 0x3f, 0xe8, enc(0, false)); // spruce slab bottom
+        }
+      }
+    }
+    // Connecting spruce fences wrapping the front porch & connecting into corner logs
+    for (const fx of [14, 15, 16, 18, 19, 20]) {
+      pushVox(fx, floorY + 1, 18, 102, 0x3f, 0xf0); // front railing
+    }
+    pushVox(14, floorY + 1, 19, 102, 0x3f, 0xf0); // west return fence
+    pushVox(20, floorY + 1, 19, 102, 0x3f, 0xf0); // east return fence
+    // Cobblestone garden wall flanking the path east side
+    pushVox(21, floorY, 18, 103, 0x3f, 0xf0);
+    pushVox(22, floorY, 18, 103, 0x3f, 0xf0);
+    pushVox(22, floorY, 19, 103, 0x3f, 0xf0);
+
+    // Walls (spruce logs on corners, oak planks on sides, glass windows, spruce door)
+    for (let x = 14; x <= 20; x += 1) {
+      for (let z = 20; z <= 25; z += 1) {
+        const onEdge = x === 14 || x === 20 || z === 20 || z === 25;
+        if (!onEdge) continue;
+        const isCorner = (x === 14 || x === 20) && (z === 20 || z === 25);
+        const isDoor = z === 20 && x === 17;
+        for (let wy = 1; wy <= 3; wy += 1) {
+          if (isDoor && wy <= 2) {
+            pushVox(x, floorY + wy, z, 105, 0x3f, 0xc8, enc(2, false, false)); // spruce door closed
+            continue;
+          }
+          const isWin =
+            wy === 2 &&
+            ((z === 20 && (x === 15 || x === 19)) ||
+              (z === 25 && (x === 16 || x === 18)) ||
+              ((x === 14 || x === 20) && (z === 22 || z === 23)));
+          pushVox(
+            x,
+            floorY + wy,
+            z,
+            isCorner ? 38 : isWin ? 81 : 39,
+            0x3f,
+            isWin ? 0xf0 : 0xc0,
+          );
+        }
+      }
+    }
+    // Spruce trapdoor shutters open flush against exterior walls next to windows!
+    pushVox(16, floorY + 2, 19, 162, 0x3f, 0xf0, enc(0, false, true)); // north-facing open shutter beside window
+    pushVox(18, floorY + 2, 19, 162, 0x3f, 0xf0, enc(0, false, true));
+    pushVox(13, floorY + 2, 22, 162, 0x3f, 0xf0, enc(3, false, true)); // west wall open shutter
+    pushVox(13, floorY + 2, 23, 162, 0x3f, 0xf0, enc(3, false, true));
+    pushVox(21, floorY + 2, 22, 162, 0x3f, 0xf0, enc(1, false, true)); // east wall open shutter
+    pushVox(21, floorY + 2, 23, 162, 0x3f, 0xf0, enc(1, false, true));
+    // Closed top spruce trapdoor awning over the doorway
+    pushVox(17, floorY + 3, 19, 162, 0x3f, 0xf0, enc(2, true, false));
+    // Closed bottom spruce trapdoor deck mat beside lantern post
+    pushVox(15, floorY + 1, 22, 162, 0x3f, 0xd0, enc(0, false, false));
+
+    // Pitched A-frame roof using oriented spruce stairs + inverted overhang stairs + slab ridge
+    for (let z = 19; z <= 26; z += 1) {
+      // Layer 0 (eaves at y = floorY + 4): west faces East(1), east faces West(3)
+      pushVox(13, floorY + 4, z, 97, 0x3f, 0xf0, enc(1));
+      pushVox(14, floorY + 4, z, 97, 0x7f, 0xf0, enc(3, true)); // upside-down soffit stair
+      pushVox(20, floorY + 4, z, 97, 0x7f, 0xf0, enc(1, true)); // upside-down soffit stair
+      pushVox(21, floorY + 4, z, 97, 0x3f, 0xf0, enc(3));
+      // Layer 1 (y = floorY + 5)
+      pushVox(14, floorY + 5, z, 97, 0x3f, 0xf0, enc(1));
+      pushVox(15, floorY + 5, z, 39, 0x3f, 0xf0);
+      pushVox(19, floorY + 5, z, 39, 0x3f, 0xf0);
+      pushVox(20, floorY + 5, z, 97, 0x3f, 0xf0, enc(3));
+      // Layer 2 (y = floorY + 6)
+      pushVox(15, floorY + 6, z, 97, 0x3f, 0xf0, enc(1));
+      pushVox(16, floorY + 6, z, 97, 0x3f, 0xf0, enc(1));
+      pushVox(18, floorY + 6, z, 97, 0x3f, 0xf0, enc(3));
+      pushVox(19, floorY + 6, z, 97, 0x3f, 0xf0, enc(3));
+      // Ridge cap (spruce bottom slab at y = floorY + 7)
+      pushVox(17, floorY + 7, z, 92, 0x3f, 0xf0, enc(0, false));
+      // Gable infill triangles on front/back walls
+      if (z === 20 || z === 25) {
+        pushVox(16, floorY + 5, z, 39, 0x3f, 0xd8);
+        pushVox(17, floorY + 5, z, 39, 0x3f, 0xd8);
+        pushVox(18, floorY + 5, z, 39, 0x3f, 0xd8);
+        pushVox(17, floorY + 6, z, 39, 0x3f, 0xd8);
+      }
+    }
+    // Warm hanging lantern inside hut + porch lantern on fence post!
+    pushVox(17, floorY + 3, 23, 86, 0x3f, 0x4f);
+    pushVox(16, floorY + 2, 18, 86, 0x3f, 0x6f);
   }
 
   return {
@@ -501,5 +632,6 @@ export function generateDemoVoxelPatch(
     mat: Uint8Array.from(mats),
     mask: Uint8Array.from(masks),
     light: Uint8Array.from(lights),
+    state: Uint8Array.from(states),
   };
 }
