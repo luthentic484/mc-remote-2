@@ -10,6 +10,7 @@ const TAB_ORDER: readonly TabId[] = [
 ];
 
 export const TAB_LABELS: Record<TabId, string> = {
+  home: 'About',
   console: 'Console',
   health: 'Health',
   map: 'World Map',

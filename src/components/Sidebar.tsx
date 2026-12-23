@@ -7,7 +7,6 @@ import {
   PanelLeftOpen,
   RefreshCw,
   Sun,
-  Terminal,
 } from 'lucide-react';
 import type { ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
@@ -92,12 +91,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="flex flex-col items-center gap-2.5">
             <button
               type="button"
+              onClick={() => onSelectTab('home')}
+              title="Server Overview & About"
+              aria-label="Server Overview"
+              className="flex h-10 w-10 items-center justify-center rounded-xl overflow-hidden border border-black/10 dark:border-white/15 hover:brightness-105 transition-all"
+            >
+              <img
+                src="./pwa-192x192.png"
+                onError={(e) => {
+                  e.currentTarget.src = './icon.svg';
+                }}
+                alt="MC 26.3 Server"
+                className="h-full w-full object-cover"
+              />
+            </button>
+            <button
+              type="button"
               onClick={toggleCollapsed}
               title="Expand sidebar"
               aria-label="Expand sidebar"
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] hover:brightness-110 transition-all"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-all"
             >
-              <PanelLeftOpen className="h-4.5 w-4.5" />
+              <PanelLeftOpen className="h-4 w-4" />
             </button>
             <div
               title={`${state.status} · ${state.online}/${state.max} players · Java ${state.port} · PE ${state.bedrock_port}`}
@@ -119,19 +134,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ) : (
           <>
             <div className="flex items-center justify-between gap-1.5">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]">
-                  <Terminal className="h-4.5 w-4.5" />
-                </div>
+              <button
+                type="button"
+                onClick={() => onSelectTab('home')}
+                title="View Server Overview & About page"
+                aria-label="Go to Server Overview page"
+                className="flex items-center gap-2.5 min-w-0 text-left rounded-xl p-0.5 -m-0.5 hover:bg-[#f4f5f2] dark:hover:bg-[#1a221f] transition-colors"
+              >
+                <img
+                  src="./pwa-192x192.png"
+                  onError={(e) => {
+                    e.currentTarget.src = './icon.svg';
+                  }}
+                  alt="MC 26.3 Server"
+                  className="h-9 w-9 shrink-0 rounded-xl object-cover border border-black/10 dark:border-white/10 shadow-xs"
+                />
                 <div className="min-w-0">
                   <div className="text-sm font-bold tracking-tight text-[#141816] dark:text-[#eef2f0] truncate">
-                    MC 26.3 Panel
+                    MC 26.3 SMP
                   </div>
                   <div className="text-[11px] font-medium text-[#525c57] dark:text-[#94a39c] truncate">
-                    {mode === 'demo' ? 'Demo Mode' : 'Fabric · Crossplay'}
+                    {activeTab === 'home' ? 'Overview · About' : mode === 'demo' ? 'Crossplay World' : 'Fabric · Crossplay'}
                   </div>
                 </div>
-              </div>
+              </button>
 
               <div className="flex items-center gap-1 shrink-0">
                 <button
@@ -195,22 +221,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Clean 6-Button Main Navigation with Gliding Active Highlight */}
       <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-2.5 py-3 select-none">
         {(() => {
-          const activeIndex = Math.max(
-            0,
-            NAV_ITEMS.findIndex((it) => it.id === activeTab),
-          );
+          const activeIndex = NAV_ITEMS.findIndex((it) => it.id === activeTab);
           const itemStep = collapsed ? 48 : 52;
           return (
             <div className="relative flex flex-col gap-1">
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute top-0 rounded-xl bg-teal-50/95 dark:bg-teal-500/14 border border-teal-700/15 dark:border-teal-400/25 transition-transform duration-300 mc-spring-transition ${
-                  collapsed ? 'left-1/2 -ml-[22px] w-11 h-11' : 'inset-x-0 h-[48px]'
-                }`}
-                style={{
-                  transform: `translate3d(0, ${activeIndex * itemStep}px, 0)`,
-                }}
-              />
+              {activeIndex >= 0 && (
+                <div
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute top-0 rounded-xl bg-teal-50/95 dark:bg-teal-500/14 border border-teal-700/15 dark:border-teal-400/25 transition-transform duration-300 mc-spring-transition ${
+                    collapsed ? 'left-1/2 -ml-[22px] w-11 h-11' : 'inset-x-0 h-[48px]'
+                  }`}
+                  style={{
+                    transform: `translate3d(0, ${activeIndex * itemStep}px, 0)`,
+                  }}
+                />
+              )}
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;

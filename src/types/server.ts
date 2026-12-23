@@ -143,7 +143,7 @@ export interface SnapshotDownloadCheck {
   size_bytes: number;
 }
 
-export type TabId = 'console' | 'health' | 'map' | 'players' | 'server' | 'backups';
+export type TabId = 'home' | 'console' | 'health' | 'map' | 'players' | 'server' | 'backups';
 
 export type ServerSubTabId =
   | 'mods'
@@ -462,3 +462,44 @@ export interface SparkReport {
   spark_installed: boolean;
   server_online: boolean;
 }
+
+export interface AuthUserProfile {
+  id: string;
+  edition: 'java' | 'bedrock';
+  inGameName: string;
+  serverMatchName: string;
+  discordId: string;
+  role: 'admin' | 'member';
+  createdAt: string;
+  lastLoginAt: string;
+}
+
+export interface PublicServerSummary {
+  status: 'ONLINE' | 'BOOTING' | 'OFFLINE';
+  online: number;
+  max: number;
+  players: string[];
+  tps: number | null;
+  version: string;
+  motd: string;
+  updatedAt: string;
+}
+
+export interface PublicServerInfoResponse {
+  server: PublicServerSummary;
+  knownPlayersCount: number;
+  accountsCount: number;
+  bridgeLinked: boolean;
+  ledgerWindowMinutes: number;
+}
+
+export interface BackupInspectionBundle {
+  snapshot: SnapshotInfo;
+  players: PlayersOverviewResponse;
+  playerDetails: Record<string, PlayerDetailResponse>;
+  radar: RadarResponse;
+  ledger: LedgerResponse;
+  perBackupSupported: boolean;
+  note?: string;
+}
+

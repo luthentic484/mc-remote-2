@@ -14,12 +14,15 @@ import {
 import type {
   ActionName,
   ActiveConnection,
+  AuthUserProfile,
+  BackupInspectionBundle,
   LedgerResponse,
   MapSource,
   ModSearchHit,
   PendingHashChallenge,
   PlayerDetailResponse,
   PlayersOverviewResponse,
+  PublicServerInfoResponse,
   RadarResponse,
   SavedBridgeMeta,
   ScheduleConfig,
@@ -30,6 +33,15 @@ import type {
   SparkReport,
   TabId,
 } from './types/server';
+import { LEDGER_WINDOW_MINUTES } from './utils/authValidation';
+import {
+  clearLocalSession,
+  getCurrentLocalSession,
+  getLocalPublicServerInfo,
+  saveLocalKnownPlayers,
+  saveLocalServerSummary,
+} from './utils/localAuthStore';
+import { buildDemoBackupInspection } from './utils/backupInspector';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
   clearSavedBridgeMeta,
@@ -115,6 +127,9 @@ import { PlayersTab } from './components/PlayersTab';
 import { WorldMapTab } from './components/WorldMapTab';
 import { ServerTab } from './components/ServerTab';
 import { BackupsTab } from './components/BackupsTab';
+import { BackupInspectorModal } from './components/BackupInspectorModal';
+import { AuthPortalModal } from './components/AuthPortalModal';
+import { ServerLandingPage } from './components/ServerLandingPage';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { buildPaletteCommands, type PaletteCommand } from './utils/commandPalette';
 
@@ -198,6 +213,22 @@ export default function App() {
   const [consoleExpanded, setConsoleExpanded] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteOrigin, setPaletteOrigin] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+
+  // Static Player Account + Public Landing State (GitHub Pages compatible)
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+  const [publicInfo, setPublicInfo] = useState<PublicServerInfoResponse>(() =>
+    getLocalPublicServerInfo(Boolean(loadSavedBridgeMeta()?.gistId)),
+  );
+
+  // Per-Backup Archive Inspector Modal state (3rd button on every snapshot row)
+  const [backupInspectorOpen, setBackupInspectorOpen] = useState(false);
+  const [backupInspectorSnap, setBackupInspectorSnap] = useState<SnapshotInfo | null>(null);
+  const [backupInspectorBundle, setBackupInspectorBundle] = useState<BackupInspectionBundle | null>(null);
+  const [backupInspectorLoading, setBackupInspectorLoading] = useState(false);
+  const [backupInspectorError, setBackupInspectorError] = useState<string | null>(null);
+  const lastSummarySyncRef = useRef<number>(0);
 
   const selectTab = useCallback((next: TabId) => {
     setActiveTab((prev) => {
@@ -369,6 +400,15 @@ export default function App() {
       const role = params.get('demoRole') === 'viewer' ? 'viewer' : 'admin';
       setDemoStore({ ...init, state: { ...init.state, role } });
       setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+      return;
+    }
+
+    // Load static public landing summary & existing local session
+    const meta = loadSavedBridgeMeta();
+    setPublicInfo(getLocalPublicServerInfo(Boolean(meta?.gistId)));
+    const existingSession = getCurrentLocalSession();
+    if (existingSession) {
+      setAuthUser(existingSession);
     }
   }, [persistSnapshotPatch]);
 
@@ -736,6 +776,10 @@ export default function App() {
     setPollError(null);
     setIsCachedOffline(false);
     setConnection(null);
+    if (authUser) {
+      clearLocalSession();
+      setAuthUser(null);
+    }
   };
 
   const handleForgetDevice = () => {
@@ -1189,6 +1233,136 @@ export default function App() {
     }
   };
 
+  const handleInspectSnapshot = useCallback(
+    async (snap: SnapshotInfo) => {
+      if (!connection) return;
+      setBackupInspectorSnap(snap);
+      setBackupInspectorOpen(true);
+      setBackupInspectorError(null);
+      setBackupInspectorBundle(null);
+
+      if (connection.mode === 'demo') {
+        setBackupInspectorBundle(buildDemoBackupInspection(demoStore, snap));
+        return;
+      }
+
+      if (connection.apiUrl === 'offline://cached') {
+        setBackupInspectorError('Connect live bridge to inspect historical backup archives.');
+        return;
+      }
+
+      setBackupInspectorLoading(true);
+      try {
+        const [playersRes, radarRes, ledgerRes] = await Promise.all([
+          fetchPlayersOverview(connection.apiUrl, connection.token, { backup: snap.name }).catch(() =>
+            fetchPlayersOverview(connection.apiUrl, connection.token),
+          ),
+          fetchWorldMap(connection.apiUrl, connection.token, { source: 'backup', backup: snap.name }).catch(() =>
+            fetchWorldMap(connection.apiUrl, connection.token, { source: 'backup' }),
+          ),
+          fetchLedger(connection.apiUrl, connection.token, {
+            windowMin: LEDGER_WINDOW_MINUTES,
+            backup: snap.name,
+            limit: 120,
+          }).catch(() =>
+            fetchLedger(connection.apiUrl, connection.token, {
+              windowMin: LEDGER_WINDOW_MINUTES,
+              limit: 120,
+            }),
+          ),
+        ]);
+
+        const perBackupSupported = Boolean(
+          radarRes.source_label?.includes(snap.name) ||
+            ledgerRes.db_path?.includes(snap.name),
+        );
+
+        setBackupInspectorBundle({
+          snapshot: snap,
+          players: playersRes,
+          playerDetails: {},
+          radar: {
+            ...radarRes,
+            active_source: 'backup',
+            source_label: radarRes.source_label || `Archive · ${snap.name}`,
+          },
+          ledger: ledgerRes,
+          perBackupSupported,
+          note: perBackupSupported
+            ? undefined
+            : 'Current bridge serves the latest archive snapshot; upgrade your launcher to expose per-snapshot diffs.',
+        });
+      } catch (err) {
+        setBackupInspectorError(
+          err instanceof Error ? err.message : 'Unable to load backup archive data.',
+        );
+      } finally {
+        setBackupInspectorLoading(false);
+      }
+    },
+    [connection, demoStore],
+  );
+
+  const handleLoadBackupPlayerDetail = useCallback(
+    async (
+      snapshotName: string,
+      player: { uuid?: string; name?: string },
+    ): Promise<PlayerDetailResponse | null> => {
+      if (!connection) return null;
+      if (connection.mode === 'demo') {
+        const targetSnap = demoStore.snapshots.find((s) => s.name === snapshotName) ?? backupInspectorSnap;
+        if (targetSnap) {
+          const bundle = buildDemoBackupInspection(demoStore, targetSnap);
+          if (player.uuid && bundle.playerDetails[player.uuid]) {
+            return bundle.playerDetails[player.uuid];
+          }
+          const byName = Object.values(bundle.playerDetails).find(
+            (p) => player.name && p.name.toLowerCase() === player.name.toLowerCase(),
+          );
+          if (byName) return byName;
+        }
+        return null;
+      }
+      try {
+        return await fetchPlayerDetail(connection.apiUrl, connection.token, {
+          ...player,
+          backup: snapshotName,
+        });
+      } catch {
+        try {
+          return await fetchPlayerDetail(connection.apiUrl, connection.token, player);
+        } catch {
+          return null;
+        }
+      }
+    },
+    [connection, demoStore, backupInspectorSnap],
+  );
+
+  // When connected to a live bridge, quietly cache the public landing summary
+  // and known player roster locally so cover stats & registration checks stay fresh.
+  useEffect(() => {
+    if (!connection || connection.mode !== 'real' || connection.apiUrl === 'offline://cached') {
+      return;
+    }
+    const now = Date.now();
+    if (now - lastSummarySyncRef.current < 15000) return;
+    if (realState) {
+      lastSummarySyncRef.current = now;
+      saveLocalServerSummary({
+        status: realState.status,
+        online: realState.online,
+        max: realState.max,
+        players: realState.players,
+        tps: realState.tps,
+      });
+      setPublicInfo(getLocalPublicServerInfo(true));
+    }
+    if (realPlayersOverview?.known?.length) {
+      saveLocalKnownPlayers(realPlayersOverview.known.map((p) => p.name));
+    }
+  }, [connection, realState, realPlayersOverview]);
+
   const handleRelink = async () => {
     const gistId = connection?.gistId || savedMeta?.gistId;
     if (!gistId) {
@@ -1317,7 +1491,61 @@ export default function App() {
         setShowBridgeModal(true);
       }}
     >
-      {(!connection || showBridgeModal) && (
+      {/* Production Cover / Server Landing Page (initial unauthenticated screen — no console/archive/Gist clutter) */}
+      {!connection && !showBridgeModal && (
+        <ServerLandingPage
+          serverInfo={publicInfo.server}
+          user={authUser}
+          bridgeLinked={publicInfo.bridgeLinked}
+          ledgerWindowMinutes={publicInfo.ledgerWindowMinutes || LEDGER_WINDOW_MINUTES}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenAuth={(nextMode) => {
+            setAuthModalMode(nextMode);
+            setAuthModalOpen(true);
+          }}
+          onOpenOwnerBridge={() => {
+            setBridgeError(null);
+            setShowBridgeModal(true);
+          }}
+        />
+      )}
+
+      {/* Static Player Login / Register Modal (Java/Bedrock + Discord ID + Password) */}
+      <AuthPortalModal
+        open={authModalOpen && !showBridgeModal}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={(user) => {
+          setAuthUser(user);
+          setAuthModalOpen(false);
+          // Enter clean Server Overview page (owner can link the live bridge anytime from Settings)
+          const init = createInitialDemoStore();
+          setDemoStore({
+            ...init,
+            state: {
+              ...init.state,
+              role: user.role === 'admin' ? 'admin' : 'viewer',
+            },
+          });
+          setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+          setActiveTab('home');
+          showNotice(
+            user.role === 'admin'
+              ? `Welcome ${user.inGameName}! Open Bridge Settings anytime to link your live server.`
+              : `Welcome back, ${user.inGameName}!`,
+            '#10b981',
+          );
+        }}
+        onOpenOwnerBridge={() => {
+          setAuthModalOpen(false);
+          setBridgeError(null);
+          setShowBridgeModal(true);
+        }}
+      />
+
+      {/* Hidden Owner-Only Bridge Drawer (keeps Gist ID, tunnel URL, and friend links under the hood) */}
+      {(showBridgeModal || verifyingHash || Boolean(pendingHashChallenge)) && (
         <ConnectBridgeCard
           savedMeta={savedMeta}
           initialError={bridgeError}
@@ -1327,7 +1555,12 @@ export default function App() {
           onForgetDevice={handleForgetDevice}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onConnect={handleConnect}
+          onConnect={(conn, metaUpdate, sessionPin, verifiedState, gistSnapshot) => {
+            handleConnect(conn, metaUpdate, sessionPin, verifiedState, gistSnapshot);
+            if (conn.mode === 'real' && conn.apiUrl !== 'offline://cached') {
+              setPublicInfo(getLocalPublicServerInfo(true));
+            }
+          }}
           onSyncOfflineSnapshot={handleSyncOfflineSnapshot}
           onStartDemo={handleStartDemo}
           cachedSnapshot={cachedSnapshotState}
@@ -1343,7 +1576,10 @@ export default function App() {
               gistId: savedMeta?.gistId,
             });
           }}
-          onCancel={connection ? () => setShowBridgeModal(false) : undefined}
+          onCancel={() => {
+            setShowBridgeModal(false);
+            setPendingHashChallenge(null);
+          }}
         />
       )}
 
@@ -1513,7 +1749,7 @@ export default function App() {
             : 'min-[841px]:h-full min-[841px]:overflow-hidden'
         }`}
       >
-        {activeState && (
+        {activeState && activeTab !== 'home' && (
           <TopActionBar
             state={activeState}
             mode={connection.mode}
@@ -1911,6 +2147,33 @@ export default function App() {
                   setShowBridgeModal(true);
                 }}
               >
+              {activeTab === 'home' && (
+                <ServerLandingPage
+                  embedded
+                  serverInfo={{
+                    status: activeState.status,
+                    online: activeState.online,
+                    max: activeState.max,
+                    players: activeState.players,
+                    tps: activeState.tps,
+                    version: publicInfo.server.version || '26.3 Fabric · Crossplay',
+                    motd: publicInfo.server.motd || 'Crossplay Survival SMP for Java & Bedrock friends.',
+                    updatedAt: activeState.last_sync || publicInfo.server.updatedAt,
+                  }}
+                  user={authUser}
+                  bridgeLinked={connection.mode === 'real'}
+                  ledgerWindowMinutes={LEDGER_WINDOW_MINUTES}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  onOpenAuth={(nextMode) => {
+                    setAuthModalMode(nextMode);
+                    setAuthModalOpen(true);
+                  }}
+                  onEnterConsole={() => selectTab('console')}
+                  onOpenMap={() => selectTab('map')}
+                />
+              )}
+
               {activeTab === 'console' && (
                 <ConsoleTab
                   state={activeState}
@@ -2115,6 +2378,7 @@ export default function App() {
                       loadSnapshots();
                     }
                   }}
+                  onInspectSnapshot={handleInspectSnapshot}
                   onDownload={handleDownloadSnapshot}
                   onRestore={handleRestoreSnapshot}
                 />
@@ -2145,6 +2409,20 @@ export default function App() {
           window.setTimeout(() => setPaletteOrigin(null), 180);
         }}
         onExecute={handleExecutePaletteCommand}
+      />
+
+      {/* Per-Backup Archive Data Inspector Modal (Inventories + Location Map + 15m Ledger Logs) */}
+      <BackupInspectorModal
+        open={backupInspectorOpen}
+        snapshot={backupInspectorSnap}
+        bundle={backupInspectorBundle}
+        loading={backupInspectorLoading}
+        error={backupInspectorError}
+        mode={connection.mode}
+        apiUrl={connection.apiUrl}
+        token={connection.token}
+        onClose={() => setBackupInspectorOpen(false)}
+        onLoadPlayerDetail={handleLoadBackupPlayerDetail}
       />
         </div>
       )}

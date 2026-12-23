@@ -18,6 +18,7 @@ import type {
   SparkReport,
 } from '../types/server';
 import { normalizeApiUrl } from './cryptoBridge';
+import { LEDGER_WINDOW_MINUTES } from './authValidation';
 
 function buildUrl(
   apiUrl: string,
@@ -172,8 +173,11 @@ export async function checkSnapshotDownload(
 export async function fetchPlayersOverview(
   apiUrl: string,
   token: string,
+  opts?: { backup?: string },
 ): Promise<PlayersOverviewResponse> {
-  const res = await fetch(buildUrl(apiUrl, '/api/players/overview', token), {
+  const query: Record<string, string> = {};
+  if (opts?.backup) query.backup = opts.backup;
+  const res = await fetch(buildUrl(apiUrl, '/api/players/overview', token, query), {
     cache: 'no-store',
   });
   return parseJsonOrThrow<PlayersOverviewResponse>(res, 'Failed to fetch player lists');
@@ -182,12 +186,13 @@ export async function fetchPlayersOverview(
 export async function fetchPlayerDetail(
   apiUrl: string,
   token: string,
-  params: { uuid?: string; name?: string; sync?: boolean },
+  params: { uuid?: string; name?: string; sync?: boolean; backup?: string },
 ): Promise<PlayerDetailResponse> {
   const query: Record<string, string> = {};
   if (params.uuid) query.uuid = params.uuid;
   if (params.name) query.name = params.name;
   if (params.sync) query.sync = '1';
+  if (params.backup) query.backup = params.backup;
   const res = await fetch(buildUrl(apiUrl, '/api/player', token, query), {
     cache: 'no-store',
   });
@@ -223,12 +228,13 @@ async function postJson<T>(
 export async function fetchWorldMap(
   apiUrl: string,
   token: string,
-  opts?: { sync?: boolean; flush?: boolean; source?: MapSource },
+  opts?: { sync?: boolean; flush?: boolean; source?: MapSource; backup?: string },
 ): Promise<RadarResponse> {
   const q: Record<string, string> = {};
   if (opts?.sync) q.sync = '1';
   if (opts?.flush) q.flush = '1';
   if (opts?.source) q.source = opts.source;
+  if (opts?.backup) q.backup = opts.backup;
   const res = await fetch(buildUrl(apiUrl, '/api/map', token, q), { cache: 'no-store' });
   if (res.status === 404) {
     // Fallback for older Colab notebooks exposing /api/radar only
@@ -240,7 +246,7 @@ export async function fetchWorldMap(
 export function buildMapTileUrl(
   apiUrl: string,
   token: string,
-  opts: { dim: string; rx: number; rz: number; source?: MapSource; rev?: number },
+  opts: { dim: string; rx: number; rz: number; source?: MapSource; rev?: number; backup?: string },
 ): string {
   const q: Record<string, string> = {
     dim: opts.dim,
@@ -249,13 +255,14 @@ export function buildMapTileUrl(
   };
   if (opts.source) q.source = opts.source;
   if (opts.rev !== undefined) q.rev = String(opts.rev);
+  if (opts.backup) q.backup = opts.backup;
   return buildUrl(apiUrl, '/api/map/tile', token, q);
 }
 
 export function buildMapHeightUrl(
   apiUrl: string,
   token: string,
-  opts: { dim: string; rx: number; rz: number; source?: MapSource; rev?: number },
+  opts: { dim: string; rx: number; rz: number; source?: MapSource; rev?: number; backup?: string },
 ): string {
   const q: Record<string, string> = {
     dim: opts.dim,
@@ -264,6 +271,7 @@ export function buildMapHeightUrl(
   };
   if (opts.source) q.source = opts.source;
   if (opts.rev !== undefined) q.rev = String(opts.rev);
+  if (opts.backup) q.backup = opts.backup;
   return buildUrl(apiUrl, '/api/map/height', token, q);
 }
 
@@ -274,7 +282,7 @@ export function buildMapAtlasUrl(apiUrl: string, token: string): string {
 export function buildMapMeshUrl(
   apiUrl: string,
   token: string,
-  opts: { dim: string; px: number; pz: number; source?: MapSource; rev?: number },
+  opts: { dim: string; px: number; pz: number; source?: MapSource; rev?: number; backup?: string },
 ): string {
   const q: Record<string, string> = {
     dim: opts.dim,
@@ -283,13 +291,14 @@ export function buildMapMeshUrl(
   };
   if (opts.source) q.source = opts.source;
   if (opts.rev !== undefined) q.rev = String(opts.rev);
+  if (opts.backup) q.backup = opts.backup;
   return buildUrl(apiUrl, '/api/map/mesh', token, q);
 }
 
 export const fetchMapBlock = (
   apiUrl: string,
   token: string,
-  opts: { dim: string; x: number; y?: number; z: number; source?: MapSource },
+  opts: { dim: string; x: number; y?: number; z: number; source?: MapSource; backup?: string },
 ) => {
   const q: Record<string, string> = {
     dim: opts.dim,
@@ -298,6 +307,7 @@ export const fetchMapBlock = (
   };
   if (opts.y !== undefined && Number.isFinite(opts.y)) q.y = String(Math.trunc(opts.y));
   if (opts.source) q.source = opts.source;
+  if (opts.backup) q.backup = opts.backup;
   return getJson<MapBlockInfo>(apiUrl, token, '/api/map/block', 'Failed to inspect block', q);
 };
 
@@ -316,13 +326,23 @@ export const postWaypoint = (
 export const fetchLedger = (
   apiUrl: string,
   token: string,
-  params?: { player?: string; action?: string; limit?: number; playersOnly?: boolean },
+  params?: {
+    player?: string;
+    action?: string;
+    limit?: number;
+    playersOnly?: boolean;
+    windowMin?: number;
+    backup?: string;
+  },
 ) => {
-  const q: Record<string, string> = {};
+  const q: Record<string, string> = {
+    window_min: String(params?.windowMin ?? LEDGER_WINDOW_MINUTES),
+  };
   if (params?.player) q.player = params.player;
   if (params?.action) q.action = params.action;
   if (params?.limit) q.limit = String(params.limit);
   if (params?.playersOnly) q.only_players = '1';
+  if (params?.backup) q.backup = params.backup;
   return getJson<LedgerResponse>(apiUrl, token, '/api/ledger', 'Failed to fetch Ledger audit log', q);
 };
 

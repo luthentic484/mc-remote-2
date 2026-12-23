@@ -533,14 +533,32 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
             {/* Top: Compact Header + Unified Telemetry + Server Controls */}
             <div className="flex flex-col gap-2.5 min-h-0">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#e2e5df] dark:border-[#232c28]">
-                <div className="min-w-0">
-                  <div className="text-sm font-bold text-[#141816] dark:text-[#eef2f0] truncate">
-                    MC 26.3 Server
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSelectTab?.('home');
+                    setMobileMenuOpen(false);
+                  }}
+                  aria-label="Go to Server Overview page"
+                  className="flex items-center gap-2.5 min-w-0 text-left"
+                >
+                  <img
+                    src="./pwa-192x192.png"
+                    onError={(e) => {
+                      e.currentTarget.src = './icon.svg';
+                    }}
+                    alt="MC 26.3 Server"
+                    className="h-9 w-9 shrink-0 rounded-xl object-cover border border-black/10 dark:border-white/10"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[#141816] dark:text-[#eef2f0] truncate">
+                      MC 26.3 SMP
+                    </div>
+                    <div className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
+                      {mode === 'demo' ? 'Crossplay World' : 'Fabric · Crossplay'}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
-                    {mode === 'demo' ? 'Interactive Demo Mode' : 'Fabric · Crossplay Bridge'}
-                  </div>
-                </div>
+                </button>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}

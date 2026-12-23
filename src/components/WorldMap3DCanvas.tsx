@@ -73,6 +73,7 @@ export interface WorldMap3DWaypoint extends Waypoint {
 interface WorldMap3DCanvasProps {
   dimension: MapDimension;
   source: MapSource;
+  backup?: string;
   mode: ConnectionMode;
   apiUrl: string;
   token: string;
@@ -458,6 +459,7 @@ function disposeObject3D(group: THREE.Group, preserveTex?: THREE.Texture | null)
 export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   dimension,
   source,
+  backup,
   mode,
   apiUrl,
   token,
@@ -639,8 +641,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
           if (regionSet.size === 0 && mode !== 'demo') continue;
           const key =
             mode === 'demo'
-              ? `demo:${source}:${dimension}:${px},${pz}`
-              : `${source}:${dimension}:${px},${pz}:${rev ?? 0}`;
+              ? `demo:${source}:${backup || ''}:${dimension}:${px},${pz}`
+              : `${source}:${backup || ''}:${dimension}:${px},${pz}:${rev ?? 0}`;
           const entry = meshCacheRef.current.get(key);
           if (entry?.status === 'loading') loadingCount += 1;
           else if (entry?.status === 'error' && !firstErr) firstErr = entry.msg;
@@ -655,7 +657,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         for (let rx = minRx; rx <= maxRx; rx += 1) {
           const rev = regionSet.get(`${rx},${rz}`);
           if (rev === undefined && regionSet.size > 0) continue;
-          const key = `${source}:${dimension}:${rx},${rz}:${rev ?? 0}`;
+          const key = `${source}:${backup || ''}:${dimension}:${rx},${rz}:${rev ?? 0}`;
           const entry = bundleCacheRef.current.get(key);
           if (entry?.status === 'loading') loadingCount += 1;
           else if (entry?.status === 'error' && !firstErr) firstErr = entry.msg;
@@ -671,14 +673,14 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       synthRelief: synth,
       hasMojangTex: hasMojangAtlasRef.current,
     });
-  }, [buildOrigin, regionSet, mode, source, dimension]);
+  }, [buildOrigin, regionSet, mode, source, backup, dimension]);
 
   const ensureVoxelPatch = useCallback(
     (px: number, pz: number, rev: number): PatchState | null => {
       const key =
         mode === 'demo'
-          ? `demo:${source}:${dimension}:${px},${pz}`
-          : `${source}:${dimension}:${px},${pz}:${rev}`;
+          ? `demo:${source}:${backup || ''}:${dimension}:${px},${pz}`
+          : `${source}:${backup || ''}:${dimension}:${px},${pz}:${rev}`;
       const existing = meshCacheRef.current.get(key);
       if (existing) return existing;
 
@@ -697,7 +699,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       if (!apiUrl || apiUrl === 'offline://cached') return null;
 
       meshCacheRef.current.set(key, { status: 'loading' });
-      const meshUrl = buildMapMeshUrl(apiUrl, token, { dim: dimension, px, pz, source, rev });
+      const meshUrl = buildMapMeshUrl(apiUrl, token, { dim: dimension, px, pz, source, rev, backup });
 
       fetch(meshUrl, { mode: 'cors', cache: 'default' })
         .then(async (res) => {
@@ -738,7 +740,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
       return meshCacheRef.current.get(key) ?? null;
     },
-    [mode, source, dimension, apiUrl, token, recomputeStatus],
+    [mode, source, backup, dimension, apiUrl, token, recomputeStatus],
   );
 
   // Legacy 2D-heightmap fallback only for old pre-v9 Colab sessions
@@ -746,8 +748,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     (rx: number, rz: number, rev: number): BundleState | null => {
       const key =
         mode === 'demo'
-          ? `demo:${source}:${dimension}:${rx},${rz}`
-          : `${source}:${dimension}:${rx},${rz}:${rev}`;
+          ? `demo:${source}:${backup || ''}:${dimension}:${rx},${rz}`
+          : `${source}:${backup || ''}:${dimension}:${rx},${rz}:${rev}`;
       const existing = bundleCacheRef.current.get(key);
       if (existing) return existing;
       if (mode === 'demo') {
@@ -765,8 +767,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       if (!apiUrl || apiUrl === 'offline://cached') return null;
 
       bundleCacheRef.current.set(key, { status: 'loading' });
-      const cUrl = buildMapTileUrl(apiUrl, token, { dim: dimension, rx, rz, source, rev });
-      const hUrl = buildMapHeightUrl(apiUrl, token, { dim: dimension, rx, rz, source, rev });
+      const cUrl = buildMapTileUrl(apiUrl, token, { dim: dimension, rx, rz, source, rev, backup });
+      const hUrl = buildMapHeightUrl(apiUrl, token, { dim: dimension, rx, rz, source, rev, backup });
       Promise.all([fetchBitmapOrError(cUrl), fetchBitmapOrError(hUrl)]).then(([cRes, hRes]) => {
         if (!cRes.ok) {
           bundleCacheRef.current.set(key, { status: 'error', msg: cRes.msg, code: cRes.code });
@@ -791,7 +793,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       });
       return bundleCacheRef.current.get(key) ?? null;
     },
-    [mode, source, dimension, apiUrl, token, recomputeStatus],
+    [mode, source, backup, dimension, apiUrl, token, recomputeStatus],
   );
 
   // Initialize Three.js WebGL scene once

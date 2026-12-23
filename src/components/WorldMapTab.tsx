@@ -20,6 +20,8 @@ import {
   Maximize2,
   Minimize2,
   Navigation,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
   Radio,
   RefreshCw,
@@ -68,6 +70,7 @@ interface WorldMapTabProps {
   apiUrl: string;
   token: string;
   source: MapSource;
+  backup?: string;
   onChangeSource: (src: MapSource) => void;
   onRefresh: (opts: { syncLive: boolean; flush?: boolean; silent?: boolean; source?: MapSource }) => void;
   onInspectBlock: (opts: { dim: MapDimension; x: number; y?: number; z: number; source: MapSource }) => Promise<MapBlockInfo>;
@@ -120,6 +123,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   apiUrl,
   token,
   source,
+  backup,
   onChangeSource,
   onRefresh,
   onInspectBlock,
@@ -132,6 +136,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
   const [sideTab, setSideTab] = useState<SidePanelTab>('players');
   const [fullscreen, setFullscreen] = useState(false);
+  const [fsDrawerOpen, setFsDrawerOpen] = useState(false);
   const [autoSyncLive, setAutoSyncLive] = useState(true);
   const [flushingBlocks, setFlushingBlocks] = useState(false);
   const [flushSeq, setFlushSeq] = useState(0);
@@ -179,6 +184,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const fullscreenShellRef = useRef<HTMLElement | null>(null);
   const tileCacheRef = useRef<Map<string, TileEntry>>(new Map());
   const headCacheRef = useRef<Map<string, HTMLImageElement | 'loading' | 'error'>>(new Map());
   const rafRef = useRef<number | null>(null);
@@ -294,27 +300,68 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     scheduleDraw();
   }, [allPlayers, followPlayerName, dimension]);
 
-  // Escape exits fullscreen map
+  // Escape exits fullscreen map (unless fly mode captures Esc first to exit flying)
   useEffect(() => {
     if (!fullscreen) return;
+    setFsDrawerOpen(false);
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreen(false);
+      if (e.key === 'Escape' && !flyMode) {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.().catch(() => {});
+        }
+        setFullscreen(false);
+      }
+    };
+    const onFsChange = () => {
+      if (!document.fullscreenElement && fullscreenShellRef.current) {
+        // Keep CSS full-viewport mode controlled by state when browser declines native fullscreen
+      }
     };
     window.addEventListener('keydown', onKey);
+    document.addEventListener('fullscreenchange', onFsChange);
     return () => {
       document.body.style.overflow = prev;
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('fullscreenchange', onFsChange);
     };
-  }, [fullscreen]);
+  }, [fullscreen, flyMode]);
+
+  const toggleFullscreenMode = () => {
+    setFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        setFsDrawerOpen(false);
+        window.setTimeout(() => {
+          try {
+            const el = fullscreenShellRef.current;
+            if (el && el.requestFullscreen && !document.fullscreenElement) {
+              void el.requestFullscreen().catch(() => {});
+            }
+          } catch {
+            // Safe fallback to fixed full-viewport mode inside iframes
+          }
+        }, 20);
+      } else {
+        try {
+          if (document.fullscreenElement) {
+            void document.exitFullscreen?.().catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
 
   const getRegionTile = useCallback(
     (rx: number, rz: number, rev: number): TileEntry | null => {
       const key =
         mode === 'demo'
-          ? `demo:${source}:${dimension}:${rx},${rz}`
-          : `${source}:${dimension}:${rx},${rz}:${rev}`;
+          ? `demo:${source}:${backup || ''}:${dimension}:${rx},${rz}`
+          : `${source}:${backup || ''}:${dimension}:${rx},${rz}:${rev}`;
       const existing = tileCacheRef.current.get(key);
       if (existing) return existing;
 
@@ -339,6 +386,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
         rz,
         source,
         rev,
+        backup,
       });
       fetch(tileUrl, { mode: 'cors', cache: 'default' })
         .then(async (res) => {
@@ -366,7 +414,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
         });
       return tileCacheRef.current.get(key) ?? null;
     },
-    [mode, source, dimension, apiUrl, token, scheduleDraw],
+    [mode, source, backup, dimension, apiUrl, token, scheduleDraw],
   );
 
   const getPlayerHeadImg = useCallback(
@@ -1102,9 +1150,10 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
 
   const mapShell = (
     <section
+      ref={fullscreenShellRef}
       className={
         fullscreen
-          ? 'fixed inset-0 z-50 flex flex-col bg-[#0b0e0d] text-[#eef2f0] mc-anim-fullscreen'
+          ? 'fixed inset-0 z-[120] flex flex-col bg-[#090d0c] text-[#eef2f0] mc-anim-fullscreen'
           : 'rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden'
       }
     >
@@ -1261,14 +1310,30 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
             </button>
           )}
 
+          {fullscreen && (
+            <button
+              type="button"
+              onClick={() => setFsDrawerOpen((v) => !v)}
+              aria-label={fsDrawerOpen ? 'Hide map sidebar' : 'Show map sidebar'}
+              className={`min-h-[36px] inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold active:scale-95 transition-all ${
+                fsDrawerOpen
+                  ? 'border-teal-400/50 bg-teal-500/20 text-teal-200'
+                  : 'border-[#2a3530] bg-[#1b2320] text-[#eef2f0]'
+              }`}
+            >
+              {fsDrawerOpen ? <PanelRightClose className="h-3.5 w-3.5" /> : <PanelRightOpen className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">{fsDrawerOpen ? 'Hide Panel' : 'Panel'}</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setFullscreen((v) => !v)}
-            aria-label={fullscreen ? 'Exit fullscreen map' : 'Fullscreen map'}
+            onClick={toggleFullscreenMode}
+            aria-label={fullscreen ? 'Exit full screen map' : 'Full screen map'}
             className="min-h-[36px] inline-flex items-center gap-1 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] px-2.5 py-1 text-[11px] font-bold text-[#141816] dark:text-[#eef2f0] active:scale-95 transition-all"
           >
             {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{fullscreen ? 'Exit' : 'Expand'}</span>
+            <span className="hidden sm:inline">{fullscreen ? 'Exit Full Screen' : 'Full Screen'}</span>
           </button>
         </div>
       </div>
@@ -1336,7 +1401,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
       <div
         className={
           fullscreen
-            ? 'flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12'
+            ? 'flex-1 min-h-0 flex relative overflow-hidden'
             : 'p-3 sm:p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start'
         }
       >
@@ -1345,7 +1410,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
           ref={containerRef}
           className={`relative overflow-hidden select-none ${
             fullscreen
-              ? 'lg:col-span-9 h-[58vh] lg:h-full bg-[#090d0c]'
+              ? 'flex-1 h-full w-full bg-[#090d0c]'
               : 'xl:col-span-8 h-[460px] sm:h-[580px] rounded-2xl border border-[#232c28] bg-[#090d0c] shadow-xs'
           }`}
         >
@@ -1361,6 +1426,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
               <LazyWorldMap3DCanvas
                 dimension={dimension}
                 source={source}
+                backup={backup}
                 mode={mode}
                 apiUrl={apiUrl}
                 token={token}
@@ -1597,11 +1663,13 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
           )}
         </div>
 
-        {/* Focused Right / Bottom Map Interactions Panel */}
+        {/* Focused Right / Bottom Map Interactions Panel (collapsible overlay in Full Screen) */}
         <div
           className={`${
             fullscreen
-              ? 'lg:col-span-3 border-t lg:border-t-0 lg:border-l border-[#232c28] bg-[#111614] p-3.5 overflow-y-auto'
+              ? fsDrawerOpen
+                ? 'absolute top-3 right-3 bottom-3 w-[320px] max-w-[92vw] z-30 rounded-2xl border border-[#2a3530] bg-[#111614]/95 backdrop-blur-md p-3.5 overflow-y-auto shadow-2xl space-y-3'
+                : 'hidden'
               : 'xl:col-span-4 space-y-3'
           }`}
         >

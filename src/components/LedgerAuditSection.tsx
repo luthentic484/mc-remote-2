@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { History, RefreshCw, RotateCcw, ShieldAlert } from 'lucide-react';
 import type { ActionName, LedgerResponse } from '../types/server';
+import { LEDGER_WINDOW_MINUTES } from '../utils/authValidation';
 import { formatIstDateTime } from '../utils/istTime';
 import { ConfirmModal } from './ConfirmModal';
 import {
@@ -57,11 +58,14 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
         <div className="flex items-center gap-2.5">
           <History className="h-4.5 w-4.5 text-teal-700 dark:text-teal-400" />
           <div>
-            <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
-              Ledger Chest &amp; Grief Audit
+            <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0] flex flex-wrap items-center gap-2">
+              <span>Ledger Chest &amp; Grief Audit</span>
+              <span className="rounded-md bg-teal-50 dark:bg-teal-500/15 border border-teal-600/25 px-2 py-0.5 text-[10px] font-mono font-bold text-teal-800 dark:text-teal-300">
+                {LEDGER_WINDOW_MINUTES}m Window
+              </span>
             </h2>
             <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
-              Investigate chest thefts, broken blocks, or kills and roll back damage cleanly.
+              Captures every block, chest, item, and kill action across a rolling {LEDGER_WINDOW_MINUTES}-minute window.
             </p>
           </div>
         </div>
@@ -205,13 +209,13 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
                     type="button"
                     disabled={!serverOnline}
                     onClick={() => {
-                      setRollbackSpec(`player:${ev.player} time:30m`);
+                      setRollbackSpec(`player:${ev.player} time:${LEDGER_WINDOW_MINUTES}m`);
                       setConfirmRollback(true);
                     }}
                     className="min-h-[32px] inline-flex items-center gap-1 rounded-lg border border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-300 disabled:opacity-40"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    <span>Rollback 30m</span>
+                    <span>Rollback {LEDGER_WINDOW_MINUTES}m</span>
                   </button>
                 )}
               </div>
