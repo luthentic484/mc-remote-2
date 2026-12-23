@@ -172,7 +172,7 @@ export const DiscordTab: React.FC<DiscordTabProps> = ({
             )
           }
           disabled={saving}
-          className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-5 py-2.5 text-sm font-bold text-white transition-colors disabled:opacity-50"
+          className="mc-btn-sheen w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
         >
           <Check className="h-4 w-4" />
           <span>Save Alert Preferences Live</span>

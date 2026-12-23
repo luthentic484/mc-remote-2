@@ -500,7 +500,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           <button
             type="submit"
             aria-label={chatMode ? 'Send chat message' : 'Send command'}
-            className={`min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white active:scale-[0.97] transition-all whitespace-nowrap ${
+            className={`mc-btn-sheen min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white whitespace-nowrap ${
               chatMode
                 ? 'rounded-full bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-[#082032]'
                 : 'rounded-xl bg-teal-700 dark:bg-teal-500 dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400'
@@ -655,15 +655,19 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                   type="button"
                   onClick={() => onAction('toggle_rev')}
                   aria-pressed={state.newest_top}
-                  aria-label="Toggle Newest First"
-                  title={state.newest_top ? 'Newest First ON' : 'Old -> New Order'}
+                  aria-label={state.newest_top ? 'Sort order: Newest first' : 'Sort order: Oldest first'}
+                  title={state.newest_top ? 'Newest First Order' : 'Oldest First Order'}
                   className={`h-8 w-8 shrink-0 rounded-lg border flex items-center justify-center transition-colors ${
                     state.newest_top
                       ? 'border-teal-400 bg-teal-500/25 text-teal-300'
                       : 'border-teal-500/25 bg-teal-500/10 text-teal-400/80 hover:text-teal-300'
                   }`}
                 >
-                  <ArrowUpDown className="h-4 w-4" />
+                  <ArrowUpDown
+                    className={`h-4 w-4 transition-transform duration-300 mc-spring-snappy ${
+                      state.newest_top ? 'rotate-180' : 'rotate-0'
+                    }`}
+                  />
                 </button>
               )}
 
@@ -1018,7 +1022,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       >
         {/* Clean Segmented Toolbar */}
         <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-2">
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:flex-wrap">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:overflow-visible sm:flex-wrap min-w-0">
             {/* Cluster 1: Mode (Chat | Log) with Sliding Thumb */}
             <div className="relative inline-grid grid-cols-2 items-center rounded-lg bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#dfe3dc] dark:border-[#232c28] shrink-0">
               <div
@@ -1066,7 +1070,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                     type="button"
                     onClick={() => onAction('toggle_ab')}
                     aria-pressed={state.auto_backup}
-                    className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                       state.auto_backup
                         ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-500/10'
                         : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
@@ -1081,15 +1085,24 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                     type="button"
                     onClick={() => onAction('toggle_rev')}
                     aria-pressed={state.newest_top}
-                    className={`min-h-[30px] inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    aria-label={state.newest_top ? 'Sort order: Newest first' : 'Sort order: Oldest first'}
+                    title={
+                      state.newest_top
+                        ? 'Showing newest lines at top — click for oldest first'
+                        : 'Showing oldest lines first — click for newest first'
+                    }
+                    className={`min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                       state.newest_top
                         ? 'text-teal-700 dark:text-teal-400 bg-teal-50/70 dark:bg-teal-500/10'
-                        : 'text-[#525c57] dark:text-[#94a39c] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
+                        : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
                     }`}
                   >
-                    <ArrowUpDown className="h-3 w-3" />
-                    <span className="hidden sm:inline">{state.newest_top ? 'Newest' : 'Old→New'}</span>
-                    <span className="sm:hidden">{state.newest_top ? 'New' : 'Old'}</span>
+                    <ArrowUpDown
+                      className={`h-3.5 w-3.5 transition-transform duration-300 mc-spring-snappy ${
+                        state.newest_top ? 'rotate-180' : 'rotate-0'
+                      }`}
+                    />
+                    <span>{state.newest_top ? 'Newest' : 'Oldest'}</span>
                   </button>
                 </>
               )}
@@ -1099,13 +1112,13 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
                 onClick={() => setAutoScroll((v) => !v)}
                 aria-pressed={autoScroll}
                 title="Toggle automatic scroll-to-latest"
-                className={`min-h-[30px] inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[30px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                   autoScroll
                     ? 'text-emerald-700 dark:text-emerald-400 bg-emerald-50/70 dark:bg-emerald-500/10'
                     : 'text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1d2623]'
                 }`}
               >
-                {autoScroll ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                {autoScroll ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                 <span>{autoScroll ? 'Live' : 'Paused'}</span>
               </button>
             </div>
@@ -1194,14 +1207,14 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           </div>
 
           {/* Search & Level Filter */}
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full xl:w-auto xl:flex-1 xl:justify-end">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 w-full xl:w-auto xl:shrink-0 xl:justify-end">
             <ExpandableSearchInput
               value={logSearch}
               onChange={setLogSearch}
               placeholder={chatMode ? 'Search chat...' : 'Filter...'}
               ariaLabel={chatMode ? 'Search chat messages' : 'Filter console logs'}
-              collapsedWidthClass="flex-1 sm:flex-none sm:w-44"
-              expandedWidthClass="flex-1 sm:flex-none sm:w-64"
+              collapsedWidthClass="flex-1 sm:flex-none sm:w-36"
+              expandedWidthClass="flex-1 sm:flex-none sm:w-52"
               inputClassName="min-h-[34px] py-1 text-xs rounded-xl bg-white dark:bg-[#0b0e0d]"
             />
 

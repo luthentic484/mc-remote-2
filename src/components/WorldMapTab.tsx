@@ -1888,7 +1888,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                     <button
                       type="submit"
                       disabled={!wpName.trim() || savingWp}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-45"
+                      className="mc-btn-sheen inline-flex items-center justify-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-45"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       <span>Add</span>

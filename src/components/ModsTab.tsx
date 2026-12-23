@@ -231,7 +231,7 @@ export const ModsTab: React.FC<ModsTabProps> = ({
               idleLabel="Search Modrinth"
               busyLabel="Searching…"
               doneLabel="Results Ready"
-              className="min-h-[42px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] disabled:opacity-50 whitespace-nowrap"
+              className="mc-btn-sheen min-h-[42px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] disabled:opacity-50 whitespace-nowrap"
             />
           </form>
 
@@ -264,7 +264,7 @@ export const ModsTab: React.FC<ModsTabProps> = ({
                       type="button"
                       disabled={modBusy}
                       onClick={() => onModOp('install', hit.slug)}
-                      className="shrink-0 min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] disabled:opacity-45 whitespace-nowrap"
+                      className="mc-btn-sheen shrink-0 min-h-[38px] rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-500 dark:hover:bg-emerald-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] disabled:opacity-45 whitespace-nowrap"
                     >
                       1-Click Install
                     </button>

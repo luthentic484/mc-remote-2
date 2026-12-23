@@ -681,3 +681,319 @@ button[role="switch"]:active .mc-toggle-thumb {
 .mc-droplet {
   animation: mc-droplet-burst 420ms var(--mc-ease-out) forwards;
 }
+
+/* =====================================================================
+   Global Alive Button & Interactive Control Motion System (Desktop Hover)
+   Uses individual CSS translate/scale/rotate properties so existing
+   transforms (translate3d projections, MagneticButton, modal drags, icon
+   flips) compose cleanly without collisions.
+   ===================================================================== */
+
+@keyframes mc-icon-bob-y {
+  0%, 100% { translate: 0 0; }
+  35% { translate: 0 -2px; }
+  70% { translate: 0 1.5px; }
+}
+
+/* Primary glossy sheen sweep on solid CTAs */
+.mc-btn-sheen {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.mc-btn-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -65%;
+  width: 48%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  transform: skewX(-18deg) translateX(0);
+  opacity: 0;
+  transition: transform 520ms var(--mc-ease-out), opacity 220ms var(--mc-ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .mc-btn-sheen:not(:disabled):not([aria-disabled="true"]):hover::after {
+    opacity: 1;
+    transform: skewX(-18deg) translateX(380%);
+  }
+}
+
+/* Universal spring transitions (unlayered so Tailwind's transition-colors never cancels lift/scale/glow) */
+button,
+a[href],
+[role="button"],
+[role="switch"],
+[role="tab"],
+summary {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, filter, translate, scale, rotate;
+  transition-duration: 210ms, 210ms, 210ms, 210ms, 210ms, 210ms, 210ms, 230ms, 220ms, 220ms, 220ms, 240ms;
+  transition-timing-function:
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-spring-snappy),
+    var(--mc-spring-snappy),
+    var(--mc-spring-snappy);
+}
+
+button:not(:disabled),
+a[href],
+[role="button"]:not([aria-disabled="true"]),
+[role="switch"]:not(:disabled),
+[role="tab"]:not(:disabled),
+summary {
+  cursor: pointer;
+}
+
+/* Keep SVG icons crisp and spring-animated inside interactive controls */
+:where(button, a[href], [role="button"], [role="switch"], [role="tab"], summary) svg:not(.animate-spin):not(.animate-pulse):not([data-heart-svg="true"]) {
+  transition-property: scale, rotate, translate, color, opacity, filter;
+  transition-duration: 240ms, 300ms, 220ms, 180ms, 180ms, 200ms;
+  transition-timing-function:
+    var(--mc-spring-snappy),
+    var(--mc-spring-snappy),
+    var(--mc-spring-snappy),
+    var(--mc-ease-out),
+    var(--mc-ease-out),
+    var(--mc-ease-out);
+  transform-origin: center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* 1. Default standalone buttons, chips, pills, links & icon buttons */
+  :where(button, a[href], [role="button"], [role="tab"], summary):not(:disabled):not([aria-disabled="true"]):not([role="switch"]):not([data-hover-static="true"]):not([class*="-translate-y-1/2"]):not([class*="translate-x-1/2"]):not(.mc-nav-item):not(.divide-x > button):not(.inline-grid > button.relative.z-10):not(.grid-cols-5 > button.relative.z-10):hover {
+    translate: 0 -1.5px;
+    scale: 1.022;
+    filter: brightness(1.03);
+    box-shadow:
+      0 6px 16px -6px rgba(15, 23, 20, 0.2),
+      0 2px 5px -2px rgba(15, 23, 20, 0.08);
+  }
+
+  .dark :where(button, a[href], [role="button"], [role="tab"], summary):not(:disabled):not([aria-disabled="true"]):not([role="switch"]):not([data-hover-static="true"]):not([class*="-translate-y-1/2"]):not([class*="translate-x-1/2"]):not(.mc-nav-item):not(.divide-x > button):not(.inline-grid > button.relative.z-10):not(.grid-cols-5 > button.relative.z-10):hover {
+    filter: brightness(1.08);
+    box-shadow:
+      0 8px 20px -6px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(45, 212, 191, 0.16);
+  }
+
+  /* Colored ambient hover glow matching button intent */
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button):not([data-hover-static="true"])[class*="bg-teal-"]:hover {
+    box-shadow: 0 7px 20px -5px rgba(13, 148, 136, 0.42), 0 0 0 1px rgba(45, 212, 191, 0.3);
+  }
+  .dark :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button):not([data-hover-static="true"])[class*="bg-teal-"]:hover {
+    box-shadow: 0 7px 22px -4px rgba(45, 212, 191, 0.32), 0 0 0 1px rgba(45, 212, 191, 0.35);
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-emerald-"]:hover {
+    box-shadow: 0 7px 20px -5px rgba(16, 185, 129, 0.42), 0 0 0 1px rgba(52, 211, 153, 0.3);
+  }
+  .dark :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-emerald-"]:hover {
+    box-shadow: 0 7px 22px -4px rgba(52, 211, 153, 0.3), 0 0 0 1px rgba(52, 211, 153, 0.32);
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-sky-"]:hover,
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-blue-"]:hover {
+    box-shadow: 0 7px 20px -5px rgba(14, 165, 233, 0.38), 0 0 0 1px rgba(56, 189, 248, 0.3);
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-amber-"]:hover {
+    box-shadow: 0 7px 20px -5px rgba(245, 158, 11, 0.38), 0 0 0 1px rgba(251, 191, 36, 0.32);
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-rose-"]:hover {
+    box-shadow: 0 7px 20px -5px rgba(244, 63, 94, 0.4), 0 0 0 1px rgba(251, 113, 133, 0.32);
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):not([aria-disabled="true"]):not(.divide-x > button)[class*="bg-indigo-"]:hover {
+    box-shadow: 0 7px 20px -5px rgba(99, 102, 241, 0.38), 0 0 0 1px rgba(129, 140, 248, 0.32);
+  }
+
+  /* Full-width / large row-style buttons inside lists should scale subtly so they never clip containers */
+  :where(button, [role="button"]).w-full:not(:disabled):not([aria-disabled="true"]):not([role="switch"]):not(.mc-nav-item):not([data-hover-static="true"]):hover {
+    scale: 1.009;
+    translate: 0 -1px;
+  }
+
+  /* 2. Centered floating input buttons (clear X, password eye): NEVER alter translate (-50% centering) */
+  :where(button, [role="button"]):not(:disabled):is([class*="-translate-y-1/2"], [class*="translate-x-1/2"]):hover {
+    scale: 1.14;
+    filter: brightness(1.08);
+  }
+
+  /* 3. Segmented divided toolbar clusters (Console Cluster 2 & 3) — lively inner pop, clipped cleanly */
+  .divide-x > button:not(:disabled):hover {
+    scale: 1.03;
+    filter: brightness(1.04);
+    box-shadow: inset 0 0 0 1px rgba(13, 148, 136, 0.22);
+    z-index: 2;
+    position: relative;
+  }
+  .dark .divide-x > button:not(:disabled):hover {
+    filter: brightness(1.16);
+    box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.26);
+  }
+
+  /* 4. Sliding pill segmented tabs (Logs | Chat, All | Error | Warn | Chat | Info, etc.) */
+  .relative:is(.inline-grid, .grid-cols-5) > button.relative.z-10:not(:disabled):hover {
+    scale: 1.045;
+  }
+
+  /* 5. Sidebar navigation buttons: subtle forward nudge + icon badge pop */
+  button.mc-nav-item:not(:disabled):hover {
+    translate: 2.5px 0;
+  }
+  button.mc-nav-item:not(:disabled):hover .mc-nav-icon {
+    scale: 1.1;
+    box-shadow: 0 4px 12px -4px rgba(13, 148, 136, 0.35);
+  }
+
+  /* 6. Toggle switches: soft lift, glowing border, and elastic thumb pop */
+  button[role="switch"]:not(:disabled):hover {
+    translate: 0 -1.5px;
+    scale: 1.008;
+    box-shadow: 0 6px 18px -6px rgba(13, 148, 136, 0.28);
+  }
+  .dark button[role="switch"]:not(:disabled):hover {
+    box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(45, 212, 191, 0.22);
+  }
+  button[role="switch"]:not(:disabled):hover .mc-toggle-thumb {
+    scale: 1.14;
+  }
+
+  /* 7. Projected 3D player label pills: keep exact translate3d position, light up border & glass */
+  button[data-hover-static="true"]:not(:disabled):hover {
+    border-color: rgba(45, 212, 191, 0.72) !important;
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.62), 0 0 16px rgba(45, 212, 191, 0.28) !important;
+    filter: brightness(1.1);
+  }
+
+  /* 8. Universal subtle icon pop + semantic micro-motions on cursor hover */
+  :where(button, a[href], [role="button"], [role="tab"], summary):not(:disabled):not([aria-disabled="true"]):hover svg:not(.animate-spin):not(.animate-pulse):not([data-heart-svg="true"]) {
+    scale: 1.13;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg:is(.lucide-refresh-cw, .lucide-rotate-cw):not(.animate-spin) {
+    rotate: 110deg;
+    scale: 1.12;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-rotate-ccw:not(.animate-spin) {
+    rotate: -95deg;
+    scale: 1.12;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg:is(.lucide-sun, .lucide-moon) {
+    rotate: 24deg;
+    scale: 1.18;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-plus {
+    rotate: 90deg;
+    scale: 1.16;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-x {
+    rotate: 90deg;
+    scale: 1.14;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-compass {
+    rotate: 28deg;
+    scale: 1.15;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg:is(.lucide-settings, .lucide-cog, .lucide-sliders-horizontal) {
+    rotate: 36deg;
+    scale: 1.14;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-arrow-up-down {
+    animation: mc-icon-bob-y 380ms var(--mc-spring-snappy);
+    scale: 1.16;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-arrow-up {
+    translate: 0 -2px;
+    scale: 1.13;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg:is(.lucide-arrow-down, .lucide-download, .lucide-hard-drive-download) {
+    translate: 0 1.5px;
+    scale: 1.13;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-maximize-2 {
+    scale: 1.2;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-minimize-2 {
+    scale: 0.9;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-play {
+    translate: 1.5px 0;
+    scale: 1.16;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-send {
+    translate: 2px -1.5px;
+    scale: 1.14;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg:is(.lucide-lock, .lucide-trash-2) {
+    rotate: -10deg;
+    scale: 1.14;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg:is(.lucide-copy, .lucide-save, .lucide-shield-check, .lucide-link-2) {
+    rotate: -6deg;
+    scale: 1.14;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-panel-left-close {
+    translate: -2px 0;
+    scale: 1.1;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg.lucide-panel-left-open {
+    translate: 2px 0;
+    scale: 1.1;
+  }
+
+  :where(button, a[href], [role="button"]):not(:disabled):hover svg[data-heart-svg="true"] {
+    scale: 1.14;
+  }
+}
+
+/* Crisp spring press detent across desktop & touch */
+:where(button, a[href], [role="button"], [role="tab"], summary):not(:disabled):not([aria-disabled="true"]):not([role="switch"]):not([data-hover-static="true"]):not([class*="-translate-y-1/2"]):not([class*="translate-x-1/2"]):active {
+  translate: 0 0.5px;
+  scale: 0.962;
+  transition-duration: 90ms;
+}
+
+:where(button, [role="button"]):not(:disabled):is([class*="-translate-y-1/2"], [class*="translate-x-1/2"]):active {
+  scale: 0.9;
+  transition-duration: 90ms;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}

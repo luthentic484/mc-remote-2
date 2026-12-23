@@ -864,7 +864,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                   <button
                     type="submit"
                     disabled={loading || lockoutRemainingSec > 0}
-                    className="flex-1 min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60"
+                    className="mc-btn-sheen flex-1 min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 disabled:opacity-60"
                   >
                     {loading ? (
                       <RefreshCw className="h-4 w-4 animate-spin" />
@@ -914,7 +914,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       type="button"
                       onClick={handleBiometricUnlock}
                       disabled={loading}
-                      className="min-h-[40px] flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-3.5 py-2 text-xs font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 transition-colors shrink-0 whitespace-nowrap shadow-xs"
+                      className="mc-btn-sheen min-h-[40px] flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-3.5 py-2 text-xs font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 shrink-0 whitespace-nowrap shadow-xs"
                     >
                       <Fingerprint className="h-4 w-4" />
                       <span>Passkey Sign-In</span>
@@ -1091,7 +1091,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                       idleLabel="Unlock & Sign In"
                       busyLabel="Decrypting & Verifying…"
                       doneLabel="Unlocked"
-                      className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60 shadow-sm shadow-teal-700/15"
+                      className="mc-btn-sheen w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 disabled:opacity-60 shadow-sm shadow-teal-700/15"
                     />
                   </form>
                 ) : (
@@ -1207,7 +1207,7 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     <button
                       type="submit"
                       disabled={loading || lockoutRemainingSec > 0}
-                      className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 active:scale-[0.99] transition-all disabled:opacity-60 shadow-sm shadow-teal-700/15"
+                      className="mc-btn-sheen w-full min-h-[46px] flex items-center justify-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-500 px-4 py-2.5 text-sm font-bold text-white dark:text-[#090d0c] hover:bg-teal-800 dark:hover:bg-teal-400 disabled:opacity-60 shadow-sm shadow-teal-700/15"
                     >
                       {loading ? (
                         <RefreshCw className="h-4 w-4 animate-spin" />

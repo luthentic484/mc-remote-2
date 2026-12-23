@@ -115,7 +115,7 @@ export class ErrorBoundary extends React.Component<
               <button
                 type="button"
                 onClick={this.handleRecover}
-                className="min-h-[42px] cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs font-bold text-white dark:text-[#0b0e0d] transition-colors"
+                className="mc-btn-sheen min-h-[42px] cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs font-bold text-white dark:text-[#0b0e0d]"
               >
                 <Link2 className="h-3.5 w-3.5" />
                 <span>Open Bridge Settings</span>

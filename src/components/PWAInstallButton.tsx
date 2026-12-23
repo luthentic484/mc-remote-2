@@ -80,7 +80,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[44px] rounded-xl bg-teal-700 dark:bg-teal-500 py-2.5 text-sm font-semibold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400 transition-colors"
+                className="mc-btn-sheen mt-5 w-full min-h-[44px] rounded-xl bg-teal-700 dark:bg-teal-500 py-2.5 text-sm font-semibold text-white dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400"
               >
                 Done
               </button>

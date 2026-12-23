@@ -45,7 +45,7 @@ export const SettingsLoadGate: React.FC<SettingsLoadGateProps> = ({
       <button
         type="button"
         onClick={onReload}
-        className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
+        className="mc-btn-sheen min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-teal-700 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
       >
         <RefreshCw className="h-4 w-4" />
         <span>Retry</span>

@@ -132,7 +132,7 @@ export const AutomationTab: React.FC<AutomationTabProps> = ({
             type="button"
             onClick={() => onSave(schedDraft)}
             disabled={saving}
-            className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] transition-colors disabled:opacity-50"
+            className="mc-btn-sheen min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-4 py-2 text-xs sm:text-sm font-bold text-white dark:text-[#0b0e0d] disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
             <span>{saving ? 'Saving Schedules...' : 'Save Schedules'}</span>

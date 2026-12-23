@@ -364,7 +364,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
             <button
               type="submit"
               disabled={!inspectInput.trim() || inspectorLoading}
-              className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-45 whitespace-nowrap"
+              className="mc-btn-sheen min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-45 whitespace-nowrap"
             >
               <Eye className="h-3.5 w-3.5" />
               <span>View</span>

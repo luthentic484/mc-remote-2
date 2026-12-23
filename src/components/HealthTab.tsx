@@ -379,7 +379,7 @@ export const HealthTab: React.FC<HealthTabProps> = ({
                   busyLabel="Scanning…"
                   doneLabel="Scan Ready"
                   onClick={() => onRefreshSpark(true)}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] transition-colors disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 dark:bg-amber-500 dark:hover:bg-amber-400 px-3.5 py-1.5 text-xs font-bold text-white dark:text-[#0b0e0d] disabled:opacity-50"
                 />
               )}
             </div>

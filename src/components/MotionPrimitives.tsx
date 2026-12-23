@@ -514,6 +514,7 @@ export const LiquidHeartButton: React.FC<LiquidHeartButtonProps> = ({
     >
       <svg
         viewBox="0 0 24 24"
+        data-heart-svg="true"
         className={`${iconSize} overflow-hidden ${active ? 'mc-heart-pop' : ''}`}
         aria-hidden="true"
       >

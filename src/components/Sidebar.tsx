@@ -223,7 +223,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     title={collapsed ? `${item.label} — ${item.subtitle}` : undefined}
                     aria-label={item.label}
                     aria-current={active ? 'page' : undefined}
-                    className={`relative z-10 flex items-center rounded-xl active:scale-[0.98] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                    className={`mc-nav-item relative z-10 flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                       collapsed
                         ? 'w-11 h-11 mx-auto justify-center px-0'
                         : 'w-full h-[48px] justify-between gap-2.5 px-2.5 py-2'
@@ -235,7 +235,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all duration-200 mc-spring-transition ${
+                        className={`mc-nav-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${
                           active
                             ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d] scale-100'
                             : 'text-[#525c57] dark:text-[#8ea198] scale-95'

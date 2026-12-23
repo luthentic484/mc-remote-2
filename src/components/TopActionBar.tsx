@@ -378,7 +378,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   onClick={() => onAction('start')}
                   disabled={busyAction !== null}
                   title={javaOnline ? 'Server is already online' : 'Start Server'}
-                  className={`min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50 ${
+                  className={`mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap disabled:opacity-50 ${
                     javaOnline
                       ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-transparent text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1a221f]'
                       : 'bg-emerald-700 dark:bg-emerald-500 text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 font-bold'
@@ -393,7 +393,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   strength={3}
                   onClick={() => onAction('restart')}
                   disabled={busyAction !== null}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 whitespace-nowrap disabled:opacity-50"
                 >
                   <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
                   <span>Restart</span>
@@ -403,7 +403,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   type="button"
                   onClick={() => onAction('stop')}
                   disabled={busyAction !== null}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 whitespace-nowrap disabled:opacity-50"
                 >
                   <Square className="h-3.5 w-3.5 shrink-0" />
                   <span>Stop</span>
@@ -414,7 +414,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   strength={3}
                   onClick={() => onAction('backup')}
                   disabled={busyAction !== null}
-                  className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 whitespace-nowrap disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5 shrink-0" />
                   <span>Save</span>

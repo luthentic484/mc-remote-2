@@ -1932,6 +1932,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                   else labelElsRef.current.delete(pl.name);
                 }}
                 type="button"
+                data-hover-static="true"
                 onClick={(e) => {
                   e.stopPropagation();
                   onSelectPlayer(pl);
@@ -1941,7 +1942,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                   transform: 'translate3d(-999px, -999px, 0)',
                   willChange: 'transform, opacity',
                 }}
-                className="group absolute top-0 left-0 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#090f0d]/82 hover:bg-[#0f1b17]/95 backdrop-blur-md px-2 py-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)] transition-[background-color,border-color] duration-150 cursor-pointer whitespace-nowrap"
+                className="group absolute top-0 left-0 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#090f0d]/82 hover:bg-[#0f1b17]/95 backdrop-blur-md px-2 py-1 shadow-[0_6px_20px_rgba(0,0,0,0.45)] transition-[background-color,border-color,box-shadow,filter] duration-150 cursor-pointer whitespace-nowrap"
               >
                 <span
                   className="relative h-4 w-4 rounded-sm overflow-hidden shrink-0 border border-white/20 flex items-center justify-center text-[8px] font-bold text-[#090d0c]"

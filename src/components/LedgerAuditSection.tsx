@@ -135,7 +135,7 @@ export const LedgerAuditSection: React.FC<LedgerAuditSectionProps> = ({
           <button
             type="submit"
             disabled={loading}
-            className="min-h-[40px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
+            className="mc-btn-sheen min-h-[40px] rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 px-4 py-2 text-xs font-bold text-white"
           >
             Search
           </button>
