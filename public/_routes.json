@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "include": [
-    "/api/auth/*",
-    "/auth/callback",
-    "/auth/callback/"
-  ],
-  "exclude": []
-}
