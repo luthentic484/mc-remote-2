@@ -686,11 +686,12 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 )}
 
                 <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] leading-snug">
-                  You can update your Minecraft name anytime from your profile menu or using <code className="font-mono font-semibold">/mcname</code> in Discord.
+                  You can update your Minecraft name anytime from your profile menu or using{' '}
+                  <code className="font-mono font-semibold whitespace-nowrap">/mcname</code> in Discord.
                 </p>
               </div>
 
-              {error && (
+              {error && !showPasswordLogin && (
                 <div
                   role="alert"
                   className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
@@ -745,12 +746,18 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
 
           {/* Optional collapsible password form (legacy login or local preview signup) */}
           {showPasswordLogin && (
-            <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
-              {/* Edition Toggle */}
-              <div className="space-y-1.5">
-                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-                  Minecraft Edition
-                </span>
+            <form
+              onSubmit={handlePasswordSubmit}
+              className="space-y-3 pt-3 border-t border-[#e2e5df] dark:border-[#232c28]"
+            >
+              {/* Edition & IGN are already shown above in Create Account mode — never duplicate them */}
+              {mode === 'login' && (
+                <>
+                  {/* Edition Toggle */}
+                  <div className="space-y-1.5">
+                    <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                      Minecraft Edition
+                    </span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
@@ -811,33 +818,9 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                   placeholder={edition === 'bedrock' ? 'YourGamertag (no dot)' : 'YourJavaName'}
                   className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm font-mono text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
                 />
-                {mode === 'register' && username.trim().length >= 3 && (
-                  <div className="text-[11px] flex items-center gap-1.5 min-h-[16px]">
-                    {playerCheck.alreadyRegistered ? (
-                      <>
-                        <AlertCircle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                        <span className="text-amber-700 dark:text-amber-300">
-                          Already registered — switch to Sign In.
-                        </span>
-                      </>
-                    ) : playerCheck.joinedServer ? (
-                      <>
-                        <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-emerald-700 dark:text-emerald-300">
-                          Found on server as <span className="font-mono font-semibold">{playerCheck.matchedName}</span>
-                        </span>
-                      </>
-                    ) : playerCheck.rosterLoaded ? (
-                      <>
-                        <AlertCircle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
-                        <span className="text-rose-700 dark:text-rose-300">
-                          Not found in synced server roster — join the world once first.
-                        </span>
-                      </>
-                    ) : null}
-                  </div>
-                )}
               </div>
+                </>
+              )}
 
               {/* Manual Discord ID */}
               <div className="space-y-1.5">
