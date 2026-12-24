@@ -14,6 +14,7 @@ import {
 import type {
   ActionName,
   ActiveConnection,
+  AdminNotification,
   AuthUserProfile,
   BackupInspectionBundle,
   LedgerResponse,
@@ -33,13 +34,20 @@ import type {
   SparkReport,
   TabId,
 } from './types/server';
-import { LEDGER_WINDOW_MINUTES } from './utils/authValidation';
 import {
+  LEDGER_WINDOW_MINUTES,
+  normalizeMinecraftUsername,
+  type MinecraftEdition,
+} from './utils/authValidation';
+import {
+  fetchAdminNotifications,
   fetchCloudAuthStatus,
   fetchCloudBridgeConnection,
   fetchCloudPublicServerInfo,
   logoutCloudSession,
+  markAdminNotificationsRead,
   syncCloudServerMetadata,
+  updateCloudProfile,
   type CloudAuthStatus,
 } from './utils/cloudAuthClient';
 import {
@@ -139,7 +147,10 @@ import { BackupInspectorModal } from './components/BackupInspectorModal';
 import { AuthPortalModal } from './components/AuthPortalModal';
 import { ServerLandingPage } from './components/ServerLandingPage';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { UserProfileMenu } from './components/UserProfileMenu';
+import { LinkIgnBanner } from './components/LinkIgnBanner';
 import { buildPaletteCommands, type PaletteCommand } from './utils/commandPalette';
+import { getVisibleNavItems } from './utils/navConfig';
 
 export default function App() {
   const isBrowserOnline = useOnlineStatus();
@@ -230,6 +241,9 @@ export default function App() {
   const [publicInfo, setPublicInfo] = useState<PublicServerInfoResponse>(() =>
     getLocalPublicServerInfo(Boolean(loadSavedBridgeMeta()?.gistId)),
   );
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
+  const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [ignBannerDismissed, setIgnBannerDismissed] = useState(false);
 
   // Per-Backup Archive Inspector Modal state (3rd button on every snapshot row)
   const [backupInspectorOpen, setBackupInspectorOpen] = useState(false);
@@ -804,6 +818,9 @@ export default function App() {
         clearLocalSession();
       }
       setAuthUser(null);
+      setAdminNotifications([]);
+      setUnreadNotifCount(0);
+      setIgnBannerDismissed(false);
     }
   };
 
@@ -1460,8 +1477,163 @@ export default function App() {
   const activeState: ServerState | null =
     connection ? (connection.mode === 'demo' ? demoStore.state : realState) : null;
 
+  const visibleTabIds = getVisibleNavItems(activeState?.role).map((t) => t.id);
+
   const activeOverview =
     connection?.mode === 'demo' ? getDemoPlayersOverview(demoStore) : realPlayersOverview;
+
+  const refreshAdminNotifications = useCallback(async () => {
+    if (cloudStatus?.backend !== 'cloudflare' || authUser?.role !== 'admin') return;
+    const res = await fetchAdminNotifications();
+    if (res) {
+      setAdminNotifications(res.notifications);
+      setUnreadNotifCount(res.unreadCount);
+    }
+  }, [cloudStatus?.backend, authUser?.role]);
+
+  useEffect(() => {
+    if (cloudStatus?.backend !== 'cloudflare' || authUser?.role !== 'admin') return;
+    void refreshAdminNotifications();
+    const id = window.setInterval(() => {
+      void refreshAdminNotifications();
+    }, 60000);
+    return () => window.clearInterval(id);
+  }, [cloudStatus?.backend, authUser?.role, refreshAdminNotifications]);
+
+  // If a viewer ever lands on an admin-only tab (e.g. demo role toggle), move them safely away
+  useEffect(() => {
+    if (activeState?.role === 'viewer' && activeTab === 'backups') {
+      setActiveTab('console');
+    }
+  }, [activeState?.role, activeTab]);
+
+  const handleMarkNotificationsRead = useCallback(async () => {
+    const ok = await markAdminNotificationsRead();
+    if (ok) {
+      setAdminNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      setUnreadNotifCount(0);
+    }
+  }, []);
+
+  const handleUpdateProfile = useCallback(
+    async (input: {
+      edition: MinecraftEdition;
+      username: string;
+    }): Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string }> => {
+      if (cloudStatus?.backend === 'cloudflare') {
+        const res = await updateCloudProfile(input);
+        if (res.ok) {
+          setAuthUser(res.user);
+          setIgnBannerDismissed(false);
+          setCloudStatus((prev) => (prev ? { ...prev, user: res.user } : prev));
+          showNotice(`Minecraft name synced as ${res.user.inGameName}`, '#10b981');
+          if (res.user.role === 'admin') {
+            void refreshAdminNotifications();
+          }
+        }
+        return res;
+      }
+      // Local preview fallback
+      const norm = normalizeMinecraftUsername(input.username, input.edition);
+      if (!norm.ok) return { ok: false, error: norm.error };
+      if (!authUser) return { ok: false, error: 'Sign in first.' };
+      const updated: AuthUserProfile = {
+        ...authUser,
+        edition: input.edition,
+        inGameName: norm.value.serverName,
+        ignLinked: true,
+      };
+      setAuthUser(updated);
+      setIgnBannerDismissed(false);
+      showNotice(`Minecraft name updated to ${updated.inGameName}`, '#10b981');
+      return { ok: true, user: updated };
+    },
+    [cloudStatus?.backend, authUser, refreshAdminNotifications, showNotice],
+  );
+
+  const enterWorkspaceForUser = useCallback(
+    (user: AuthUserProfile) => {
+      setAuthUser(user);
+      setAuthModalOpen(false);
+      setIgnBannerDismissed(false);
+      if (cloudStatus?.backend === 'cloudflare') {
+        setCloudStatus((prev) => (prev ? { ...prev, authenticated: true, user, pendingDiscord: null } : prev));
+        void fetchCloudBridgeConnection().then((bridge) => {
+          if (bridge && bridge.configured && bridge.mode === 'direct') {
+            pollingPausedRef.current = false;
+            setConnection({
+              mode: 'real',
+              apiUrl: bridge.apiUrl,
+              token: bridge.token,
+            });
+            setActiveTab('home');
+            showNotice(
+              user.ignLinked === false
+                ? 'Signed in with Discord! Link your Minecraft name above.'
+                : `Welcome ${user.inGameName}! Connected to live server.`,
+              '#10b981',
+            );
+            return;
+          }
+          const init = createInitialDemoStore();
+          setDemoStore({
+            ...init,
+            state: {
+              ...init.state,
+              role: user.role === 'admin' ? 'admin' : 'viewer',
+            },
+          });
+          setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+          setActiveTab('home');
+          showNotice(
+            user.ignLinked === false
+              ? 'Signed in with Discord! Link your Minecraft name above.'
+              : user.role === 'admin'
+                ? `Welcome ${user.inGameName}! Link your live bridge anytime in Server Settings.`
+                : `Welcome back, ${user.inGameName}!`,
+            '#10b981',
+          );
+        });
+        return;
+      }
+      // Static preview fallback: enter Server Overview cleanly
+      const init = createInitialDemoStore();
+      setDemoStore({
+        ...init,
+        state: {
+          ...init.state,
+          role: user.role === 'admin' ? 'admin' : 'viewer',
+        },
+      });
+      setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+      setActiveTab('home');
+      showNotice(
+        user.role === 'admin'
+          ? `Welcome ${user.inGameName}! Open Bridge Settings anytime to link your live server.`
+          : `Welcome back, ${user.inGameName}!`,
+        '#10b981',
+      );
+    },
+    [cloudStatus?.backend, showNotice],
+  );
+
+  const renderProfileMenu = (compact = false) =>
+    authUser ? (
+      <UserProfileMenu
+        user={authUser}
+        isCloud={cloudStatus?.backend === 'cloudflare'}
+        notifications={adminNotifications}
+        unreadCount={unreadNotifCount}
+        onRefreshNotifications={() => void refreshAdminNotifications()}
+        onMarkNotificationsRead={() => void handleMarkNotificationsRead()}
+        onUpdateProfile={handleUpdateProfile}
+        onOpenHome={
+          connection && activeTab !== 'home' ? () => selectTab('home') : undefined
+        }
+        onSignOut={handleLockToPortal}
+        compact={compact}
+      />
+    ) : null;
 
   const paletteCommands: PaletteCommand[] = activeState
     ? buildPaletteCommands({
@@ -1547,6 +1719,8 @@ export default function App() {
             setBridgeError(null);
             setShowBridgeModal(true);
           }}
+          onEnterConsole={authUser ? () => enterWorkspaceForUser(authUser) : undefined}
+          profileMenuSlot={renderProfileMenu()}
         />
       )}
 
@@ -1556,60 +1730,7 @@ export default function App() {
         initialMode={authModalMode}
         cloudStatus={cloudStatus}
         onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={(user) => {
-          setAuthUser(user);
-          setAuthModalOpen(false);
-          if (cloudStatus?.backend === 'cloudflare') {
-            setCloudStatus((prev) => (prev ? { ...prev, authenticated: true, user, pendingDiscord: null } : prev));
-            void fetchCloudBridgeConnection().then((bridge) => {
-              if (bridge && bridge.configured && bridge.mode === 'direct') {
-                pollingPausedRef.current = false;
-                setConnection({
-                  mode: 'real',
-                  apiUrl: bridge.apiUrl,
-                  token: bridge.token,
-                });
-                setActiveTab('home');
-                showNotice(`Welcome ${user.inGameName}! Connected to live server.`, '#10b981');
-                return;
-              }
-              const init = createInitialDemoStore();
-              setDemoStore({
-                ...init,
-                state: {
-                  ...init.state,
-                  role: user.role === 'admin' ? 'admin' : 'viewer',
-                },
-              });
-              setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-              setActiveTab('home');
-              showNotice(
-                user.role === 'admin'
-                  ? `Welcome ${user.inGameName}! Link your live bridge anytime in Server Settings.`
-                  : `Welcome back, ${user.inGameName}!`,
-                '#10b981',
-              );
-            });
-            return;
-          }
-          // Static preview fallback: enter Server Overview cleanly
-          const init = createInitialDemoStore();
-          setDemoStore({
-            ...init,
-            state: {
-              ...init.state,
-              role: user.role === 'admin' ? 'admin' : 'viewer',
-            },
-          });
-          setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-          setActiveTab('home');
-          showNotice(
-            user.role === 'admin'
-              ? `Welcome ${user.inGameName}! Open Bridge Settings anytime to link your live server.`
-              : `Welcome back, ${user.inGameName}!`,
-            '#10b981',
-          );
-        }}
+        onAuthenticated={enterWorkspaceForUser}
         onOpenOwnerBridge={() => {
           setAuthModalOpen(false);
           setBridgeError(null);
@@ -1756,8 +1877,8 @@ export default function App() {
             deltaX: dx,
             velocityX: st.velX,
             viewportWidth: vw,
-            canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
-            canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
+            canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev', visibleTabIds)),
+            canGoNext: Boolean(getAdjacentTab(activeTab, 'next', visibleTabIds)),
           });
           setTabSwipeDrag({
             offsetX: res.offsetX,
@@ -1786,12 +1907,12 @@ export default function App() {
               deltaX: dx,
               velocityX: st.velX,
               viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 390,
-              canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
-              canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
+              canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev', visibleTabIds)),
+              canGoNext: Boolean(getAdjacentTab(activeTab, 'next', visibleTabIds)),
             });
             setTabSwipeDrag(null);
             if (res.snap) {
-              const nextTab = getAdjacentTab(activeTab, res.snap);
+              const nextTab = getAdjacentTab(activeTab, res.snap, visibleTabIds);
               if (nextTab) selectTab(nextTab);
             }
           }
@@ -1807,11 +1928,11 @@ export default function App() {
               deltaX: dx,
               velocityX: st.velX,
               viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 390,
-              canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev')),
-              canGoNext: Boolean(getAdjacentTab(activeTab, 'next')),
+              canGoPrev: Boolean(getAdjacentTab(activeTab, 'prev', visibleTabIds)),
+              canGoNext: Boolean(getAdjacentTab(activeTab, 'next', visibleTabIds)),
             });
             if (res.snap) {
-              const nextTab = getAdjacentTab(activeTab, res.snap);
+              const nextTab = getAdjacentTab(activeTab, res.snap, visibleTabIds);
               if (nextTab) selectTab(nextTab);
             }
           }
@@ -1843,6 +1964,7 @@ export default function App() {
               setShowBridgeModal(true);
             }}
             onLockConsole={handleLockToPortal}
+            profileMenu={renderProfileMenu(true)}
             onOpenPalette={(rect) => {
               setPaletteOrigin(
                 rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
@@ -1852,9 +1974,16 @@ export default function App() {
           />
         )}
 
+        {/* Always-visible top-right profile bar when viewing Server Overview inside workspace */}
+        {activeState && activeTab === 'home' && authUser && (
+          <div className="sticky top-0 z-30 flex items-center justify-end gap-2 px-3 sm:px-5 h-12 bg-[#f4f5f2]/90 dark:bg-[#0b0e0d]/90 backdrop-blur-md border-b border-[#e2e5df]/70 dark:border-[#232c28]/70 shrink-0">
+            {renderProfileMenu()}
+          </div>
+        )}
+
         {/* Phone Horizontal Swipe Peek Pill Indicator */}
         {tabSwipeDrag && tabSwipeDrag.dir && tabSwipeDrag.progress > 0.14 && (() => {
-          const targetTab = getAdjacentTab(activeTab, tabSwipeDrag.dir);
+          const targetTab = getAdjacentTab(activeTab, tabSwipeDrag.dir, visibleTabIds);
           if (!targetTab) return null;
           const isPrev = tabSwipeDrag.dir === 'prev';
           const ready = tabSwipeDrag.progress >= 1;
@@ -1891,6 +2020,15 @@ export default function App() {
           </div>
         )}
 
+        {/* Prompt Discord-synced users to link their Minecraft in-game name if not yet set */}
+        {authUser && authUser.ignLinked === false && !ignBannerDismissed && (
+          <LinkIgnBanner
+            user={authUser}
+            onSave={handleUpdateProfile}
+            onDismiss={() => setIgnBannerDismissed(true)}
+          />
+        )}
+
         {/* Read-Only Friend Mode Banner & Demo Role Toggle */}
         {activeState?.role === 'viewer' && (
           <div
@@ -1900,7 +2038,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               <Eye className="h-4 w-4 shrink-0 text-sky-700 dark:text-sky-300" />
               <span className="font-semibold">
-                Read-Only Friend Mode — View status, TPS, players, inventory &amp; world map. Admin controls are locked.
+                Member View — View status, TPS, players, inventory &amp; world map.
               </span>
             </div>
             {connection.mode === 'demo' && (
@@ -2437,7 +2575,7 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'backups' && (
+              {activeState.role !== 'viewer' && activeTab === 'backups' && (
                 <BackupsTab
                   state={activeState}
                   snapshots={connection.mode === 'demo' ? demoStore.snapshots : realSnapshots}
@@ -2468,6 +2606,7 @@ export default function App() {
         <MobileNav
           activeTab={activeTab}
           onSelectTab={selectTab}
+          role={activeState.role}
         />
       )}
 

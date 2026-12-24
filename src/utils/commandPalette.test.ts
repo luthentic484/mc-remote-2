@@ -29,12 +29,17 @@ const viewerCtx: PaletteContext = {
 };
 
 describe('commandPalette', () => {
-  it('excludes admin server controls and quick console commands for viewer role', () => {
+  it('omits admin tabs, sub-tabs, server controls, and bridge settings for viewer role', () => {
     const cmds = buildPaletteCommands(viewerCtx);
     assert.equal(cmds.some((c) => c.category === 'action'), false);
     assert.equal(cmds.some((c) => c.category === 'command'), false);
     assert.equal(cmds.some((c) => c.id === 'ws-relink'), false);
-    assert.equal(cmds.find((c) => c.id === 'nav-backups')?.disabled, true);
+    assert.equal(cmds.some((c) => c.id === 'ws-bridge'), false);
+    assert.equal(cmds.some((c) => c.id === 'nav-backups'), false);
+    assert.equal(cmds.some((c) => c.id === 'nav-server-world'), false);
+    assert.equal(cmds.some((c) => c.id === 'nav-server-runtime'), false);
+    assert.equal(cmds.some((c) => c.id === 'nav-server-schedules'), false);
+    assert.equal(cmds.some((c) => c.id === 'nav-server-discord'), false);
     assert.equal(cmds.find((c) => c.id === 'ws-theme')?.title, 'Switch to Dark Mode');
   });
 

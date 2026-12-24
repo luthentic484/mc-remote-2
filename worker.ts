@@ -1,3 +1,4 @@
+import { onRequestGet as adminNotificationsGet, onRequestPost as adminNotificationsPost } from './functions/api/admin/notifications';
 import { onRequestPost as adminSyncPost } from './functions/api/admin/sync-server';
 import { onRequestGet as discordCallbackGet } from './functions/api/auth/discord/callback';
 import { onRequestGet as discordPendingGet } from './functions/api/auth/discord/pending';
@@ -5,8 +6,10 @@ import { onRequestGet as discordUrlGet } from './functions/api/auth/discord/url'
 import { onRequestPost as loginPost } from './functions/api/auth/login';
 import { onRequestPost as logoutPost } from './functions/api/auth/logout';
 import { onRequestGet as playerCheckGet } from './functions/api/auth/player-check';
+import { onRequestPost as profilePost } from './functions/api/auth/profile';
 import { onRequestPost as registerPost } from './functions/api/auth/register';
 import { onRequestGet as authStatusGet } from './functions/api/auth/status';
+import { onRequestPost as botChangeUsernamePost } from './functions/api/bot/change-username';
 import { onRequestGet as bridgeConnectGet } from './functions/api/bridge/connect';
 import { onRequestGet as healthGet } from './functions/api/health';
 import { onRequestGet as publicServerInfoGet } from './functions/api/public/server-info';
@@ -29,7 +32,10 @@ const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
   '/api/auth/register': { POST: registerPost },
   '/api/auth/login': { POST: loginPost },
   '/api/auth/logout': { POST: logoutPost },
+  '/api/auth/profile': { POST: profilePost },
   '/api/admin/sync-server': { POST: adminSyncPost },
+  '/api/admin/notifications': { GET: adminNotificationsGet, POST: adminNotificationsPost },
+  '/api/bot/change-username': { POST: botChangeUsernamePost },
   '/api/bridge/connect': { GET: bridgeConnectGet },
 };
 

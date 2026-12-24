@@ -2,12 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
   Eye,
   EyeOff,
   Gamepad2,
   Loader2,
   LogIn,
-  ShieldCheck,
   Smartphone,
   UserPlus,
   X,
@@ -21,12 +21,10 @@ import {
 } from '../utils/authValidation';
 import {
   checkCloudPlayerEligibility,
+  fetchCloudAuthStatus,
   fetchDiscordAuthUrl,
-  fetchPendingDiscord,
   loginCloudAccount,
-  registerCloudAccount,
   type CloudAuthStatus,
-  type PendingDiscordProfile,
 } from '../utils/cloudAuthClient';
 import {
   checkLocalPlayerEligibility,
@@ -67,14 +65,12 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordLogin, setShowPasswordLogin] = useState(false);
 
-  const [verifiedDiscord, setVerifiedDiscord] = useState<PendingDiscordProfile | null>(
-    cloudStatus?.pendingDiscord ?? null,
-  );
   const [discordLoading, setDiscordLoading] = useState(false);
   const popupRef = useRef<Window | null>(null);
   const popupPollRef = useRef<number | null>(null);
-  const popupPurposeRef = useRef<'verify' | 'login'>('verify');
+  const finishingRef = useRef(false);
 
   const [playerCheck, setPlayerCheck] = useState<{
     rosterLoaded?: boolean;
@@ -98,15 +94,14 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   useEffect(() => {
     setMode(initialMode);
     setError(null);
-    if (open && cloudStatus?.pendingDiscord) {
-      setVerifiedDiscord(cloudStatus.pendingDiscord);
-    }
-  }, [initialMode, open, cloudStatus?.pendingDiscord]);
+    setShowPasswordLogin(false);
+  }, [initialMode, open]);
 
   useEffect(() => {
     if (!open) {
       stopPopupPoll();
       setDiscordLoading(false);
+      finishingRef.current = false;
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,29 +112,29 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   }, [open, onClose, stopPopupPoll]);
 
   const finishDiscordVerification = useCallback(async () => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
     stopPopupPoll();
-    const pending = await fetchPendingDiscord();
-    if (!pending) {
-      setDiscordLoading(false);
-      return;
-    }
-    setVerifiedDiscord(pending);
-    setDiscordId(pending.discordId);
-    if (popupPurposeRef.current === 'login') {
+    try {
+      const status = await fetchCloudAuthStatus();
+      if (status?.authenticated && status.user) {
+        setDiscordLoading(false);
+        setError(null);
+        onAuthenticated(status.user);
+        return;
+      }
+      // Fallback for legacy pending cookie flow
       const loginRes = await loginCloudAccount({ mode: 'discord' });
       setDiscordLoading(false);
       if (loginRes.ok) {
+        setError(null);
         onAuthenticated(loginRes.user);
         return;
       }
-      if (loginRes.needsRegistration) {
-        setMode('register');
-      }
-      setError(loginRes.error);
-      return;
+      setError(loginRes.error || 'Discord sign-in was cancelled or did not complete.');
+    } finally {
+      finishingRef.current = false;
     }
-    setDiscordLoading(false);
-    setError(null);
   }, [onAuthenticated, stopPopupPoll]);
 
   useEffect(() => {
@@ -188,17 +183,20 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     ? normalizeMinecraftUsername(username, edition)
     : null;
 
-  const startDiscordPopup = async (purpose: 'verify' | 'login') => {
+  const startDiscordPopup = async (pendingProfile?: {
+    edition: MinecraftEdition;
+    username: string;
+  }) => {
     setError(null);
     if (!discordReady) {
       setError(
-        'Discord OAuth or D1 database is not configured yet on Cloudflare Pages. Add DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and the DB binding first.',
+        'Discord OAuth or D1 database is not configured yet on Cloudflare. Add DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and the DB binding first.',
       );
       return;
     }
-    popupPurposeRef.current = purpose;
+    finishingRef.current = false;
     setDiscordLoading(true);
-    const res = await fetchDiscordAuthUrl();
+    const res = await fetchDiscordAuthUrl(pendingProfile);
     if (!res.ok) {
       setDiscordLoading(false);
       setError(res.error);
@@ -219,7 +217,25 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     }, 500);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleCloudRegisterWithDiscord = () => {
+    setError(null);
+    const norm = normalizeMinecraftUsername(username, edition);
+    if (!norm.ok) {
+      setError(norm.error);
+      return;
+    }
+    if (playerCheck.alreadyRegistered) {
+      setError('That Minecraft username is already synced. Switch to Sign In and press Continue with Discord.');
+      return;
+    }
+    if (playerCheck.rosterLoaded && !playerCheck.joinedServer) {
+      setError('That username was not found in the synced server roster. Join the world once first.');
+      return;
+    }
+    void startDiscordPopup({ edition, username: norm.value.inputName });
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -239,30 +255,6 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
         setError('Passwords do not match.');
         return;
       }
-
-      if (isCloud) {
-        if (!verifiedDiscord) {
-          setError('Click "Verify with Discord" first to confirm ownership of your Discord account.');
-          return;
-        }
-        setSubmitting(true);
-        try {
-          const result = await registerCloudAccount({
-            edition,
-            username: norm.value.inputName,
-            password,
-          });
-          if (!result.ok) {
-            setError(result.error);
-            return;
-          }
-          onAuthenticated(result.user);
-        } finally {
-          setSubmitting(false);
-        }
-        return;
-      }
-
       const idCheck = validateDiscordId(discordId);
       if (!idCheck.ok) {
         setError(idCheck.error);
@@ -345,11 +337,11 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
             />
             <div className="min-w-0">
               <h2 className="text-base font-extrabold text-[#141816] dark:text-white truncate">
-                {mode === 'login' ? 'Player Sign In' : 'Create Player Account'}
+                {mode === 'login' ? 'Player Sign In' : 'Sync Player Account'}
               </h2>
               <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
                 {isCloud
-                  ? 'Verified Discord + Minecraft username + password'
+                  ? 'One-click Discord login synced to your Minecraft IGN'
                   : 'Minecraft username + Discord ID + password'}
               </p>
             </div>
@@ -399,14 +391,18 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
             </button>
           </div>
 
-          {/* One-click Discord Sign In when running on Cloudflare Pages */}
+          {/* CLOUD: Instant Discord Sign In */}
           {isCloud && mode === 'login' && (
-            <>
+            <div className="space-y-3">
+              <p className="text-xs leading-relaxed text-[#525c57] dark:text-[#94a39c]">
+                Press Authorize in Discord and you&rsquo;ll be signed straight in. First-time players can switch to <span className="font-semibold text-[#141816] dark:text-white">Create Account</span> to link their Minecraft name first, or link it right after signing in.
+              </p>
+
               <button
                 type="button"
                 disabled={discordLoading}
-                onClick={() => void startDiscordPopup('login')}
-                className="mc-btn-sheen w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-sm font-bold shadow-sm disabled:opacity-60"
+                onClick={() => void startDiscordPopup()}
+                className="mc-btn-sheen w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-sm font-bold shadow-sm disabled:opacity-60"
               >
                 {discordLoading ? (
                   <>
@@ -420,176 +416,269 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                   </>
                 )}
               </button>
-              <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-wider text-[#7a847e]">
-                <span className="h-px flex-1 bg-[#e2e5df] dark:bg-[#232c28]" />
-                <span>or password</span>
-                <span className="h-px flex-1 bg-[#e2e5df] dark:bg-[#232c28]" />
-              </div>
-            </>
+
+              {error && !showPasswordLogin && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordLogin((v) => !v);
+                  setError(null);
+                }}
+                className="w-full flex items-center justify-center gap-1 pt-1 text-[11px] font-semibold text-[#7a847e] hover:text-[#141816] dark:hover:text-white transition-colors"
+              >
+                <span>{showPasswordLogin ? 'Hide password login' : 'Legacy password login'}</span>
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                    showPasswordLogin ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+            </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
-            {/* Edition Toggle */}
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-                Minecraft Edition
-              </span>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEdition('java');
-                    setError(null);
-                  }}
-                  className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
-                    edition === 'java'
-                      ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200'
-                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] text-[#525c57] dark:text-[#94a39c]'
-                  }`}
-                >
-                  <Gamepad2 className="h-3.5 w-3.5" />
-                  <span>Java Edition</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEdition('bedrock');
-                    setUsername((prev) => prev.replace(/^\.+/, ''));
-                    setError(null);
-                  }}
-                  className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
-                    edition === 'bedrock'
-                      ? 'border-sky-600/50 dark:border-sky-400/50 bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
-                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] text-[#525c57] dark:text-[#94a39c]'
-                  }`}
-                >
-                  <Smartphone className="h-3.5 w-3.5" />
-                  <span>Bedrock Edition</span>
-                </button>
-              </div>
-            </div>
-
-            {/* In-Game Username */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="auth-mc-username"
-                className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
-              >
-                <span>In-Game Username</span>
-                {edition === 'bedrock' && (
-                  <span className="text-[10.5px] normal-case font-semibold text-sky-700 dark:text-sky-300">
-                    Without the leading &ldquo;.&rdquo;
-                  </span>
-                )}
-              </label>
-              <input
-                id="auth-mc-username"
-                type="text"
-                autoComplete="username"
-                value={username}
-                onChange={(e) => {
-                  const next = e.target.value;
-                  setUsername(edition === 'bedrock' ? next.replace(/^\.+/, '') : next);
-                }}
-                placeholder={edition === 'bedrock' ? 'YourGamertag (no dot)' : 'YourJavaName'}
-                className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm font-mono text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
-              />
-              {edition === 'bedrock' && (
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#525c57] dark:text-[#94a39c]">
-                  <span>Enter without Floodgate&rsquo;s automatic dot prefix.</span>
-                  {normalizedPreview?.ok && (
-                    <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">
-                      Matched as {normalizedPreview.value.serverName}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {mode === 'register' && username.trim().length >= 3 && (
-                <div className="text-[11px] flex items-center gap-1.5 min-h-[16px]">
-                  {playerCheck.alreadyRegistered ? (
-                    <>
-                      <AlertCircle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
-                      <span className="text-amber-700 dark:text-amber-300">
-                        Already registered — switch to Sign In.
-                      </span>
-                    </>
-                  ) : playerCheck.joinedServer ? (
-                    <>
-                      <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-                      <span className="text-emerald-700 dark:text-emerald-300">
-                        Found on server as <span className="font-mono font-semibold">{playerCheck.matchedName}</span>
-                      </span>
-                    </>
-                  ) : playerCheck.rosterLoaded ? (
-                    <>
-                      <AlertCircle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
-                      <span className="text-rose-700 dark:text-rose-300">
-                        Not found in synced server roster — join the world once first.
-                      </span>
-                    </>
-                  ) : null}
-                </div>
-              )}
-            </div>
-
-            {/* Discord Ownership Verification (Cloudflare OAuth) OR Manual ID (Login / Local Preview) */}
-            {isCloud && mode === 'register' ? (
+          {/* CLOUD: Create Account = Edition + IGN + Sync with Discord (auto-logs in!) */}
+          {isCloud && mode === 'register' && (
+            <div className="space-y-3.5">
+              {/* Edition Toggle */}
               <div className="space-y-1.5">
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
-                  Discord Verification
+                  Minecraft Edition
                 </span>
-                {verifiedDiscord ? (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/12 px-3 py-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      {verifiedDiscord.discordAvatar ? (
-                        <img
-                          src={verifiedDiscord.discordAvatar}
-                          alt=""
-                          className="h-7 w-7 rounded-full shrink-0 border border-black/10 dark:border-white/10"
-                        />
-                      ) : (
-                        <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                      )}
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200 truncate">
-                          {verifiedDiscord.discordUsername}
-                        </p>
-                        <p className="text-[10.5px] font-mono text-emerald-700 dark:text-emerald-300 truncate">
-                          ID: {verifiedDiscord.discordId}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void startDiscordPopup('verify')}
-                      className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 underline shrink-0"
-                    >
-                      Change
-                    </button>
-                  </div>
-                ) : (
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={discordLoading}
-                    onClick={() => void startDiscordPopup('verify')}
-                    className="mc-btn-sheen w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-xs font-bold shadow-sm disabled:opacity-60"
+                    onClick={() => {
+                      setEdition('java');
+                      setError(null);
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
+                      edition === 'java'
+                        ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200'
+                        : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] text-[#525c57] dark:text-[#94a39c]'
+                    }`}
                   >
-                    {discordLoading ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Waiting for Discord…</span>
-                      </>
-                    ) : (
-                      <>
-                        <DiscordIcon className="h-4 w-4" />
-                        <span>Verify with Discord</span>
-                      </>
-                    )}
+                    <Gamepad2 className="h-3.5 w-3.5" />
+                    <span>Java Edition</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEdition('bedrock');
+                      setUsername((prev) => prev.replace(/^\.+/, ''));
+                      setError(null);
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
+                      edition === 'bedrock'
+                        ? 'border-sky-600/50 dark:border-sky-400/50 bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
+                        : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] text-[#525c57] dark:text-[#94a39c]'
+                    }`}
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    <span>Bedrock Edition</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* In-Game Username */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-mc-username"
+                  className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
+                >
+                  <span>In-Game Username</span>
+                  {edition === 'bedrock' && (
+                    <span className="text-[10.5px] normal-case font-semibold text-sky-700 dark:text-sky-300">
+                      Without the leading &ldquo;.&rdquo;
+                    </span>
+                  )}
+                </label>
+                <input
+                  id="auth-mc-username"
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setUsername(edition === 'bedrock' ? next.replace(/^\.+/, '') : next);
+                  }}
+                  placeholder={edition === 'bedrock' ? 'YourGamertag (no dot)' : 'YourJavaName'}
+                  className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm font-mono text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+                />
+                {edition === 'bedrock' && normalizedPreview?.ok && (
+                  <p className="text-[11px] font-mono font-semibold text-sky-700 dark:text-sky-300">
+                    Matched on server as {normalizedPreview.value.serverName}
+                  </p>
+                )}
+
+                {username.trim().length >= 3 && (
+                  <div className="text-[11px] flex items-center gap-1.5 min-h-[16px]">
+                    {playerCheck.alreadyRegistered ? (
+                      <>
+                        <AlertCircle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                        <span className="text-amber-700 dark:text-amber-300">
+                          Already registered — switch to Sign In.
+                        </span>
+                      </>
+                    ) : playerCheck.joinedServer ? (
+                      <>
+                        <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-700 dark:text-emerald-300">
+                          Found on server as <span className="font-mono font-semibold">{playerCheck.matchedName}</span>
+                        </span>
+                      </>
+                    ) : playerCheck.rosterLoaded ? (
+                      <>
+                        <AlertCircle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                        <span className="text-rose-700 dark:text-rose-300">
+                          Not found in synced server roster — join the world once first.
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
+                )}
+
+                <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] leading-snug">
+                  You can update your Minecraft name anytime from your profile menu or using <code className="font-mono font-semibold">/mcname</code> in Discord.
+                </p>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={discordLoading}
+                onClick={handleCloudRegisterWithDiscord}
+                className="mc-btn-sheen w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-sm font-bold shadow-sm disabled:opacity-60"
+              >
+                {discordLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Syncing with Discord…</span>
+                  </>
+                ) : (
+                  <>
+                    <DiscordIcon className="h-4 w-4" />
+                    <span>Sync &amp; Continue with Discord</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* Password form: shown in local preview mode, or if user expands legacy password login on cloud */}
+          {(!isCloud || (mode === 'login' && showPasswordLogin)) && (
+            <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
+              {/* Edition Toggle */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                  Minecraft Edition
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEdition('java');
+                      setError(null);
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
+                      edition === 'java'
+                        ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-200'
+                        : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] text-[#525c57] dark:text-[#94a39c]'
+                    }`}
+                  >
+                    <Gamepad2 className="h-3.5 w-3.5" />
+                    <span>Java Edition</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEdition('bedrock');
+                      setUsername((prev) => prev.replace(/^\.+/, ''));
+                      setError(null);
+                    }}
+                    className={`min-h-[40px] flex items-center justify-center gap-1.5 rounded-xl border text-xs font-bold transition-all ${
+                      edition === 'bedrock'
+                        ? 'border-sky-600/50 dark:border-sky-400/50 bg-sky-50 dark:bg-sky-500/15 text-sky-800 dark:text-sky-200'
+                        : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] text-[#525c57] dark:text-[#94a39c]'
+                    }`}
+                  >
+                    <Smartphone className="h-3.5 w-3.5" />
+                    <span>Bedrock Edition</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* In-Game Username */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-mc-username-pw"
+                  className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
+                >
+                  <span>In-Game Username</span>
+                  {edition === 'bedrock' && (
+                    <span className="text-[10.5px] normal-case font-semibold text-sky-700 dark:text-sky-300">
+                      Without the leading &ldquo;.&rdquo;
+                    </span>
+                  )}
+                </label>
+                <input
+                  id="auth-mc-username-pw"
+                  type="text"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setUsername(edition === 'bedrock' ? next.replace(/^\.+/, '') : next);
+                  }}
+                  placeholder={edition === 'bedrock' ? 'YourGamertag (no dot)' : 'YourJavaName'}
+                  className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm font-mono text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+                />
+                {mode === 'register' && username.trim().length >= 3 && (
+                  <div className="text-[11px] flex items-center gap-1.5 min-h-[16px]">
+                    {playerCheck.alreadyRegistered ? (
+                      <>
+                        <AlertCircle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                        <span className="text-amber-700 dark:text-amber-300">
+                          Already registered — switch to Sign In.
+                        </span>
+                      </>
+                    ) : playerCheck.joinedServer ? (
+                      <>
+                        <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                        <span className="text-emerald-700 dark:text-emerald-300">
+                          Found on server as <span className="font-mono font-semibold">{playerCheck.matchedName}</span>
+                        </span>
+                      </>
+                    ) : playerCheck.rosterLoaded ? (
+                      <>
+                        <AlertCircle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                        <span className="text-rose-700 dark:text-rose-300">
+                          Not found in synced server roster — join the world once first.
+                        </span>
+                      </>
+                    ) : null}
+                  </div>
                 )}
               </div>
-            ) : (
+
+              {/* Manual Discord ID */}
               <div className="space-y-1.5">
                 <label
                   htmlFor="auth-discord-id"
@@ -608,86 +697,86 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 />
                 {mode === 'register' && !isCloud && (
                   <p className="text-[10.5px] leading-snug text-[#525c57] dark:text-[#94a39c]">
-                    Preview mode uses local browser storage. Deploy to Cloudflare Pages to enable live Discord OAuth verification.
+                    Preview mode uses local browser storage. Deploy to Cloudflare to enable live Discord OAuth sync.
                   </p>
                 )}
               </div>
-            )}
 
-            {/* Website Password */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="auth-password"
-                className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
-              >
-                Website Password
-              </label>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
-                  className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] pl-3.5 pr-10 py-2 text-sm text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7a847e] hover:text-[#141816] dark:hover:text-white"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-            </div>
-
-            {mode === 'register' && (
+              {/* Website Password */}
               <div className="space-y-1.5">
                 <label
-                  htmlFor="auth-password-confirm"
+                  htmlFor="auth-password"
                   className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
                 >
-                  Confirm Password
+                  Website Password
                 </label>
-                <input
-                  id="auth-password-confirm"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter your password"
-                  className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
-                />
+                <div className="relative">
+                  <input
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
+                    className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] pl-3.5 pr-10 py-2 text-sm text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7a847e] hover:text-[#141816] dark:hover:text-white"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
-            )}
 
-            {error && (
-              <div
-                role="alert"
-                className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="mc-btn-sheen w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-[#07110e] text-sm font-bold shadow-sm disabled:opacity-60"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>{mode === 'login' ? 'Signing In…' : 'Creating Account…'}</span>
-                </>
-              ) : (
-                <span>{mode === 'login' ? 'Sign In' : 'Create Account'}</span>
+              {mode === 'register' && (
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="auth-password-confirm"
+                    className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
+                  >
+                    Confirm Password
+                  </label>
+                  <input
+                    id="auth-password-confirm"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter your password"
+                    className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+                  />
+                </div>
               )}
-            </button>
-          </form>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-50 dark:bg-rose-500/12 px-3 py-2 text-xs text-rose-800 dark:text-rose-200"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="mc-btn-sheen w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-[#07110e] text-sm font-bold shadow-sm disabled:opacity-60"
+              >
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{mode === 'login' ? 'Signing In…' : 'Creating Account…'}</span>
+                  </>
+                ) : (
+                  <span>{mode === 'login' ? 'Sign In' : 'Create Account'}</span>
+                )}
+              </button>
+            </form>
+          )}
 
           {/* Subtle owner-only link keeping Gist/tunnel plumbing completely out of normal player flow */}
           {onOpenOwnerBridge && (

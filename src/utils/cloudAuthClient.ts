@@ -1,4 +1,9 @@
-import type { AuthUserProfile, PublicServerInfoResponse, PublicServerSummary } from '../types/server';
+import type {
+  AdminNotification,
+  AuthUserProfile,
+  PublicServerInfoResponse,
+  PublicServerSummary,
+} from '../types/server';
 import type { MinecraftEdition } from './authValidation';
 
 export interface PendingDiscordProfile {
@@ -69,8 +74,17 @@ export async function fetchCloudPublicServerInfo(): Promise<PublicServerInfoResp
   }
 }
 
-export async function fetchDiscordAuthUrl(): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
-  const res = await fetch('/api/auth/discord/url', {
+export async function fetchDiscordAuthUrl(pendingProfile?: {
+  edition: MinecraftEdition;
+  username: string;
+}): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const qs = new URLSearchParams();
+  if (pendingProfile?.username.trim()) {
+    qs.set('edition', pendingProfile.edition);
+    qs.set('username', pendingProfile.username.trim());
+  }
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  const res = await fetch(`/api/auth/discord/url${suffix}`, {
     cache: 'no-store',
     credentials: 'include',
   });
@@ -211,3 +225,56 @@ export async function fetchCloudBridgeConnection(): Promise<
     return null;
   }
 }
+
+export async function updateCloudProfile(input: {
+  edition: MinecraftEdition;
+  username: string;
+}): Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string }> {
+  const res = await fetch('/api/auth/profile', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJsonSafe<{ ok?: boolean; user?: AuthUserProfile; error?: string }>(res);
+  if (!res.ok || !data?.user) {
+    return { ok: false, error: data?.error || `Could not update username (HTTP ${res.status}).` };
+  }
+  return { ok: true, user: data.user };
+}
+
+export async function fetchAdminNotifications(): Promise<{
+  notifications: AdminNotification[];
+  unreadCount: number;
+} | null> {
+  try {
+    const res = await fetch('/api/admin/notifications', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await parseJsonSafe<{
+      notifications: AdminNotification[];
+      unreadCount: number;
+    }>(res);
+    if (!data || !Array.isArray(data.notifications)) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function markAdminNotificationsRead(ids?: string[]): Promise<boolean> {
+  try {
+    const res = await fetch('/api/admin/notifications', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(ids?.length ? { ids } : {}),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+

@@ -1,10 +1,9 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Bell,
   Boxes,
   CalendarClock,
   Gamepad2,
-  Lock,
   MemoryStick,
   Network,
 } from 'lucide-react';
@@ -77,10 +76,19 @@ export const ServerTab: React.FC<ServerTabProps> = ({
   onAction,
 }) => {
   const isViewer = state.role === 'viewer';
+  const visibleSubTabs = isViewer
+    ? SERVER_SUBTABS.filter((item) => !item.adminOnly)
+    : SERVER_SUBTABS;
+
+  useEffect(() => {
+    if (isViewer && SERVER_SUBTABS.some((item) => item.id === subTab && item.adminOnly)) {
+      onChangeSubTab('mods');
+    }
+  }, [isViewer, subTab, onChangeSubTab]);
 
   const activeSubIdx = Math.max(
     0,
-    SERVER_SUBTABS.findIndex((item) => item.id === subTab),
+    visibleSubTabs.findIndex((item) => item.id === subTab),
   );
 
   return (
@@ -89,19 +97,24 @@ export const ServerTab: React.FC<ServerTabProps> = ({
         <div
           role="tablist"
           aria-label="Server configuration sections"
-          className="relative grid grid-cols-3 sm:grid-cols-6 gap-1"
+          className={`relative grid gap-1 ${
+            visibleSubTabs.length <= 2 ? 'grid-cols-2' : 'grid-cols-3 sm:grid-cols-6'
+          }`}
         >
           <div
             aria-hidden="true"
-            className="hidden sm:block pointer-events-none absolute inset-y-0 left-0 w-[calc((100%-20px)/6)] rounded-lg bg-white dark:bg-[#19221f] shadow-xs border border-[#d6dad2]/80 dark:border-[#2b3833] transition-transform duration-300 mc-spring-transition"
+            className={`pointer-events-none absolute inset-y-0 left-0 rounded-lg bg-white dark:bg-[#19221f] shadow-xs border border-[#d6dad2]/80 dark:border-[#2b3833] transition-transform duration-300 mc-spring-transition ${
+              visibleSubTabs.length <= 2
+                ? 'block w-[calc((100%-4px)/2)]'
+                : 'hidden sm:block w-[calc((100%-20px)/6)]'
+            }`}
             style={{
               transform: `translate3d(calc(${activeSubIdx} * (100% + 4px)), 0, 0)`,
             }}
           />
-          {SERVER_SUBTABS.map((item) => {
+          {visibleSubTabs.map((item) => {
             const Icon = item.icon;
             const active = subTab === item.id;
-            const locked = Boolean(item.adminOnly && isViewer);
             return (
               <button
                 key={item.id}
@@ -121,9 +134,6 @@ export const ServerTab: React.FC<ServerTabProps> = ({
                   }`}
                 />
                 <span className="truncate">{item.label}</span>
-                {locked && (
-                  <Lock className="h-3 w-3 shrink-0 opacity-65" aria-hidden="true" />
-                )}
               </button>
             );
           })}
@@ -150,7 +160,7 @@ export const ServerTab: React.FC<ServerTabProps> = ({
           />
         )}
 
-        {subTab === 'world' && (
+        {!isViewer && subTab === 'world' && (
           <GameplayTab
             settings={settings}
             loading={loadingSettings}
@@ -158,11 +168,11 @@ export const ServerTab: React.FC<ServerTabProps> = ({
             serverStatus={state.status}
             onReload={onReloadSettings}
             onSave={onSaveSettings}
-            isViewer={isViewer}
+            isViewer={false}
           />
         )}
 
-        {subTab === 'runtime' && (
+        {!isViewer && subTab === 'runtime' && (
           <RuntimeTab
             state={state}
             settings={settings}
@@ -170,20 +180,20 @@ export const ServerTab: React.FC<ServerTabProps> = ({
             saving={savingSettings}
             onReload={onReloadSettings}
             onSave={onSaveSettings}
-            isViewer={isViewer}
+            isViewer={false}
           />
         )}
 
-        {subTab === 'schedules' && (
+        {!isViewer && subTab === 'schedules' && (
           <AutomationTab
             schedules={schedules}
             saving={savingSchedules}
             onSave={onSaveSchedules}
-            isViewer={isViewer}
+            isViewer={false}
           />
         )}
 
-        {subTab === 'discord' && (
+        {!isViewer && subTab === 'discord' && (
           <DiscordTab
             settings={settings}
             loading={loadingSettings}
@@ -191,7 +201,7 @@ export const ServerTab: React.FC<ServerTabProps> = ({
             onReload={onReloadSettings}
             onSave={onSaveSettings}
             onTestDiscord={() => onAction('discord_test')}
-            isViewer={isViewer}
+            isViewer={false}
           />
         )}
       </div>

@@ -1,11 +1,12 @@
-import type { AuthUserProfile, PublicServerSummary } from '../../src/types/server';
+import type { AdminNotification, AuthUserProfile, PublicServerSummary } from '../../src/types/server';
 import {
   DISCORD_PROOF_COOKIE,
+  DISCORD_PROOF_TTL_SEC,
   OAUTH_STATE_TTL_SEC,
   SESSION_COOKIE,
   SESSION_TTL_SEC,
-  DISCORD_PROOF_TTL_SEC,
   constantTimeEqual,
+  isValidDiscordWebhookUrl,
   parseCookies,
   randomToken,
   sha256Hex,
@@ -29,16 +30,30 @@ export interface AccountRow {
   last_login_at: string;
 }
 
+export interface PendingSignupProfile {
+  edition: 'java' | 'bedrock';
+  username: string;
+}
+
+export function isIgnLinked(row: Pick<AccountRow, 'lookup_key' | 'in_game_name'>): boolean {
+  return Boolean(row.in_game_name.trim() && !row.lookup_key.startsWith('unlinked:'));
+}
+
 export function toPublicAccount(row: AccountRow): AuthUserProfile {
+  const linked = isIgnLinked(row);
   return {
     id: row.id,
     edition: row.edition,
-    inGameName: row.in_game_name,
-    serverMatchName: row.server_match_name,
+    inGameName: linked ? row.in_game_name : row.discord_username || 'Player',
+    serverMatchName: linked ? row.server_match_name : '',
     discordId: row.discord_id,
     role: row.role,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at,
+    ignLinked: linked,
+    authProvider: 'discord',
+    discordUsername: row.discord_username ?? undefined,
+    discordAvatarUrl: row.discord_avatar ?? null,
   };
 }
 
@@ -108,16 +123,20 @@ export async function deleteSessionFromRequest(request: Request, db: D1Database)
 
 export async function createOAuthPendingState(
   db: D1Database,
+  pendingProfile?: PendingSignupProfile | null,
 ): Promise<{ state: string; nonce: string }> {
   const state = randomToken(24);
   const nonce = randomToken(24);
   const nonceHash = await sha256Hex(nonce);
   const nowSec = Math.floor(Date.now() / 1000);
+  // Store optional pending Minecraft username in discord_username column during kind='pending'
+  // so no ALTER TABLE migration is needed on existing D1 databases.
+  const pendingPayload = pendingProfile ? JSON.stringify(pendingProfile) : null;
   await db
     .prepare(
-      'INSERT INTO oauth_states (state, nonce_hash, kind, expires_at) VALUES (?, ?, ?, ?)',
+      'INSERT INTO oauth_states (state, nonce_hash, kind, discord_username, expires_at) VALUES (?, ?, ?, ?, ?)',
     )
-    .bind(state, nonceHash, 'pending', nowSec + OAUTH_STATE_TTL_SEC)
+    .bind(state, nonceHash, 'pending', pendingPayload, nowSec + OAUTH_STATE_TTL_SEC)
     .run();
   return { state, nonce };
 }
@@ -126,17 +145,37 @@ export async function consumeOAuthPendingState(
   db: D1Database,
   state: string,
   nonceCookie: string | undefined,
-): Promise<boolean> {
-  if (!state || !nonceCookie) return false;
+): Promise<{ ok: boolean; pendingProfile: PendingSignupProfile | null }> {
+  if (!state || !nonceCookie) return { ok: false, pendingProfile: null };
   const nowSec = Math.floor(Date.now() / 1000);
   const row = await db
-    .prepare('SELECT nonce_hash, expires_at FROM oauth_states WHERE state = ? AND kind = ? LIMIT 1')
+    .prepare(
+      'SELECT nonce_hash, discord_username, expires_at FROM oauth_states WHERE state = ? AND kind = ? LIMIT 1',
+    )
     .bind(state, 'pending')
-    .first<{ nonce_hash: string; expires_at: number }>();
+    .first<{ nonce_hash: string; discord_username: string | null; expires_at: number }>();
   await db.prepare('DELETE FROM oauth_states WHERE state = ?').bind(state).run();
-  if (!row || row.expires_at <= nowSec) return false;
+  if (!row || row.expires_at <= nowSec) return { ok: false, pendingProfile: null };
   const providedHash = await sha256Hex(nonceCookie);
-  return constantTimeEqual(providedHash, row.nonce_hash);
+  if (!constantTimeEqual(providedHash, row.nonce_hash)) {
+    return { ok: false, pendingProfile: null };
+  }
+  let pendingProfile: PendingSignupProfile | null = null;
+  if (row.discord_username) {
+    try {
+      const parsed = JSON.parse(row.discord_username) as Partial<PendingSignupProfile>;
+      if (
+        (parsed.edition === 'java' || parsed.edition === 'bedrock') &&
+        typeof parsed.username === 'string' &&
+        parsed.username.trim().length >= 2
+      ) {
+        pendingProfile = { edition: parsed.edition, username: parsed.username.trim() };
+      }
+    } catch {
+      pendingProfile = null;
+    }
+  }
+  return { ok: true, pendingProfile };
 }
 
 export async function createDiscordProof(
@@ -220,5 +259,166 @@ export async function readServerSummary(db: D1Database): Promise<PublicServerSum
     };
   } catch {
     return { ...DEFAULT_SERVER_SUMMARY, updatedAt: row.updated_at || new Date().toISOString() };
+  }
+}
+
+export async function ensureNotificationsTable(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS admin_notifications (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'username_change',
+        actor_discord_id TEXT NOT NULL,
+        actor_discord_name TEXT NOT NULL,
+        old_value TEXT NOT NULL DEFAULT '',
+        new_value TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'web',
+        message TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        is_read INTEGER NOT NULL DEFAULT 0
+      )`,
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_admin_notifications_created_at
+       ON admin_notifications(created_at DESC)`,
+    ),
+  ]);
+}
+
+export async function createAdminNotification(
+  db: D1Database,
+  input: {
+    kind: 'username_change' | 'ign_linked';
+    actorDiscordId: string;
+    actorDiscordName: string;
+    oldValue: string;
+    newValue: string;
+    source: 'web' | 'discord_bot';
+    message: string;
+  },
+): Promise<AdminNotification> {
+  await ensureNotificationsTable(db);
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO admin_notifications
+       (id, kind, actor_discord_id, actor_discord_name, old_value, new_value, source, message, created_at, is_read)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+    )
+    .bind(
+      id,
+      input.kind,
+      input.actorDiscordId,
+      input.actorDiscordName.slice(0, 80),
+      input.oldValue.slice(0, 64),
+      input.newValue.slice(0, 64),
+      input.source,
+      input.message.slice(0, 320),
+      createdAt,
+    )
+    .run();
+  return {
+    id,
+    kind: input.kind,
+    actorDiscordId: input.actorDiscordId,
+    actorDiscordName: input.actorDiscordName,
+    oldValue: input.oldValue,
+    newValue: input.newValue,
+    source: input.source,
+    message: input.message,
+    createdAt,
+    read: false,
+  };
+}
+
+export async function listAdminNotifications(
+  db: D1Database,
+  limit = 25,
+): Promise<{ notifications: AdminNotification[]; unreadCount: number }> {
+  await ensureNotificationsTable(db);
+  const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
+  const [rowsRes, unreadRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT id, kind, actor_discord_id, actor_discord_name, old_value, new_value, source, message, created_at, is_read
+         FROM admin_notifications
+         ORDER BY created_at DESC
+         LIMIT ?`,
+      )
+      .bind(safeLimit)
+      .all<{
+        id: string;
+        kind: string;
+        actor_discord_id: string;
+        actor_discord_name: string;
+        old_value: string;
+        new_value: string;
+        source: string;
+        message: string;
+        created_at: string;
+        is_read: number;
+      }>(),
+    db
+      .prepare('SELECT COUNT(*) AS cnt FROM admin_notifications WHERE is_read = 0')
+      .first<{ cnt: number }>(),
+  ]);
+  const notifications: AdminNotification[] = (rowsRes.results ?? []).map((r) => ({
+    id: r.id,
+    kind: r.kind,
+    actorDiscordId: r.actor_discord_id,
+    actorDiscordName: r.actor_discord_name,
+    oldValue: r.old_value,
+    newValue: r.new_value,
+    source: r.source,
+    message: r.message,
+    createdAt: r.created_at,
+    read: Boolean(r.is_read),
+  }));
+  return { notifications, unreadCount: Number(unreadRow?.cnt ?? 0) };
+}
+
+export async function markAdminNotificationsRead(db: D1Database, ids?: string[]): Promise<void> {
+  await ensureNotificationsTable(db);
+  if (Array.isArray(ids) && ids.length > 0) {
+    const cleanIds = ids.filter((id) => typeof id === 'string' && id.length > 0).slice(0, 50);
+    if (cleanIds.length === 0) return;
+    await db.batch(
+      cleanIds.map((id) =>
+        db.prepare('UPDATE admin_notifications SET is_read = 1 WHERE id = ?').bind(id),
+      ),
+    );
+    return;
+  }
+  await db.prepare('UPDATE admin_notifications SET is_read = 1 WHERE is_read = 0').run();
+}
+
+export async function sendAdminWebhookNotification(
+  env: CloudflareEnv,
+  title: string,
+  description: string,
+  color = 0x0f766e,
+): Promise<boolean> {
+  const webhookUrl = (env.DISCORD_WEBHOOK_URL || '').trim();
+  if (!webhookUrl || !isValidDiscordWebhookUrl(webhookUrl)) return false;
+  try {
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'MC 26.3 Server Panel',
+        embeds: [
+          {
+            title: title.slice(0, 200),
+            description: description.slice(0, 2000),
+            color,
+            timestamp: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }

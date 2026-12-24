@@ -44,14 +44,14 @@ export const NAV_ITEMS: readonly NavItemMeta[] = [
     id: 'players',
     label: 'Players',
     shortLabel: 'Players',
-    subtitle: 'Roster & Audit',
+    subtitle: 'Roster & Stats',
     icon: Users,
   },
   {
     id: 'server',
     label: 'Server',
     shortLabel: 'Server',
-    subtitle: 'Mods & Rules',
+    subtitle: 'Mods & Network',
     icon: SlidersHorizontal,
   },
   {
@@ -63,5 +63,12 @@ export const NAV_ITEMS: readonly NavItemMeta[] = [
     adminOnly: true,
   },
 ];
+
+export function getVisibleNavItems(role?: 'admin' | 'viewer'): NavItemMeta[] {
+  if (role === 'viewer') {
+    return NAV_ITEMS.filter((item) => !item.adminOnly);
+  }
+  return [...NAV_ITEMS];
+}
 
 export const MOBILE_BAR_TABS: readonly NavItemMeta[] = NAV_ITEMS;

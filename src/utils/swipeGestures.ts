@@ -27,11 +27,17 @@ function getTabIndex(tab: TabId): number {
   return idx >= 0 ? idx : 0;
 }
 
-export function getAdjacentTab(current: TabId, direction: SwipeDirection): TabId | null {
-  const idx = getTabIndex(current);
-  const nextIdx = direction === 'next' ? idx + 1 : idx - 1;
-  if (nextIdx < 0 || nextIdx >= TAB_ORDER.length) return null;
-  return TAB_ORDER[nextIdx];
+export function getAdjacentTab(
+  current: TabId,
+  direction: SwipeDirection,
+  allowedTabs?: readonly TabId[],
+): TabId | null {
+  const order = allowedTabs && allowedTabs.length > 0 ? allowedTabs : TAB_ORDER;
+  const idx = order.indexOf(current);
+  const safeIdx = idx >= 0 ? idx : 0;
+  const nextIdx = direction === 'next' ? safeIdx + 1 : safeIdx - 1;
+  if (nextIdx < 0 || nextIdx >= order.length) return null;
+  return order[nextIdx];
 }
 
 export function getTabTransitionDirection(from: TabId, to: TabId): 'next' | 'prev' | 'none' {

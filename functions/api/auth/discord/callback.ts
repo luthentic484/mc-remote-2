@@ -1,7 +1,14 @@
 import {
+  matchKnownServerPlayer,
+  normalizeMinecraftUsername,
+} from '../../../../src/utils/authValidation';
+import {
+  DISCORD_ONLY_HASH,
+  DISCORD_ONLY_SALT,
   DISCORD_PROOF_COOKIE,
-  DISCORD_PROOF_TTL_SEC,
   OAUTH_NONCE_COOKIE,
+  SESSION_COOKIE,
+  SESSION_TTL_SEC,
   buildCookie,
   clearCookie,
   getDiscordCallbackUrl,
@@ -11,13 +18,16 @@ import {
 } from '../../../_lib/auth';
 import {
   consumeOAuthPendingState,
-  createDiscordProof,
+  createSession,
+  listKnownPlayerNames,
   requireDb,
+  type AccountRow,
 } from '../../../_lib/db';
 import type { PagesHandler } from '../../../_lib/types';
 
 export const onRequestGet: PagesHandler = async ({ request, env }) => {
   const clearNonce = clearCookie(OAUTH_NONCE_COOKIE, '/');
+  const clearProof = clearCookie(DISCORD_PROOF_COOKIE, '/');
   if (!isDiscordOAuthConfigured(env)) {
     return oauthPopupHtmlResponse(
       { type: 'OAUTH_AUTH_ERROR', message: 'Discord OAuth secrets are not configured on Cloudflare.' },
@@ -49,8 +59,8 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
   try {
     const db = requireDb(env);
     const cookies = parseCookies(request.headers.get('Cookie'));
-    const validState = await consumeOAuthPendingState(db, state, cookies[OAUTH_NONCE_COOKIE]);
-    if (!validState) {
+    const consumed = await consumeOAuthPendingState(db, state, cookies[OAUTH_NONCE_COOKIE]);
+    if (!consumed.ok) {
       return oauthPopupHtmlResponse(
         { type: 'OAUTH_AUTH_ERROR', message: 'Verification session expired or mismatched. Please try again.' },
         400,
@@ -117,16 +127,98 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
       );
     }
 
-    const proofToken = await createDiscordProof(db, {
-      discordId: me.id,
-      discordUsername: me.global_name || me.username || me.id,
-      discordAvatar: me.avatar
-        ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128`
-        : null,
-    });
+    const discordDisplayName = (me.global_name || me.username || me.id).trim().slice(0, 80);
+    const discordAvatar = me.avatar
+      ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128`
+      : null;
+    const nowIso = new Date().toISOString();
+    const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
 
-    const proofCookie = buildCookie(DISCORD_PROOF_COOKIE, proofToken, {
-      maxAge: DISCORD_PROOF_TTL_SEC,
+    // Check if this Discord user already has an account -> log them straight in!
+    const existing = await db
+      .prepare('SELECT * FROM accounts WHERE discord_id = ? LIMIT 1')
+      .bind(me.id)
+      .first<AccountRow>();
+
+    let accountId: string;
+    if (existing) {
+      const effectiveRole: 'admin' | 'member' =
+        configuredAdminId && existing.discord_id === configuredAdminId
+          ? 'admin'
+          : existing.role;
+      await db
+        .prepare(
+          'UPDATE accounts SET discord_username = ?, discord_avatar = ?, role = ?, last_login_at = ? WHERE id = ?',
+        )
+        .bind(discordDisplayName, discordAvatar, effectiveRole, nowIso, existing.id)
+        .run();
+      accountId = existing.id;
+    } else {
+      const [countRow, knownPlayers] = await Promise.all([
+        db.prepare('SELECT COUNT(*) AS cnt FROM accounts').first<{ cnt: number }>(),
+        listKnownPlayerNames(db),
+      ]);
+      const isAdmin = configuredAdminId
+        ? me.id === configuredAdminId
+        : Number(countRow?.cnt ?? 0) === 0;
+
+      // Try to link the Minecraft username they entered before clicking Authorize
+      let edition: 'java' | 'bedrock' = 'java';
+      let inGameName = '';
+      let serverMatchName = '';
+      let lookupKey = `unlinked:${me.id}`;
+
+      if (consumed.pendingProfile) {
+        const norm = normalizeMinecraftUsername(
+          consumed.pendingProfile.username,
+          consumed.pendingProfile.edition,
+        );
+        if (norm.ok) {
+          const taken = await db
+            .prepare('SELECT id FROM accounts WHERE lookup_key = ? LIMIT 1')
+            .bind(norm.value.lookupKey)
+            .first<{ id: string }>();
+          const matchedServerName = knownPlayers.length
+            ? matchKnownServerPlayer(norm.value, knownPlayers)
+            : null;
+          const allowedByRoster = isAdmin || knownPlayers.length === 0 || Boolean(matchedServerName);
+          if (!taken && allowedByRoster) {
+            edition = consumed.pendingProfile.edition;
+            inGameName = norm.value.inputName;
+            serverMatchName = matchedServerName ?? norm.value.serverName;
+            lookupKey = norm.value.lookupKey;
+          }
+        }
+      }
+
+      accountId = crypto.randomUUID();
+      await db
+        .prepare(
+          `INSERT INTO accounts
+           (id, edition, in_game_name, server_match_name, lookup_key, discord_id, discord_username, discord_avatar, role, password_salt, password_hash, created_at, last_login_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          accountId,
+          edition,
+          inGameName,
+          serverMatchName,
+          lookupKey,
+          me.id,
+          discordDisplayName,
+          discordAvatar,
+          isAdmin ? 'admin' : 'member',
+          DISCORD_ONLY_SALT,
+          DISCORD_ONLY_HASH,
+          nowIso,
+          nowIso,
+        )
+        .run();
+    }
+
+    const sessionToken = await createSession(db, accountId);
+    const sessionCookie = buildCookie(SESSION_COOKIE, sessionToken, {
+      maxAge: SESSION_TTL_SEC,
       path: '/',
       secure: true,
       sameSite: 'None',
@@ -134,7 +226,8 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
 
     return oauthPopupHtmlResponse({ type: 'OAUTH_AUTH_SUCCESS' }, 200, [
       clearNonce,
-      proofCookie,
+      clearProof,
+      sessionCookie,
     ]);
   } catch (err) {
     return oauthPopupHtmlResponse(

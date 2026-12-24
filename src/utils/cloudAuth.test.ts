@@ -1,17 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  DISCORD_ONLY_HASH,
+  DISCORD_ONLY_SALT,
   buildCookie,
   clearCookie,
   constantTimeEqual,
   getDiscordCallbackUrl,
   hashPassword,
   isDiscordOAuthConfigured,
+  isDiscordOnlyAccount,
+  isValidDiscordWebhookUrl,
   oauthPopupHtmlResponse,
   parseCookies,
   verifyPassword,
   verifySameOriginMutation,
 } from '../../functions/_lib/auth.ts';
+import { getVisibleNavItems } from './navConfig.ts';
+import { getAdjacentTab } from './swipeGestures.ts';
 
 test('hashes and verifies passwords with unique random salts', async () => {
   const first = await hashPassword('StrongPass!2026');
@@ -88,4 +94,39 @@ test('oauthPopupHtmlResponse escapes HTML safely and posts same-origin message',
   assert.equal(html.includes('<script>alert(1)</script>'), false);
   assert.equal(html.includes('window.opener.postMessage'), true);
   assert.equal(html.includes('window.location.origin'), true);
+});
+
+test('handles Discord-only sentinel accounts safely without allowing password login', async () => {
+  assert.equal(isDiscordOnlyAccount(DISCORD_ONLY_SALT, DISCORD_ONLY_HASH), true);
+  assert.equal(isDiscordOnlyAccount('normal-salt', 'normal-hash'), false);
+  assert.equal(await verifyPassword('anything123', DISCORD_ONLY_SALT, DISCORD_ONLY_HASH), false);
+});
+
+test('validates Discord webhook URLs strictly against official Discord hosts', () => {
+  assert.equal(
+    isValidDiscordWebhookUrl('https://discord.com/api/webhooks/123456/abcdef'),
+    true,
+  );
+  assert.equal(
+    isValidDiscordWebhookUrl('https://ptb.discord.com/api/webhooks/123456/abcdef'),
+    true,
+  );
+  assert.equal(
+    isValidDiscordWebhookUrl('http://discord.com/api/webhooks/123456/abcdef'),
+    false,
+  );
+  assert.equal(
+    isValidDiscordWebhookUrl('https://evil.example.com/api/webhooks/123456/abcdef'),
+    false,
+  );
+  assert.equal(isValidDiscordWebhookUrl('https://discord.com/channels/123/456'), false);
+});
+
+test('hides admin-only tabs from viewers in navigation and swipe order', () => {
+  const viewerIds = getVisibleNavItems('viewer').map((t) => t.id);
+  const adminIds = getVisibleNavItems('admin').map((t) => t.id);
+  assert.equal(viewerIds.includes('backups'), false);
+  assert.equal(adminIds.includes('backups'), true);
+  assert.equal(getAdjacentTab('server', 'next', viewerIds), null);
+  assert.equal(getAdjacentTab('server', 'next', adminIds), 'backups');
 });

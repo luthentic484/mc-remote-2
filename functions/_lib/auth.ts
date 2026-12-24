@@ -72,9 +72,35 @@ export async function hashPassword(password: string, saltHex?: string): Promise<
   return { salt, hash: bytesToHex(new Uint8Array(bits)) };
 }
 
+export const DISCORD_ONLY_SALT = 'discord_only';
+export const DISCORD_ONLY_HASH = '!discord_oauth_only!';
+
+export function isDiscordOnlyAccount(saltHex: string, expectedHash: string): boolean {
+  return saltHex === DISCORD_ONLY_SALT || expectedHash === DISCORD_ONLY_HASH;
+}
+
 export async function verifyPassword(password: string, saltHex: string, expectedHash: string): Promise<boolean> {
+  if (isDiscordOnlyAccount(saltHex, expectedHash)) return false;
   const { hash } = await hashPassword(password, saltHex);
   return constantTimeEqual(hash, expectedHash);
+}
+
+/** Allow only official Discord webhook HTTPS endpoints to prevent SSRF. */
+export function isValidDiscordWebhookUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    const allowedHosts = new Set([
+      'discord.com',
+      'discordapp.com',
+      'canary.discord.com',
+      'ptb.discord.com',
+    ]);
+    return allowedHosts.has(host) && parsed.pathname.startsWith('/api/webhooks/');
+  } catch {
+    return false;
+  }
 }
 
 export function parseCookies(headerValue: string | null): Record<string, string> {

@@ -1,3 +1,4 @@
+import { normalizeMinecraftUsername, type MinecraftEdition } from '../../../../src/utils/authValidation';
 import {
   OAUTH_NONCE_COOKIE,
   OAUTH_STATE_TTL_SEC,
@@ -6,7 +7,12 @@ import {
   isDiscordOAuthConfigured,
   jsonResponse,
 } from '../../../_lib/auth';
-import { cleanupExpired, createOAuthPendingState, requireDb } from '../../../_lib/db';
+import {
+  cleanupExpired,
+  createOAuthPendingState,
+  requireDb,
+  type PendingSignupProfile,
+} from '../../../_lib/db';
 import type { PagesHandler } from '../../../_lib/types';
 
 export const onRequestGet: PagesHandler = async ({ request, env }) => {
@@ -19,7 +25,22 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
   try {
     const db = requireDb(env);
     await cleanupExpired(db);
-    const { state, nonce } = await createOAuthPendingState(db);
+
+    // Optional edition + Minecraft username submitted on Create Account before clicking Authorize
+    const reqUrl = new URL(request.url);
+    const rawEdition = reqUrl.searchParams.get('edition');
+    const rawUsername = (reqUrl.searchParams.get('username') || '').trim();
+    let pendingProfile: PendingSignupProfile | null = null;
+    if (rawUsername) {
+      const edition: MinecraftEdition = rawEdition === 'bedrock' ? 'bedrock' : 'java';
+      const norm = normalizeMinecraftUsername(rawUsername, edition);
+      if (!norm.ok) {
+        return jsonResponse({ error: norm.error }, 400);
+      }
+      pendingProfile = { edition, username: norm.value.inputName };
+    }
+
+    const { state, nonce } = await createOAuthPendingState(db, pendingProfile);
     const redirectUri = getDiscordCallbackUrl(request, env);
 
     const authorizeUrl = new URL('https://discord.com/oauth2/authorize');

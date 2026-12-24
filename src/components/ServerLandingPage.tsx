@@ -32,6 +32,7 @@ interface ServerLandingPageProps {
   onEnterConsole?: () => void;
   onOpenMap?: () => void;
   onOpenOwnerBridge?: () => void;
+  profileMenuSlot?: React.ReactNode;
 }
 
 export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
@@ -46,6 +47,7 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
   onEnterConsole,
   onOpenMap,
   onOpenOwnerBridge,
+  profileMenuSlot,
 }) => {
   const isOnline = serverInfo.status === 'ONLINE';
   const isBooting = serverInfo.status === 'BOOTING';
@@ -104,14 +106,19 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
               </button>
 
               {user ? (
-                <button
-                  type="button"
-                  onClick={onEnterConsole}
-                  className="mc-btn-sheen min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-3.5 py-2 text-xs font-bold text-white dark:text-[#07110e] shadow-sm"
-                >
-                  <Terminal className="h-3.5 w-3.5" />
-                  <span>Open Console</span>
-                </button>
+                <>
+                  {onEnterConsole && (
+                    <button
+                      type="button"
+                      onClick={onEnterConsole}
+                      className="mc-btn-sheen hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 px-3.5 py-2 text-xs font-bold text-white dark:text-[#07110e] shadow-sm"
+                    >
+                      <Terminal className="h-3.5 w-3.5" />
+                      <span>Open Console</span>
+                    </button>
+                  )}
+                  {profileMenuSlot}
+                </>
               ) : (
                 <>
                   <button
@@ -228,7 +235,6 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
                     >
                       <LogIn className="h-4 w-4" />
                       <span>Player Sign In</span>
-                      <ArrowRight className="h-4 w-4" />
                     </button>
                     <button
                       type="button"
@@ -401,13 +407,13 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
               },
               {
                 step: '02',
-                title: 'Sign In with Discord',
-                desc: 'Use Continue with Discord for one-click verification, or enter your numeric Discord User ID manually.',
+                title: 'Enter Your Minecraft Name',
+                desc: 'Choose Java or Bedrock and enter your in-game username (Bedrock players omit the leading dot).',
               },
               {
                 step: '03',
-                title: 'Set Your Website Password',
-                desc: 'Pick a private website password. Bedrock players enter their gamertag without the leading dot.',
+                title: 'Sync with Discord',
+                desc: 'Press Authorize in Discord to sign straight in. Change your Minecraft name anytime with /mcname in Discord.',
               },
             ].map((item) => (
               <div

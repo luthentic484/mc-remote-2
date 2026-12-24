@@ -36,6 +36,8 @@ export interface CloudflareEnv {
   BRIDGE_API_URL?: string;
   BRIDGE_API_TOKEN?: string;
   BRIDGE_VIEWER_TOKEN?: string;
+  DISCORD_WEBHOOK_URL?: string;
+  BOT_SYNC_SECRET?: string;
 }
 
 export interface PagesContext<Env = CloudflareEnv> {

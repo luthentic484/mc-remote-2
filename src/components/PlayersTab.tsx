@@ -5,7 +5,6 @@ import {
   Eye,
   History,
   ListChecks,
-  Lock,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -194,61 +193,62 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-[#e9ece7] dark:bg-[#0f1412] border border-[#dfe3dc] dark:border-[#212b27] p-1">
-        <div role="tablist" aria-label="Player sections" className="relative grid grid-cols-2 gap-1">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 w-[calc(50%-2px)] rounded-lg bg-white dark:bg-[#19221f] shadow-xs border border-[#d6dad2]/80 dark:border-[#2b3833] transition-transform duration-300 mc-spring-transition"
-            style={{
-              transform: section === 'audit' ? 'translate3d(calc(100% + 4px), 0, 0)' : 'translate3d(0, 0, 0)',
-            }}
-          />
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'roster'}
-            onClick={() => setSection('roster')}
-            className={`relative z-10 min-h-[38px] flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors ${
-              section === 'roster'
-                ? 'text-[#141816] dark:text-white'
-                : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0]'
-            }`}
-          >
-            <Users
-              className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                section === 'roster' ? 'text-teal-700 dark:text-teal-400' : 'opacity-75'
-              }`}
+      {!isViewer && (
+        <div className="rounded-xl bg-[#e9ece7] dark:bg-[#0f1412] border border-[#dfe3dc] dark:border-[#212b27] p-1">
+          <div role="tablist" aria-label="Player sections" className="relative grid grid-cols-2 gap-1">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 left-0 w-[calc(50%-2px)] rounded-lg bg-white dark:bg-[#19221f] shadow-xs border border-[#d6dad2]/80 dark:border-[#2b3833] transition-transform duration-300 mc-spring-transition"
+              style={{
+                transform: section === 'audit' ? 'translate3d(calc(100% + 4px), 0, 0)' : 'translate3d(0, 0, 0)',
+              }}
             />
-            <span>Roster &amp; Access</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'audit'}
-            onClick={() => {
-              setSection('audit');
-              if (!isViewer && !ledger && onQueryLedger) {
-                onQueryLedger('', 'all', false);
-              }
-            }}
-            className={`relative z-10 min-h-[38px] flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors ${
-              section === 'audit'
-                ? 'text-[#141816] dark:text-white'
-                : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0]'
-            }`}
-          >
-            <History
-              className={`h-3.5 w-3.5 shrink-0 transition-colors ${
-                section === 'audit' ? 'text-teal-700 dark:text-teal-400' : 'opacity-75'
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'roster'}
+              onClick={() => setSection('roster')}
+              className={`relative z-10 min-h-[38px] flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors ${
+                section === 'roster'
+                  ? 'text-[#141816] dark:text-white'
+                  : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0]'
               }`}
-            />
-            <span>Grief Audit</span>
-            {isViewer && <Lock className="h-3 w-3 shrink-0 opacity-65" />}
-          </button>
+            >
+              <Users
+                className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                  section === 'roster' ? 'text-teal-700 dark:text-teal-400' : 'opacity-75'
+                }`}
+              />
+              <span>Roster &amp; Access</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === 'audit'}
+              onClick={() => {
+                setSection('audit');
+                if (!ledger && onQueryLedger) {
+                  onQueryLedger('', 'all', false);
+                }
+              }}
+              className={`relative z-10 min-h-[38px] flex items-center justify-center gap-2 rounded-lg px-3 py-1.5 text-xs sm:text-[13px] font-semibold transition-colors ${
+                section === 'audit'
+                  ? 'text-[#141816] dark:text-white'
+                  : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0]'
+              }`}
+            >
+              <History
+                className={`h-3.5 w-3.5 shrink-0 transition-colors ${
+                  section === 'audit' ? 'text-teal-700 dark:text-teal-400' : 'opacity-75'
+                }`}
+              />
+              <span>Grief Audit</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
-      {section === 'audit' ? (
+      {!isViewer && section === 'audit' ? (
         <div key="audit-section" className="mc-anim-fade-up">
           <LedgerAuditSection
             ledger={ledger}

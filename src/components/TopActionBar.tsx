@@ -23,7 +23,7 @@ import type { ActionName, ConnectionMode, ServerState, TabId } from '../types/se
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatMetric, getRamBarTone, getTpsColorClass, isBedrockPlayer } from '../utils/consoleFormat';
 import { formatIstDateTime } from '../utils/istTime';
-import { NAV_ITEMS } from '../utils/navConfig';
+import { getVisibleNavItems } from '../utils/navConfig';
 import {
   detectSwipeAxisLock,
   evaluateDrawerGesture,
@@ -51,6 +51,7 @@ interface TopActionBarProps {
   drawerOpen?: boolean;
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
+  profileMenu?: React.ReactNode;
 }
 
 export const TopActionBar: React.FC<TopActionBarProps> = ({
@@ -71,6 +72,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   drawerOpen,
   onDrawerOpenChange,
   edgeDragPx = null,
+  profileMenu,
 }) => {
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
   const mobileMenuOpen = drawerOpen !== undefined ? drawerOpen : internalMenuOpen;
@@ -129,6 +131,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   const playitOnline = state.playit_state === 'Connected';
   const watchdogActive = state.auto_backup || state.status === 'ONLINE';
   const isViewer = state.role === 'viewer';
+  const visibleTabs = getVisibleNavItems(state.role);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -226,82 +229,85 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               </button>
             </div>
 
-            {isViewer ? (
-              <div className="inline-flex items-center gap-1 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 shrink-0">
-                <Eye className="h-3.5 w-3.5" />
-                <span>View</span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Quick server controls">
-                {/* Start: Vibrant when offline, subdued when already online */}
-                <button
-                  type="button"
-                  onClick={() => onAction('start')}
-                  disabled={busyAction !== null}
-                  aria-label="Start server"
-                  title={javaOnline ? 'Server is already online' : 'Start Server'}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all disabled:opacity-45 ${
-                    javaOnline
-                      ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#7a847e] dark:text-[#7f8f88]'
-                      : 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#052e16] shadow-xs'
-                  }`}
-                >
-                  <Play className="h-4 w-4 fill-current translate-x-[0.5px]" />
-                </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isViewer ? (
+                <div className="inline-flex items-center gap-1 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 shrink-0">
+                  <Eye className="h-3.5 w-3.5" />
+                  <span>View</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Quick server controls">
+                  {/* Start: Vibrant when offline, subdued when already online */}
+                  <button
+                    type="button"
+                    onClick={() => onAction('start')}
+                    disabled={busyAction !== null}
+                    aria-label="Start server"
+                    title={javaOnline ? 'Server is already online' : 'Start Server'}
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all disabled:opacity-45 ${
+                      javaOnline
+                        ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#7a847e] dark:text-[#7f8f88]'
+                        : 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#052e16] shadow-xs'
+                    }`}
+                  >
+                    <Play className="h-4 w-4 fill-current translate-x-[0.5px]" />
+                  </button>
 
-                {/* Restart: Sky Arrow */}
-                <button
-                  type="button"
-                  onClick={() => onAction('restart')}
-                  disabled={busyAction !== null}
-                  aria-label="Restart server"
-                  title="Restart Server"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 active:scale-95 transition-all disabled:opacity-45"
-                >
-                  <RotateCw className={`h-4 w-4 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-                </button>
+                  {/* Restart: Sky Arrow */}
+                  <button
+                    type="button"
+                    onClick={() => onAction('restart')}
+                    disabled={busyAction !== null}
+                    aria-label="Restart server"
+                    title="Restart Server"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 active:scale-95 transition-all disabled:opacity-45"
+                  >
+                    <RotateCw className={`h-4 w-4 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
+                  </button>
 
-                {/* Stop: Classic O| Power Symbol */}
-                <button
-                  type="button"
-                  onClick={() => setPendingConfirm('stop')}
-                  disabled={busyAction !== null}
-                  aria-label="Stop server"
-                  title="Stop Server (Power Off)"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 active:scale-95 transition-all disabled:opacity-45"
-                >
-                  <Power className="h-4 w-4" />
-                </button>
+                  {/* Stop: Classic O| Power Symbol */}
+                  <button
+                    type="button"
+                    onClick={() => setPendingConfirm('stop')}
+                    disabled={busyAction !== null}
+                    aria-label="Stop server"
+                    title="Stop Server (Power Off)"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 active:scale-95 transition-all disabled:opacity-45"
+                  >
+                    <Power className="h-4 w-4" />
+                  </button>
 
-                {/* Save World */}
-                <button
-                  type="button"
-                  onClick={() => onAction('backup')}
-                  disabled={busyAction !== null}
-                  aria-label="Save and backup world"
-                  title="Save & Backup World"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-500/40 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 active:scale-95 transition-all disabled:opacity-45"
-                >
-                  <Save className="h-4 w-4" />
-                </button>
+                  {/* Save World */}
+                  <button
+                    type="button"
+                    onClick={() => onAction('backup')}
+                    disabled={busyAction !== null}
+                    aria-label="Save and backup world"
+                    title="Save & Backup World"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-500/40 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 active:scale-95 transition-all disabled:opacity-45"
+                  >
+                    <Save className="h-4 w-4" />
+                  </button>
 
-                {/* Stop & Sync to Drive */}
-                <button
-                  type="button"
-                  onClick={() => setPendingConfirm('stop_sync')}
-                  disabled={busyAction !== null}
-                  aria-label="Stop server and sync world"
-                  title="Stop & Sync World to Drive"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 active:scale-95 transition-all disabled:opacity-45"
-                >
-                  {busyAction === 'stop_sync' ? (
-                    <HardDriveDownload className="h-4 w-4 animate-pulse" />
-                  ) : (
-                    <PowerOff className="h-4 w-4" />
-                  )}
-                </button>
-              </div>
-            )}
+                  {/* Stop & Sync to Drive */}
+                  <button
+                    type="button"
+                    onClick={() => setPendingConfirm('stop_sync')}
+                    disabled={busyAction !== null}
+                    aria-label="Stop server and sync world"
+                    title="Stop & Sync World to Drive"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 active:scale-95 transition-all disabled:opacity-45"
+                  >
+                    {busyAction === 'stop_sync' ? (
+                      <HardDriveDownload className="h-4 w-4 animate-pulse" />
+                    ) : (
+                      <PowerOff className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              )}
+              {profileMenu}
+            </div>
           </div>
 
           {/* Slim Sticky Service Strip (Java / Bedrock / Playit at 1 glance) */}
@@ -439,6 +445,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 />
               </div>
             )}
+            {profileMenu}
           </div>
         </div>
       </header>
@@ -736,13 +743,12 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               {onSelectTab && (
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#7a847e] dark:text-[#6e7e77] mb-1.5">
-                    Panels (6)
+                    Panels ({visibleTabs.length})
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {NAV_ITEMS.map((tab) => {
+                    {visibleTabs.map((tab) => {
                       const Icon = tab.icon;
                       const isCurrent = activeTab === tab.id;
-                      const locked = Boolean(tab.adminOnly && isViewer);
                       return (
                         <button
                           key={tab.id}
@@ -775,12 +781,6 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                               {tab.subtitle}
                             </div>
                           </div>
-                          {locked && (
-                            <Lock
-                              className="h-3 w-3 shrink-0 opacity-55"
-                              aria-hidden="true"
-                            />
-                          )}
                         </button>
                       );
                     })}
@@ -790,7 +790,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
 
               <div className="pt-2 border-t border-[#e2e5df] dark:border-[#232c28] space-y-1.5">
                 <PWAInstallButton compact />
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className={`grid gap-1.5 ${isViewer ? 'grid-cols-1' : 'grid-cols-3'}`}>
                   <button
                     type="button"
                     onClick={onToggleTheme}
@@ -803,7 +803,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                     )}
                     <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
                   </button>
-                  {onRelink && (
+                  {!isViewer && onRelink && (
                     <button
                       type="button"
                       onClick={() => {
@@ -817,17 +817,19 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                       <span>Re-link</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      onOpenBridge();
-                    }}
-                    className="h-9 flex items-center justify-center gap-1 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
-                  >
-                    <Link2 className="h-3.5 w-3.5" />
-                    <span>Bridge</span>
-                  </button>
+                  {!isViewer && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenBridge();
+                      }}
+                      className="h-9 flex items-center justify-center gap-1 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2 text-xs font-semibold text-teal-700 dark:text-teal-400"
+                    >
+                      <Link2 className="h-3.5 w-3.5" />
+                      <span>Bridge</span>
+                    </button>
+                  )}
                 </div>
                 {onLockConsole && (
                   <button

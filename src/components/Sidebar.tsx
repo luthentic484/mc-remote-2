@@ -12,7 +12,7 @@ import type { ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatMetric } from '../utils/consoleFormat';
 import { formatIstDateTime } from '../utils/istTime';
-import { NAV_ITEMS } from '../utils/navConfig';
+import { getVisibleNavItems } from '../utils/navConfig';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SidebarProps {
@@ -218,10 +218,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Clean 6-Button Main Navigation with Gliding Active Highlight */}
+      {/* Main Navigation with Gliding Active Highlight (admin-only items hidden for viewers) */}
       <nav aria-label="Server sections" className="flex-1 overflow-y-auto px-2.5 py-3 select-none">
         {(() => {
-          const activeIndex = NAV_ITEMS.findIndex((it) => it.id === activeTab);
+          const visibleItems = getVisibleNavItems(state.role);
+          const activeIndex = visibleItems.findIndex((it) => it.id === activeTab);
           const itemStep = collapsed ? 48 : 52;
           return (
             <div className="relative flex flex-col gap-1">
@@ -236,10 +237,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   }}
                 />
               )}
-              {NAV_ITEMS.map((item) => {
+              {visibleItems.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
-                const locked = Boolean(item.adminOnly && state.role === 'viewer');
                 return (
                   <button
                     key={item.id}
@@ -251,7 +251,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className={`mc-nav-item relative z-10 flex items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                       collapsed
                         ? 'w-11 h-11 mx-auto justify-center px-0'
-                        : 'w-full h-[48px] justify-between gap-2.5 px-2.5 py-2'
+                        : 'w-full h-[48px] justify-start gap-2.5 px-2.5 py-2'
                     } ${
                       active
                         ? 'text-teal-900 dark:text-teal-200'
@@ -279,9 +279,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         </span>
                       )}
                     </span>
-                    {!collapsed && locked && (
-                      <Lock className="h-3.5 w-3.5 shrink-0 opacity-55" aria-hidden="true" />
-                    )}
                   </button>
                 );
               })}
@@ -307,25 +304,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <Sun key="sun-c" className="h-4 w-4 mc-icon-swap" />
               )}
             </button>
-            <button
-              type="button"
-              onClick={onRelink}
-              disabled={!hasGist || relinking}
-              title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
-              aria-label="Re-link bridge"
-              className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
-            >
-              <RefreshCw className={`h-4 w-4 ${relinking ? 'animate-spin' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={onOpenBridge}
-              title="Open Bridge Settings"
-              aria-label="Bridge Settings"
-              className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-teal-700 dark:text-teal-400 hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors"
-            >
-              <Link2 className="h-4 w-4" />
-            </button>
+            {state.role !== 'viewer' && (
+              <>
+                <button
+                  type="button"
+                  onClick={onRelink}
+                  disabled={!hasGist || relinking}
+                  title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
+                  aria-label="Re-link bridge"
+                  className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+                >
+                  <RefreshCw className={`h-4 w-4 ${relinking ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenBridge}
+                  title="Open Bridge Settings"
+                  aria-label="Bridge Settings"
+                  className="w-11 h-10 flex items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-teal-700 dark:text-teal-400 hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors"
+                >
+                  <Link2 className="h-4 w-4" />
+                </button>
+              </>
+            )}
             {onLockConsole && (
               <button
                 type="button"
@@ -363,26 +364,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
             <PWAInstallButton compact />
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={onRelink}
-                disabled={!hasGist || relinking}
-                title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
-                className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${relinking ? 'animate-spin' : ''}`} />
-                <span>Re-link</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenBridge}
-                className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors whitespace-nowrap"
-              >
-                <Link2 className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
-                <span>Bridge</span>
-              </button>
-            </div>
+            {state.role !== 'viewer' && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={onRelink}
+                  disabled={!hasGist || relinking}
+                  title={hasGist ? 'Re-fetch Gist endpoint' : 'Available when connected via Secret Gist'}
+                  className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] disabled:opacity-45 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${relinking ? 'animate-spin' : ''}`} />
+                  <span>Re-link</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenBridge}
+                  className="min-h-[38px] flex items-center justify-center gap-1.5 rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] px-2.5 py-2 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#1b2320] transition-colors whitespace-nowrap"
+                >
+                  <Link2 className="h-3.5 w-3.5 shrink-0 text-teal-700 dark:text-teal-400" />
+                  <span>Bridge</span>
+                </button>
+              </div>
+            )}
             {onLockConsole && (
               <button
                 type="button"

@@ -74,10 +74,14 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
     },
     {
       id: 'nav-players',
-      title: 'Players & Audit',
-      subtitle: 'Roster, inventory viewer, whitelist and grief audit',
+      title: isViewer ? 'Players' : 'Players & Audit',
+      subtitle: isViewer
+        ? 'Roster and inventory viewer'
+        : 'Roster, inventory viewer, whitelist and grief audit',
       category: 'navigation',
-      keywords: ['players', 'inventory', 'ender', 'whitelist', 'ops', 'bans', 'audit', 'ledger'],
+      keywords: isViewer
+        ? ['players', 'inventory', 'ender', 'roster', 'stats']
+        : ['players', 'inventory', 'ender', 'whitelist', 'ops', 'bans', 'audit', 'ledger'],
       shortcut: '4',
       payload: { kind: 'tab', tab: 'players' },
     },
@@ -98,53 +102,53 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
       keywords: ['network', 'playit', 'bedrock', 'geyser', 'ports', 'invite', 'tunnel'],
       payload: { kind: 'tab', tab: 'server', serverSubTab: 'network' },
     },
-    {
-      id: 'nav-server-world',
-      title: 'Server → Gameplay',
-      subtitle: isViewer ? 'Admin only' : 'MOTD, difficulty, view distance and rules',
-      category: 'navigation',
-      keywords: ['gameplay', 'world', 'settings', 'motd', 'difficulty', 'pvp'],
-      disabled: isViewer,
-      payload: { kind: 'tab', tab: 'server', serverSubTab: 'world' },
-    },
-    {
-      id: 'nav-server-runtime',
-      title: 'Server → JVM & Idle',
-      subtitle: isViewer ? 'Admin only' : 'Heap sizing, GC flags and idle auto-stop',
-      category: 'navigation',
-      keywords: ['jvm', 'java', 'heap', 'gc', 'idle', 'runtime', 'memory'],
-      disabled: isViewer,
-      payload: { kind: 'tab', tab: 'server', serverSubTab: 'runtime' },
-    },
-    {
-      id: 'nav-server-schedules',
-      title: 'Server → Automation',
-      subtitle: isViewer ? 'Admin only' : 'Scheduled backups and auto-restarts',
-      category: 'navigation',
-      keywords: ['automation', 'schedule', 'cron', 'tasks', 'auto'],
-      disabled: isViewer,
-      payload: { kind: 'tab', tab: 'server', serverSubTab: 'schedules' },
-    },
-    {
-      id: 'nav-server-discord',
-      title: 'Server → Discord',
-      subtitle: isViewer ? 'Admin only' : 'Webhook alerts and event notifications',
-      category: 'navigation',
-      keywords: ['discord', 'webhook', 'alerts', 'notifications'],
-      disabled: isViewer,
-      payload: { kind: 'tab', tab: 'server', serverSubTab: 'discord' },
-    },
-    {
-      id: 'nav-backups',
-      title: 'Backups & Snapshots',
-      subtitle: isViewer ? 'Admin only' : 'Google Drive world archives and restores',
-      category: 'navigation',
-      keywords: ['backups', 'snapshots', 'drive', 'restore', 'download', 'archive'],
-      shortcut: '6',
-      disabled: isViewer,
-      payload: { kind: 'tab', tab: 'backups' },
-    },
   ];
+
+  if (!isViewer) {
+    items.push(
+      {
+        id: 'nav-server-world',
+        title: 'Server → Gameplay',
+        subtitle: 'MOTD, difficulty, view distance and rules',
+        category: 'navigation',
+        keywords: ['gameplay', 'world', 'settings', 'motd', 'difficulty', 'pvp'],
+        payload: { kind: 'tab', tab: 'server', serverSubTab: 'world' },
+      },
+      {
+        id: 'nav-server-runtime',
+        title: 'Server → JVM & Idle',
+        subtitle: 'Heap sizing, GC flags and idle auto-stop',
+        category: 'navigation',
+        keywords: ['jvm', 'java', 'heap', 'gc', 'idle', 'runtime', 'memory'],
+        payload: { kind: 'tab', tab: 'server', serverSubTab: 'runtime' },
+      },
+      {
+        id: 'nav-server-schedules',
+        title: 'Server → Automation',
+        subtitle: 'Scheduled backups and auto-restarts',
+        category: 'navigation',
+        keywords: ['automation', 'schedule', 'cron', 'tasks', 'auto'],
+        payload: { kind: 'tab', tab: 'server', serverSubTab: 'schedules' },
+      },
+      {
+        id: 'nav-server-discord',
+        title: 'Server → Discord',
+        subtitle: 'Webhook alerts and event notifications',
+        category: 'navigation',
+        keywords: ['discord', 'webhook', 'alerts', 'notifications'],
+        payload: { kind: 'tab', tab: 'server', serverSubTab: 'discord' },
+      },
+      {
+        id: 'nav-backups',
+        title: 'Backups & Snapshots',
+        subtitle: 'Google Drive world archives and restores',
+        category: 'navigation',
+        keywords: ['backups', 'snapshots', 'drive', 'restore', 'download', 'archive'],
+        shortcut: '6',
+        payload: { kind: 'tab', tab: 'backups' },
+      },
+    );
+  }
 
   // Server Controls (admin only)
   if (!isViewer) {
@@ -269,34 +273,35 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
   }
 
   // Workspace utilities
-  items.push(
-    {
-      id: 'ws-theme',
-      title: ctx.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-      subtitle: 'Toggle dashboard color appearance',
-      category: 'appearance',
-      keywords: ['theme', 'dark', 'light', 'mode', 'appearance', 'color'],
-      payload: { kind: 'theme' },
-    },
-    {
+  items.push({
+    id: 'ws-theme',
+    title: ctx.theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+    subtitle: 'Toggle dashboard color appearance',
+    category: 'appearance',
+    keywords: ['theme', 'dark', 'light', 'mode', 'appearance', 'color'],
+    payload: { kind: 'theme' },
+  });
+
+  if (!isViewer) {
+    items.push({
       id: 'ws-bridge',
       title: 'Open Bridge Settings',
       subtitle: 'Manage Gist Vault, tunnel link or offline snapshot',
       category: 'appearance',
       keywords: ['bridge', 'gist', 'tunnel', 'connection', 'settings'],
       payload: { kind: 'bridge' },
-    },
-  );
-
-  if (ctx.hasGist) {
-    items.push({
-      id: 'ws-relink',
-      title: 'Re-link from Secret Gist',
-      subtitle: 'Re-fetch and decrypt the latest tunnel endpoint',
-      category: 'appearance',
-      keywords: ['relink', 'refresh', 'gist', 'reconnect'],
-      payload: { kind: 'relink' },
     });
+
+    if (ctx.hasGist) {
+      items.push({
+        id: 'ws-relink',
+        title: 'Re-link from Secret Gist',
+        subtitle: 'Re-fetch and decrypt the latest tunnel endpoint',
+        category: 'appearance',
+        keywords: ['relink', 'refresh', 'gist', 'reconnect'],
+        payload: { kind: 'relink' },
+      });
+    }
   }
 
   items.push({

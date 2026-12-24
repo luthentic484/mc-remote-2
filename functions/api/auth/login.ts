@@ -120,6 +120,12 @@ export const onRequestPost: PagesHandler = async ({ request, env }) => {
 
     const match = await verifyPassword(password, account.password_salt, account.password_hash);
     if (!match) {
+      if (account.password_salt === 'discord_only') {
+        return jsonResponse(
+          { error: 'This account signs in with Discord. Click "Continue with Discord" instead.' },
+          401,
+        );
+      }
       return jsonResponse({ error: 'Invalid edition, username, Discord ID, or password.' }, 401);
     }
 

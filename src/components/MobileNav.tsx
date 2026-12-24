@@ -1,23 +1,28 @@
 import React, { useRef } from 'react';
 import type { TabId } from '../types/server';
-import { MOBILE_BAR_TABS } from '../utils/navConfig';
+import { getVisibleNavItems } from '../utils/navConfig';
 import { getAdjacentTab } from '../utils/swipeGestures';
 
 interface MobileNavProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  role?: 'admin' | 'viewer';
 }
 
 export const MobileNav: React.FC<MobileNavProps> = ({
   activeTab,
   onSelectTab,
+  role,
 }) => {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
 
+  const visibleTabs = getVisibleNavItems(role);
+  const allowedTabIds = visibleTabs.map((t) => t.id);
+
   const activeIdx = Math.max(
     0,
-    MOBILE_BAR_TABS.findIndex((t) => t.id === activeTab),
+    visibleTabs.findIndex((t) => t.id === activeTab),
   );
 
   return (
@@ -38,7 +43,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           const dy = e.touches[0].clientY - swipeStartRef.current.y;
           if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy) * 1.1) {
             swipedRef.current = true;
-            const next = getAdjacentTab(activeTab, dx < 0 ? 'next' : 'prev');
+            const next = getAdjacentTab(activeTab, dx < 0 ? 'next' : 'prev', allowedTabIds);
             if (next) onSelectTab(next);
           }
         }}
@@ -50,13 +55,17 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           swipeStartRef.current = null;
           swipedRef.current = false;
         }}
-        className="relative grid grid-cols-6 items-center h-[64px] touch-pan-y select-none"
+        style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, minmax(0, 1fr))` }}
+        className="relative grid items-center h-[64px] touch-pan-y select-none"
       >
         {/* Sliding Spring Top Glow Bar */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 w-1/6 transition-transform duration-300 mc-spring-snappy flex justify-center"
-          style={{ transform: `translate3d(${activeIdx * 100}%, 0, 0)` }}
+          className="pointer-events-none absolute inset-y-0 left-0 transition-transform duration-300 mc-spring-snappy flex justify-center"
+          style={{
+            width: `${100 / visibleTabs.length}%`,
+            transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
+          }}
         >
           <span
             key={activeIdx}
@@ -64,7 +73,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           />
         </div>
 
-        {MOBILE_BAR_TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const Icon = tab.icon;
           const active = activeTab === tab.id;
           return (

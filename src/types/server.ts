@@ -472,9 +472,23 @@ export interface AuthUserProfile {
   role: 'admin' | 'member';
   createdAt: string;
   lastLoginAt: string;
+  ignLinked?: boolean;
   authProvider?: 'local' | 'discord';
   discordUsername?: string;
   discordAvatarUrl?: string | null;
+}
+
+export interface AdminNotification {
+  id: string;
+  kind: 'username_change' | 'ign_linked' | string;
+  actorDiscordId: string;
+  actorDiscordName: string;
+  oldValue: string;
+  newValue: string;
+  source: 'web' | 'discord_bot' | string;
+  message: string;
+  createdAt: string;
+  read: boolean;
 }
 
 export interface PublicServerSummary {
