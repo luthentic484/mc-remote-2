@@ -1539,6 +1539,9 @@ export default function App() {
           setAdminNotifications(res.notifications);
           setUnreadNotifCount(res.unreadCount);
         }),
+        fetchCloudPublicServerInfo().then((info) => {
+          if (info) setPublicInfo(info);
+        }),
       );
     }
     await Promise.all(tasks);
@@ -1614,11 +1617,13 @@ export default function App() {
 
   const handleReconnectAutoBridge = useCallback(async () => {
     if (cloudStatus?.backend !== 'cloudflare') return;
-    const [bridge, info] = await Promise.all([
+    const [bridge, info, status] = await Promise.all([
       fetchCloudBridgeConnection(),
       fetchCloudPublicServerInfo(),
+      fetchCloudAuthStatus(),
     ]);
     if (info) setPublicInfo(info);
+    if (status) setCloudStatus(status);
     if (bridge && bridge.configured && bridge.mode === 'direct') {
       pollingPausedRef.current = false;
       setConnection({
@@ -1629,7 +1634,11 @@ export default function App() {
       showNotice('Synced live Colab Cloudflare tunnel!', '#10b981');
       return;
     }
-    showNotice('No active Colab tunnel reported yet. Start your Colab cell to link automatically.', '#f59e0b');
+    if (status && status.botSyncConfigured === false) {
+      showNotice('Add BOT_SYNC_SECRET in Cloudflare Worker settings first.', '#f59e0b');
+      return;
+    }
+    showNotice('No active Colab tunnel reported yet. Paste the instant sync snippet in Colab.', '#f59e0b');
   }, [cloudStatus?.backend, showNotice]);
 
   const handleUpdateProfile = useCallback(
@@ -1771,6 +1780,7 @@ export default function App() {
         myLatestRequest={myLatestNameRequest}
         bridgeLinked={publicInfo.bridgeLinked}
         bridgeUpdatedAt={publicInfo.bridgeUpdatedAt ?? null}
+        botSyncConfigured={cloudStatus?.botSyncConfigured}
         onReconnectBridge={
           cloudStatus?.backend === 'cloudflare' && authUser.role === 'admin'
             ? () => void handleReconnectAutoBridge()

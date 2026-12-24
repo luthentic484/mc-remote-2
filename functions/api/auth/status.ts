@@ -42,6 +42,8 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
       d1Configured: true,
       discordConfigured,
       bridgeConfigured: staticBridgeConfigured || Boolean(dynamicBridge),
+      botSyncConfigured:
+        userRow?.role === 'admin' ? Boolean((env.BOT_SYNC_SECRET || '').trim()) : undefined,
       authenticated: Boolean(userRow),
       user: userRow ? toPublicAccount(userRow) : null,
       pendingDiscord,

@@ -18,6 +18,7 @@ export interface CloudAuthStatus {
   d1Configured: boolean;
   discordConfigured: boolean;
   bridgeConfigured: boolean;
+  botSyncConfigured?: boolean;
   authenticated: boolean;
   user: AuthUserProfile | null;
   pendingDiscord: PendingDiscordProfile | null;

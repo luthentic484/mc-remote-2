@@ -5,6 +5,7 @@ import {
   CheckCheck,
   ChevronDown,
   Clock,
+  Copy,
   Gamepad2,
   Home,
   Loader2,
@@ -37,6 +38,7 @@ interface UserProfileMenuProps {
   myLatestRequest?: UsernameChangeRequest | null;
   bridgeLinked?: boolean;
   bridgeUpdatedAt?: string | null;
+  botSyncConfigured?: boolean;
   onReconnectBridge?: () => void;
   onRefreshNotifications?: () => void;
   onMarkNotificationsRead?: () => void;
@@ -65,6 +67,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   myLatestRequest = null,
   bridgeLinked = false,
   bridgeUpdatedAt = null,
+  botSyncConfigured,
   onReconnectBridge,
   onRefreshNotifications,
   onMarkNotificationsRead,
@@ -83,6 +86,7 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   const [saving, setSaving] = useState(false);
   const [decidingId, setDecidingId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [copiedSyncCell, setCopiedSyncCell] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ kind: 'ok' | 'pending' | 'err'; text: string } | null>(
     null,
   );
@@ -177,6 +181,28 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
       await onCancelMyRequest(myPendingRequest.id);
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleCopyColabSyncCell = async () => {
+    const siteOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+    const snippet = [
+      'import requests',
+      'from google.colab import userdata',
+      `SITE_URL = (userdata.get("MC_SITE_URL") or "${siteOrigin}").strip().rstrip("/")`,
+      'SECRET = (userdata.get("MC_BOT_SYNC_SECRET") or "").strip()',
+      'base = (state.get("popout_base") or "").strip().rstrip("/")',
+      'assert SECRET, "Add MC_BOT_SYNC_SECRET in Colab Secrets first"',
+      'assert base.startswith("https://") and ".colab.dev" not in base, f"No Cloudflare URL yet: {base!r}"',
+      'r = requests.post(f"{SITE_URL}/api/bot/sync-bridge", headers={"Authorization": f"Bearer {SECRET}", "Content-Type": "application/json"}, json={"apiUrl": base, "adminToken": pop_token, "viewerToken": viewer_token}, timeout=15)',
+      'print(r.status_code, r.text)',
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedSyncCell(true);
+      window.setTimeout(() => setCopiedSyncCell(false), 2500);
+    } catch {
+      setSaveMsg({ kind: 'err', text: 'Clipboard blocked. Please copy manually.' });
     }
   };
 
@@ -524,33 +550,66 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
 
           {/* Admin Colab Auto-Bridge Status */}
           {isAdmin && isCloud && (
-            <div className="px-3.5 py-2.5 border-b border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#141816] dark:text-white">
-                  <Wifi
-                    className={`h-3.5 w-3.5 shrink-0 ${
-                      bridgeLinked ? 'text-emerald-600 dark:text-emerald-400' : 'text-[#7a847e]'
-                    }`}
-                  />
-                  <span>{bridgeLinked ? 'Colab Tunnel Linked' : 'Waiting for Colab'}</span>
+            <div className="px-3.5 py-2.5 border-b border-[#e2e5df] dark:border-[#232c28] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#141816] dark:text-white">
+                    <Wifi
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        bridgeLinked
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : botSyncConfigured === false
+                            ? 'text-amber-500'
+                            : 'text-[#7a847e]'
+                      }`}
+                    />
+                    <span>
+                      {bridgeLinked
+                        ? 'Colab Tunnel Linked'
+                        : botSyncConfigured === false
+                          ? 'BOT_SYNC_SECRET Missing'
+                          : 'Waiting for Colab'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-[#7a847e] dark:text-[#8ea198] leading-snug">
+                    {bridgeLinked && bridgeUpdatedAt
+                      ? `Synced ${formatIstDateTime(bridgeUpdatedAt, { includeSeconds: false })}`
+                      : botSyncConfigured === false
+                        ? 'Add BOT_SYNC_SECRET in Cloudflare Worker settings'
+                        : 'Run the sync snippet in your open Colab notebook'}
+                  </div>
                 </div>
-                <div className="text-[10px] text-[#7a847e] dark:text-[#8ea198] truncate">
-                  {bridgeLinked && bridgeUpdatedAt
-                    ? `Synced ${formatIstDateTime(bridgeUpdatedAt, { includeSeconds: false })}`
-                    : 'Auto-updates when Colab starts'}
-                </div>
+                {onReconnectBridge && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onReconnectBridge();
+                    }}
+                    className="shrink-0 h-7 inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#151b19] px-2 text-[10.5px] font-bold text-[#141816] dark:text-[#eef2f0] hover:bg-[#f0f2ee] dark:hover:bg-[#1c2521]"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Sync</span>
+                  </button>
+                )}
               </div>
-              {onReconnectBridge && (
+              {!bridgeLinked && botSyncConfigured !== false && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onReconnectBridge();
-                  }}
-                  className="shrink-0 h-7 inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#151b19] px-2 text-[10.5px] font-bold text-[#141816] dark:text-[#eef2f0] hover:bg-[#f0f2ee] dark:hover:bg-[#1c2521]"
+                  onClick={() => void handleCopyColabSyncCell()}
+                  className="w-full h-7 inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-700/25 dark:border-teal-400/30 bg-teal-50/70 dark:bg-teal-500/10 hover:bg-teal-100/70 dark:hover:bg-teal-500/20 text-[10.5px] font-bold text-teal-800 dark:text-teal-200 transition-colors"
                 >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Sync</span>
+                  {copiedSyncCell ? (
+                    <>
+                      <Check className="h-3 w-3" />
+                      <span>Copied! Run in a new Colab cell</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3 w-3" />
+                      <span>Copy Instant Colab Sync Snippet</span>
+                    </>
+                  )}
                 </button>
               )}
             </div>
