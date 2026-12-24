@@ -9,6 +9,7 @@ import {
   DISCORD_ONLY_SALT,
   constantTimeEqual,
   jsonResponse,
+  resolveNameChangePolicy,
 } from '../../_lib/auth';
 import {
   createAdminNotification,
@@ -16,6 +17,7 @@ import {
   listKnownPlayerNames,
   requireDb,
   sendAdminWebhookNotification,
+  upsertPendingNameRequest,
   type AccountRow,
 } from '../../_lib/db';
 import type { PagesHandler } from '../../_lib/types';
@@ -40,6 +42,7 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
     discordUsername?: string;
     username?: string;
     edition?: string;
+    reason?: string;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -107,11 +110,72 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
       .slice(0, 80);
     const newServerMatch = matchedServerName ?? norm.value.serverName;
 
-    let wasLinked = false;
-    let oldName = '';
+    const wasLinked = existing ? isIgnLinked(existing) : false;
+    const oldName = existing && wasLinked ? existing.in_game_name : '';
+
+    if (existing && wasLinked && oldName === norm.value.inputName && existing.edition === edition) {
+      return jsonResponse({
+        ok: true,
+        pendingApproval: false,
+        changed: false,
+        oldUsername: oldName,
+        newUsername: norm.value.inputName,
+        edition,
+        discordId: idCheck.id,
+      });
+    }
+
+    const policy = resolveNameChangePolicy({
+      isAdmin,
+      isLinked: wasLinked,
+    });
+
+    if (existing && policy === 'require_approval') {
+      const pendingReq = await upsertPendingNameRequest(db, {
+        account: { ...existing, discord_username: actorName },
+        newEdition: edition,
+        newName: norm.value.inputName,
+        lookupKey: norm.value.lookupKey,
+        serverMatchName: newServerMatch,
+        source: 'discord_bot',
+        reason: typeof body.reason === 'string' ? body.reason : undefined,
+      });
+
+      await createAdminNotification(db, {
+        kind: 'change_requested',
+        actorDiscordId: idCheck.id,
+        actorDiscordName: actorName,
+        oldValue: oldName,
+        newValue: norm.value.inputName,
+        source: 'discord_bot',
+        message: `${actorName} requested to change username from "${oldName}" to "${norm.value.inputName}" (${edition.toUpperCase()}) via Discord Bot. Approval required.`,
+      });
+
+      const webhookPromise = sendAdminWebhookNotification(
+        env,
+        'Approval Needed: Minecraft Username Change',
+        `**Discord:** ${actorName} (\`${idCheck.id}\`)\n**From:** \`${oldName}\`\n**To:** \`${norm.value.inputName}\`\n**Edition:** ${edition === 'bedrock' ? 'Bedrock (Floodgate)' : 'Java'}\n**Source:** \`/mcname\` Discord Bot Command\n**Request ID:** \`${pendingReq.id.slice(0, 8)}\`${
+          pendingReq.reason ? `\n**Reason:** ${pendingReq.reason}` : ''
+        }\n\nApprove or reject in your **Profile Menu** on the website or via \`/mcapprove\` in Discord.`,
+        0xf59e0b,
+      );
+      waitUntil(webhookPromise);
+
+      return jsonResponse(
+        {
+          ok: true,
+          pendingApproval: true,
+          requestId: pendingReq.id,
+          oldUsername: oldName,
+          newUsername: norm.value.inputName,
+          edition,
+          discordId: idCheck.id,
+        },
+        202,
+      );
+    }
+
     if (existing) {
-      wasLinked = isIgnLinked(existing);
-      oldName = wasLinked ? existing.in_game_name : '';
       await db
         .prepare(
           'UPDATE accounts SET edition = ?, in_game_name = ?, server_match_name = ?, lookup_key = ?, discord_username = ? WHERE id = ?',
@@ -158,7 +222,7 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
 
     const webhookPromise = sendAdminWebhookNotification(
       env,
-      wasLinked ? 'Minecraft Username Changed (Discord Bot)' : 'Minecraft Account Linked (Discord Bot)',
+      wasLinked ? 'Minecraft Username Changed (Admin)' : 'Minecraft Account Linked (Discord Bot)',
       `**Discord:** ${actorName} (\`${idCheck.id}\`)\n${
         wasLinked
           ? `**From:** \`${oldName}\`\n**To:** \`${norm.value.inputName}\``
@@ -170,6 +234,7 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
 
     return jsonResponse({
       ok: true,
+      pendingApproval: false,
       changed: wasLinked,
       oldUsername: oldName || null,
       newUsername: norm.value.inputName,
@@ -183,3 +248,4 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
     );
   }
 };
+

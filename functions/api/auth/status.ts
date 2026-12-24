@@ -1,6 +1,7 @@
 import { isDiscordOAuthConfigured, jsonResponse } from '../../_lib/auth';
 import {
   getSessionUser,
+  readBridgeConnection,
   readDiscordProof,
   requireDb,
   toPublicAccount,
@@ -10,7 +11,7 @@ import type { PagesHandler } from '../../_lib/types';
 export const onRequestGet: PagesHandler = async ({ request, env }) => {
   const discordConfigured = isDiscordOAuthConfigured(env);
   const d1Configured = Boolean(env.DB);
-  const bridgeConfigured = Boolean(
+  const staticBridgeConfigured = Boolean(
     (env.BRIDGE_API_URL && env.BRIDGE_API_TOKEN) || env.BRIDGE_GIST_ID,
   );
 
@@ -19,7 +20,7 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
       backend: 'cloudflare',
       d1Configured: false,
       discordConfigured,
-      bridgeConfigured,
+      bridgeConfigured: staticBridgeConfigured,
       authenticated: false,
       user: null,
       pendingDiscord: null,
@@ -29,17 +30,18 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
 
   try {
     const db = requireDb(env);
-    const [userRow, pendingDiscord, accRow] = await Promise.all([
+    const [userRow, pendingDiscord, accRow, dynamicBridge] = await Promise.all([
       getSessionUser(request, db),
       readDiscordProof(request, db, false),
       db.prepare('SELECT COUNT(*) AS cnt FROM accounts').first<{ cnt: number }>(),
+      readBridgeConnection(db),
     ]);
 
     return jsonResponse({
       backend: 'cloudflare',
       d1Configured: true,
       discordConfigured,
-      bridgeConfigured,
+      bridgeConfigured: staticBridgeConfigured || Boolean(dynamicBridge),
       authenticated: Boolean(userRow),
       user: userRow ? toPublicAccount(userRow) : null,
       pendingDiscord,
@@ -51,7 +53,7 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
         backend: 'cloudflare',
         d1Configured,
         discordConfigured,
-        bridgeConfigured,
+        bridgeConfigured: staticBridgeConfigured,
         authenticated: false,
         user: null,
         pendingDiscord: null,

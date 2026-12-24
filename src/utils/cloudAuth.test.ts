@@ -10,9 +10,11 @@ import {
   hashPassword,
   isDiscordOAuthConfigured,
   isDiscordOnlyAccount,
+  isValidBridgeTunnelUrl,
   isValidDiscordWebhookUrl,
   oauthPopupHtmlResponse,
   parseCookies,
+  resolveNameChangePolicy,
   verifyPassword,
   verifySameOriginMutation,
 } from '../../functions/_lib/auth.ts';
@@ -130,3 +132,25 @@ test('hides admin-only tabs from viewers in navigation and swipe order', () => {
   assert.equal(getAdjacentTab('server', 'next', viewerIds), null);
   assert.equal(getAdjacentTab('server', 'next', adminIds), 'backups');
 });
+
+test('validates Colab Cloudflare temporary tunnel URLs strictly', () => {
+  assert.equal(isValidBridgeTunnelUrl('https://cool-breeze-123.trycloudflare.com'), true);
+  assert.equal(isValidBridgeTunnelUrl('https://panel.example.org/'), true);
+  assert.equal(isValidBridgeTunnelUrl('http://cool-breeze-123.trycloudflare.com'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://proxy.colab.dev'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://localhost:3000'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://127.0.0.1:8080'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://169.254.169.254/latest'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://192.168.1.10'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://10.0.0.5'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://user:pass@example.com'), false);
+  assert.equal(isValidBridgeTunnelUrl('https://[::1]:8080'), false);
+});
+
+test('enforces admin approval policy for already-linked members', () => {
+  assert.equal(resolveNameChangePolicy({ isAdmin: false, isLinked: false }), 'direct_link');
+  assert.equal(resolveNameChangePolicy({ isAdmin: true, isLinked: false }), 'direct_link');
+  assert.equal(resolveNameChangePolicy({ isAdmin: true, isLinked: true }), 'direct_admin');
+  assert.equal(resolveNameChangePolicy({ isAdmin: false, isLinked: true }), 'require_approval');
+});
+

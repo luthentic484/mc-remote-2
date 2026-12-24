@@ -1,3 +1,4 @@
+import { onRequestPost as adminNameRequestsPost } from './functions/api/admin/name-requests';
 import { onRequestGet as adminNotificationsGet, onRequestPost as adminNotificationsPost } from './functions/api/admin/notifications';
 import { onRequestPost as adminSyncPost } from './functions/api/admin/sync-server';
 import { onRequestGet as discordCallbackGet } from './functions/api/auth/discord/callback';
@@ -5,11 +6,14 @@ import { onRequestGet as discordPendingGet } from './functions/api/auth/discord/
 import { onRequestGet as discordUrlGet } from './functions/api/auth/discord/url';
 import { onRequestPost as loginPost } from './functions/api/auth/login';
 import { onRequestPost as logoutPost } from './functions/api/auth/logout';
+import { onRequestGet as authNameRequestsGet, onRequestPost as authNameRequestsPost } from './functions/api/auth/name-requests';
 import { onRequestGet as playerCheckGet } from './functions/api/auth/player-check';
 import { onRequestPost as profilePost } from './functions/api/auth/profile';
 import { onRequestPost as registerPost } from './functions/api/auth/register';
 import { onRequestGet as authStatusGet } from './functions/api/auth/status';
+import { onRequestPost as botApproveRequestPost } from './functions/api/bot/approve-request';
 import { onRequestPost as botChangeUsernamePost } from './functions/api/bot/change-username';
+import { onRequestPost as botSyncBridgePost } from './functions/api/bot/sync-bridge';
 import { onRequestGet as bridgeConnectGet } from './functions/api/bridge/connect';
 import { onRequestGet as healthGet } from './functions/api/health';
 import { onRequestGet as publicServerInfoGet } from './functions/api/public/server-info';
@@ -33,9 +37,13 @@ const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
   '/api/auth/login': { POST: loginPost },
   '/api/auth/logout': { POST: logoutPost },
   '/api/auth/profile': { POST: profilePost },
+  '/api/auth/name-requests': { GET: authNameRequestsGet, POST: authNameRequestsPost },
   '/api/admin/sync-server': { POST: adminSyncPost },
   '/api/admin/notifications': { GET: adminNotificationsGet, POST: adminNotificationsPost },
+  '/api/admin/name-requests': { POST: adminNameRequestsPost },
   '/api/bot/change-username': { POST: botChangeUsernamePost },
+  '/api/bot/approve-request': { POST: botApproveRequestPost },
+  '/api/bot/sync-bridge': { POST: botSyncBridgePost },
   '/api/bridge/connect': { GET: bridgeConnectGet },
 };
 

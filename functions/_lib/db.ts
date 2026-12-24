@@ -1,4 +1,9 @@
-import type { AdminNotification, AuthUserProfile, PublicServerSummary } from '../../src/types/server';
+import type {
+  AdminNotification,
+  AuthUserProfile,
+  PublicServerSummary,
+  UsernameChangeRequest,
+} from '../../src/types/server';
 import {
   DISCORD_PROOF_COOKIE,
   DISCORD_PROOF_TTL_SEC,
@@ -6,6 +11,7 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_SEC,
   constantTimeEqual,
+  isValidBridgeTunnelUrl,
   isValidDiscordWebhookUrl,
   parseCookies,
   randomToken,
@@ -288,7 +294,12 @@ export async function ensureNotificationsTable(db: D1Database): Promise<void> {
 export async function createAdminNotification(
   db: D1Database,
   input: {
-    kind: 'username_change' | 'ign_linked';
+    kind:
+      | 'username_change'
+      | 'ign_linked'
+      | 'change_requested'
+      | 'change_approved'
+      | 'change_rejected';
     actorDiscordId: string;
     actorDiscordName: string;
     oldValue: string;
@@ -422,3 +433,389 @@ export async function sendAdminWebhookNotification(
     return false;
   }
 }
+
+export interface StoredBridgeConnection {
+  apiUrl: string;
+  adminToken: string;
+  viewerToken: string;
+  updatedAt: string;
+}
+
+export async function saveBridgeConnection(
+  db: D1Database,
+  input: { apiUrl: string; adminToken: string; viewerToken: string },
+): Promise<StoredBridgeConnection> {
+  const cleanUrl = input.apiUrl.trim().replace(/\/+$/, '');
+  if (!isValidBridgeTunnelUrl(cleanUrl)) {
+    throw new Error('Bridge URL must be a valid public HTTPS tunnel URL.');
+  }
+  const cleanAdmin = input.adminToken.trim();
+  const cleanViewer = input.viewerToken.trim();
+  if (!cleanAdmin) {
+    throw new Error('Bridge admin token is required.');
+  }
+  const record: StoredBridgeConnection = {
+    apiUrl: cleanUrl,
+    adminToken: cleanAdmin,
+    viewerToken: cleanViewer,
+    updatedAt: new Date().toISOString(),
+  };
+  await db
+    .prepare(
+      `INSERT INTO server_meta (key, value, updated_at)
+       VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    )
+    .bind('bridge_connection', JSON.stringify(record), record.updatedAt)
+    .run();
+  return record;
+}
+
+export async function readBridgeConnection(db: D1Database): Promise<StoredBridgeConnection | null> {
+  const row = await db
+    .prepare('SELECT value, updated_at FROM server_meta WHERE key = ? LIMIT 1')
+    .bind('bridge_connection')
+    .first<{ value: string; updated_at: string }>();
+  if (!row?.value) return null;
+  try {
+    const parsed = JSON.parse(row.value) as Partial<StoredBridgeConnection>;
+    if (!parsed.apiUrl || !parsed.adminToken || !isValidBridgeTunnelUrl(parsed.apiUrl)) {
+      return null;
+    }
+    return {
+      apiUrl: parsed.apiUrl.replace(/\/+$/, ''),
+      adminToken: parsed.adminToken,
+      viewerToken: typeof parsed.viewerToken === 'string' ? parsed.viewerToken : '',
+      updatedAt: parsed.updatedAt || row.updated_at || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface NameChangeRequestRow {
+  id: string;
+  account_id: string;
+  discord_id: string;
+  discord_name: string;
+  old_edition: 'java' | 'bedrock';
+  old_name: string;
+  new_edition: 'java' | 'bedrock';
+  new_name: string;
+  lookup_key: string;
+  server_match_name: string;
+  source: string;
+  status: string;
+  reason: string;
+  reviewer_note: string;
+  reviewed_by: string;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+function toPublicNameRequest(row: NameChangeRequestRow): UsernameChangeRequest {
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    discordId: row.discord_id,
+    discordName: row.discord_name,
+    oldEdition: row.old_edition === 'bedrock' ? 'bedrock' : 'java',
+    oldName: row.old_name,
+    newEdition: row.new_edition === 'bedrock' ? 'bedrock' : 'java',
+    newName: row.new_name,
+    source: row.source,
+    status: row.status,
+    reason: row.reason || undefined,
+    reviewerNote: row.reviewer_note || undefined,
+    reviewedBy: row.reviewed_by || undefined,
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+export async function ensureNameRequestsTable(db: D1Database): Promise<void> {
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS username_change_requests (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL,
+        discord_id TEXT NOT NULL,
+        discord_name TEXT NOT NULL,
+        old_edition TEXT NOT NULL DEFAULT 'java',
+        old_name TEXT NOT NULL DEFAULT '',
+        new_edition TEXT NOT NULL DEFAULT 'java',
+        new_name TEXT NOT NULL,
+        lookup_key TEXT NOT NULL,
+        server_match_name TEXT NOT NULL,
+        source TEXT NOT NULL DEFAULT 'web',
+        status TEXT NOT NULL DEFAULT 'pending',
+        reason TEXT NOT NULL DEFAULT '',
+        reviewer_note TEXT NOT NULL DEFAULT '',
+        reviewed_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        reviewed_at TEXT
+      )`,
+    ),
+    db.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_username_change_requests_status
+       ON username_change_requests(status, created_at DESC)`,
+    ),
+  ]);
+}
+
+export async function upsertPendingNameRequest(
+  db: D1Database,
+  input: {
+    account: AccountRow;
+    newEdition: 'java' | 'bedrock';
+    newName: string;
+    lookupKey: string;
+    serverMatchName: string;
+    source: 'web' | 'discord_bot';
+    reason?: string;
+  },
+): Promise<UsernameChangeRequest> {
+  await ensureNameRequestsTable(db);
+  const nowIso = new Date().toISOString();
+  const discordName = (input.account.discord_username || input.account.discord_id).slice(0, 80);
+  const cleanReason = (input.reason || '').trim().slice(0, 200);
+
+  // Enforce a single active pending request per account to prevent spam.
+  await db
+    .prepare(
+      `UPDATE username_change_requests
+       SET status = 'cancelled', reviewed_at = ?
+       WHERE account_id = ? AND status = 'pending'`,
+    )
+    .bind(nowIso, input.account.id)
+    .run();
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO username_change_requests
+       (id, account_id, discord_id, discord_name, old_edition, old_name, new_edition, new_name, lookup_key, server_match_name, source, status, reason, reviewer_note, reviewed_by, created_at, reviewed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, '', '', ?, NULL)`,
+    )
+    .bind(
+      id,
+      input.account.id,
+      input.account.discord_id,
+      discordName,
+      input.account.edition,
+      input.account.in_game_name,
+      input.newEdition,
+      input.newName,
+      input.lookupKey,
+      input.serverMatchName,
+      input.source,
+      cleanReason,
+      nowIso,
+    )
+    .run();
+
+  return {
+    id,
+    accountId: input.account.id,
+    discordId: input.account.discord_id,
+    discordName,
+    oldEdition: input.account.edition,
+    oldName: input.account.in_game_name,
+    newEdition: input.newEdition,
+    newName: input.newName,
+    source: input.source,
+    status: 'pending',
+    reason: cleanReason || undefined,
+    createdAt: nowIso,
+    reviewedAt: null,
+  };
+}
+
+export async function listPendingNameRequests(
+  db: D1Database,
+  limit = 25,
+): Promise<UsernameChangeRequest[]> {
+  await ensureNameRequestsTable(db);
+  const safeLimit = Math.max(1, Math.min(50, Math.trunc(limit)));
+  const res = await db
+    .prepare(
+      `SELECT * FROM username_change_requests
+       WHERE status = 'pending'
+       ORDER BY created_at DESC
+       LIMIT ?`,
+    )
+    .bind(safeLimit)
+    .all<NameChangeRequestRow>();
+  return (res.results ?? []).map(toPublicNameRequest);
+}
+
+export async function getLatestNameRequestForAccount(
+  db: D1Database,
+  accountId: string,
+): Promise<{ pending: UsernameChangeRequest | null; latest: UsernameChangeRequest | null }> {
+  await ensureNameRequestsTable(db);
+  const [pendingRow, latestRow] = await Promise.all([
+    db
+      .prepare(
+        `SELECT * FROM username_change_requests
+         WHERE account_id = ? AND status = 'pending'
+         ORDER BY created_at DESC
+         LIMIT 1`,
+      )
+      .bind(accountId)
+      .first<NameChangeRequestRow>(),
+    db
+      .prepare(
+        `SELECT * FROM username_change_requests
+         WHERE account_id = ? AND status != 'cancelled'
+         ORDER BY created_at DESC
+         LIMIT 1`,
+      )
+      .bind(accountId)
+      .first<NameChangeRequestRow>(),
+  ]);
+  return {
+    pending: pendingRow ? toPublicNameRequest(pendingRow) : null,
+    latest: latestRow ? toPublicNameRequest(latestRow) : null,
+  };
+}
+
+export async function cancelPendingNameRequestForAccount(
+  db: D1Database,
+  accountId: string,
+  requestId?: string,
+): Promise<boolean> {
+  await ensureNameRequestsTable(db);
+  const nowIso = new Date().toISOString();
+  const res = requestId
+    ? await db
+        .prepare(
+          `UPDATE username_change_requests
+           SET status = 'cancelled', reviewed_at = ?
+           WHERE id = ? AND account_id = ? AND status = 'pending'`,
+        )
+        .bind(nowIso, requestId, accountId)
+        .run()
+    : await db
+        .prepare(
+          `UPDATE username_change_requests
+           SET status = 'cancelled', reviewed_at = ?
+           WHERE account_id = ? AND status = 'pending'`,
+        )
+        .bind(nowIso, accountId)
+        .run();
+  return Number(res.meta?.changes ?? 0) > 0;
+}
+
+export async function decideNameChangeRequest(
+  db: D1Database,
+  input: {
+    requestId: string;
+    decision: 'approve' | 'reject';
+    reviewerDiscordId: string;
+    reviewerName: string;
+    reviewerNote?: string;
+  },
+): Promise<
+  | { ok: true; request: UsernameChangeRequest }
+  | { ok: false; status: number; error: string }
+> {
+  await ensureNameRequestsTable(db);
+  const row = await db
+    .prepare('SELECT * FROM username_change_requests WHERE id = ? LIMIT 1')
+    .bind(input.requestId)
+    .first<NameChangeRequestRow>();
+  if (!row) {
+    return { ok: false, status: 404, error: 'Username change request not found.' };
+  }
+  if (row.status !== 'pending') {
+    return { ok: false, status: 409, error: `Request is already ${row.status}.` };
+  }
+
+  const nowIso = new Date().toISOString();
+  const cleanNote = (input.reviewerNote || '').trim().slice(0, 200);
+  const reviewedBy = input.reviewerName.slice(0, 80);
+
+  if (input.decision === 'approve') {
+    const taken = await db
+      .prepare('SELECT id FROM accounts WHERE lookup_key = ? AND id != ? LIMIT 1')
+      .bind(row.lookup_key, row.account_id)
+      .first<{ id: string }>();
+    if (taken) {
+      return {
+        ok: false,
+        status: 409,
+        error: `"${row.new_name}" is now linked to another Discord account.`,
+      };
+    }
+
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE accounts
+           SET edition = ?, in_game_name = ?, server_match_name = ?, lookup_key = ?
+           WHERE id = ?`,
+        )
+        .bind(row.new_edition, row.new_name, row.server_match_name, row.lookup_key, row.account_id),
+      db
+        .prepare(
+          `UPDATE username_change_requests
+           SET status = 'approved', reviewer_note = ?, reviewed_by = ?, reviewed_at = ?
+           WHERE id = ? AND status = 'pending'`,
+        )
+        .bind(cleanNote, reviewedBy, nowIso, row.id),
+    ]);
+
+    await createAdminNotification(db, {
+      kind: 'change_approved',
+      actorDiscordId: row.discord_id,
+      actorDiscordName: row.discord_name,
+      oldValue: row.old_name,
+      newValue: row.new_name,
+      source: row.source === 'discord_bot' ? 'discord_bot' : 'web',
+      message: `${reviewedBy} approved ${row.discord_name}'s name change: "${row.old_name}" → "${row.new_name}".`,
+    });
+
+    return {
+      ok: true,
+      request: toPublicNameRequest({
+        ...row,
+        status: 'approved',
+        reviewer_note: cleanNote,
+        reviewed_by: reviewedBy,
+        reviewed_at: nowIso,
+      }),
+    };
+  }
+
+  await db
+    .prepare(
+      `UPDATE username_change_requests
+       SET status = 'rejected', reviewer_note = ?, reviewed_by = ?, reviewed_at = ?
+       WHERE id = ? AND status = 'pending'`,
+    )
+    .bind(cleanNote, reviewedBy, nowIso, row.id)
+    .run();
+
+  await createAdminNotification(db, {
+    kind: 'change_rejected',
+    actorDiscordId: row.discord_id,
+    actorDiscordName: row.discord_name,
+    oldValue: row.old_name,
+    newValue: row.new_name,
+    source: row.source === 'discord_bot' ? 'discord_bot' : 'web',
+    message: `${reviewedBy} rejected ${row.discord_name}'s name change request: "${row.old_name}" → "${row.new_name}".`,
+  });
+
+  return {
+    ok: true,
+    request: toPublicNameRequest({
+      ...row,
+      status: 'rejected',
+      reviewer_note: cleanNote,
+      reviewed_by: reviewedBy,
+      reviewed_at: nowIso,
+    }),
+  };
+}
+

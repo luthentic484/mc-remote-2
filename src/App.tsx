@@ -33,6 +33,7 @@ import type {
   SnapshotInfo,
   SparkReport,
   TabId,
+  UsernameChangeRequest,
 } from './types/server';
 import {
   LEDGER_WINDOW_MINUTES,
@@ -40,15 +41,19 @@ import {
   type MinecraftEdition,
 } from './utils/authValidation';
 import {
+  cancelNameChangeRequest,
+  decideAdminNameRequest,
   fetchAdminNotifications,
   fetchCloudAuthStatus,
   fetchCloudBridgeConnection,
   fetchCloudPublicServerInfo,
+  fetchNameChangeRequests,
   logoutCloudSession,
   markAdminNotificationsRead,
   syncCloudServerMetadata,
   updateCloudProfile,
   type CloudAuthStatus,
+  type UpdateProfileResult,
 } from './utils/cloudAuthClient';
 import {
   clearLocalSession,
@@ -243,6 +248,9 @@ export default function App() {
   );
   const [adminNotifications, setAdminNotifications] = useState<AdminNotification[]>([]);
   const [unreadNotifCount, setUnreadNotifCount] = useState(0);
+  const [pendingNameRequests, setPendingNameRequests] = useState<UsernameChangeRequest[]>([]);
+  const [myPendingNameRequest, setMyPendingNameRequest] = useState<UsernameChangeRequest | null>(null);
+  const [myLatestNameRequest, setMyLatestNameRequest] = useState<UsernameChangeRequest | null>(null);
   const [ignBannerDismissed, setIgnBannerDismissed] = useState(false);
 
   // Per-Backup Archive Inspector Modal state (3rd button on every snapshot row)
@@ -421,6 +429,38 @@ export default function App() {
     if (params.get('autostart') === '1') {
       const init = createInitialDemoStore();
       const role = params.get('demoRole') === 'viewer' ? 'viewer' : 'admin';
+      const nowIso = new Date().toISOString();
+      setAuthUser({
+        id: role === 'admin' ? 'demo-admin' : 'demo-member',
+        edition: 'java',
+        inGameName: role === 'admin' ? 'ServerOwner' : 'AlexMiner',
+        serverMatchName: role === 'admin' ? 'ServerOwner' : 'AlexMiner',
+        discordId: role === 'admin' ? '610420466678628352' : '998877665544332211',
+        discordUsername: role === 'admin' ? 'OwnerDemo' : 'Alex',
+        role: role === 'admin' ? 'admin' : 'member',
+        ignLinked: true,
+        authProvider: 'discord',
+        createdAt: nowIso,
+        lastLoginAt: nowIso,
+      });
+      if (role === 'admin') {
+        setPendingNameRequests([
+          {
+            id: 'demo-req-1',
+            accountId: 'demo-member',
+            discordId: '998877665544332211',
+            discordName: 'Alex',
+            oldEdition: 'java',
+            oldName: 'AlexMiner',
+            newEdition: 'java',
+            newName: 'AlexBuilder',
+            source: 'discord_bot',
+            status: 'pending',
+            reason: 'Changed my Mojang name',
+            createdAt: nowIso,
+          },
+        ]);
+      }
       setDemoStore({ ...init, state: { ...init.state, role } });
       setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
       return;
@@ -1483,22 +1523,35 @@ export default function App() {
     connection?.mode === 'demo' ? getDemoPlayersOverview(demoStore) : realPlayersOverview;
 
   const refreshAdminNotifications = useCallback(async () => {
-    if (cloudStatus?.backend !== 'cloudflare' || authUser?.role !== 'admin') return;
-    const res = await fetchAdminNotifications();
-    if (res) {
-      setAdminNotifications(res.notifications);
-      setUnreadNotifCount(res.unreadCount);
+    if (cloudStatus?.backend !== 'cloudflare' || !authUser) return;
+    const tasks: Promise<unknown>[] = [
+      fetchNameChangeRequests().then((reqData) => {
+        if (!reqData) return;
+        setMyPendingNameRequest(reqData.myPendingRequest);
+        setMyLatestNameRequest(reqData.myLatestRequest);
+        setPendingNameRequests(reqData.pendingRequests);
+      }),
+    ];
+    if (authUser.role === 'admin') {
+      tasks.push(
+        fetchAdminNotifications().then((res) => {
+          if (!res) return;
+          setAdminNotifications(res.notifications);
+          setUnreadNotifCount(res.unreadCount);
+        }),
+      );
     }
-  }, [cloudStatus?.backend, authUser?.role]);
+    await Promise.all(tasks);
+  }, [cloudStatus?.backend, authUser]);
 
   useEffect(() => {
-    if (cloudStatus?.backend !== 'cloudflare' || authUser?.role !== 'admin') return;
+    if (cloudStatus?.backend !== 'cloudflare' || !authUser) return;
     void refreshAdminNotifications();
     const id = window.setInterval(() => {
       void refreshAdminNotifications();
     }, 60000);
     return () => window.clearInterval(id);
-  }, [cloudStatus?.backend, authUser?.role, refreshAdminNotifications]);
+  }, [cloudStatus?.backend, authUser, refreshAdminNotifications]);
 
   // If a viewer ever lands on an admin-only tab (e.g. demo role toggle), move them safely away
   useEffect(() => {
@@ -1515,38 +1568,127 @@ export default function App() {
     }
   }, []);
 
+  const handleDecideNameRequest = useCallback(
+    async (
+      id: string,
+      decision: 'approve' | 'reject',
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      if (cloudStatus?.backend !== 'cloudflare') {
+        setPendingNameRequests((prev) => prev.filter((r) => r.id !== id));
+        showNotice(
+          decision === 'approve' ? 'Request approved (Demo)' : 'Request rejected (Demo)',
+          decision === 'approve' ? '#10b981' : '#f59e0b',
+        );
+        return { ok: true };
+      }
+      const res = await decideAdminNameRequest({ id, decision });
+      if (!res.ok) return res;
+      showNotice(
+        decision === 'approve'
+          ? `Approved ${res.request.discordName} → ${res.request.newName}`
+          : `Rejected ${res.request.discordName}'s rename request`,
+        decision === 'approve' ? '#10b981' : '#f59e0b',
+      );
+      await refreshAdminNotifications();
+      return { ok: true };
+    },
+    [cloudStatus?.backend, refreshAdminNotifications, showNotice],
+  );
+
+  const handleCancelMyNameRequest = useCallback(
+    async (id?: string) => {
+      if (cloudStatus?.backend !== 'cloudflare') {
+        setMyPendingNameRequest(null);
+        showNotice('Pending rename request cancelled', '#f59e0b');
+        return;
+      }
+      const ok = await cancelNameChangeRequest(id);
+      if (ok) {
+        setMyPendingNameRequest(null);
+        showNotice('Pending rename request cancelled', '#f59e0b');
+        await refreshAdminNotifications();
+      }
+    },
+    [cloudStatus?.backend, refreshAdminNotifications, showNotice],
+  );
+
+  const handleReconnectAutoBridge = useCallback(async () => {
+    if (cloudStatus?.backend !== 'cloudflare') return;
+    const [bridge, info] = await Promise.all([
+      fetchCloudBridgeConnection(),
+      fetchCloudPublicServerInfo(),
+    ]);
+    if (info) setPublicInfo(info);
+    if (bridge && bridge.configured && bridge.mode === 'direct') {
+      pollingPausedRef.current = false;
+      setConnection({
+        mode: 'real',
+        apiUrl: bridge.apiUrl,
+        token: bridge.token,
+      });
+      showNotice('Synced live Colab Cloudflare tunnel!', '#10b981');
+      return;
+    }
+    showNotice('No active Colab tunnel reported yet. Start your Colab cell to link automatically.', '#f59e0b');
+  }, [cloudStatus?.backend, showNotice]);
+
   const handleUpdateProfile = useCallback(
     async (input: {
       edition: MinecraftEdition;
       username: string;
-    }): Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string }> => {
+      reason?: string;
+    }): Promise<UpdateProfileResult> => {
       if (cloudStatus?.backend === 'cloudflare') {
         const res = await updateCloudProfile(input);
         if (res.ok) {
-          setAuthUser(res.user);
-          setIgnBannerDismissed(false);
-          setCloudStatus((prev) => (prev ? { ...prev, user: res.user } : prev));
-          showNotice(`Minecraft name synced as ${res.user.inGameName}`, '#10b981');
-          if (res.user.role === 'admin') {
-            void refreshAdminNotifications();
+          if (res.pendingApproval) {
+            setMyPendingNameRequest(res.request);
+            setMyLatestNameRequest(res.request);
+            showNotice(`Rename request sent for admin approval (${res.request.newName}).`, '#f59e0b');
+          } else {
+            setAuthUser(res.user);
+            setIgnBannerDismissed(false);
+            setCloudStatus((prev) => (prev ? { ...prev, user: res.user } : prev));
+            showNotice(`Minecraft name synced as ${res.user.inGameName}`, '#10b981');
           }
+          void refreshAdminNotifications();
         }
         return res;
       }
-      // Local preview fallback
+      // Local preview fallback mirrors the same admin-approval rule
       const norm = normalizeMinecraftUsername(input.username, input.edition);
       if (!norm.ok) return { ok: false, error: norm.error };
       if (!authUser) return { ok: false, error: 'Sign in first.' };
+      if (authUser.role !== 'admin' && authUser.ignLinked !== false) {
+        const req: UsernameChangeRequest = {
+          id: `demo-${Date.now()}`,
+          accountId: authUser.id,
+          discordId: authUser.discordId,
+          discordName: authUser.discordUsername || authUser.inGameName,
+          oldEdition: authUser.edition,
+          oldName: authUser.inGameName,
+          newEdition: input.edition,
+          newName: norm.value.inputName,
+          source: 'web',
+          status: 'pending',
+          reason: input.reason,
+          createdAt: new Date().toISOString(),
+        };
+        setMyPendingNameRequest(req);
+        setMyLatestNameRequest(req);
+        showNotice(`Rename request sent for admin approval (${req.newName}).`, '#f59e0b');
+        return { ok: true, user: authUser, pendingApproval: true, request: req };
+      }
       const updated: AuthUserProfile = {
         ...authUser,
         edition: input.edition,
-        inGameName: norm.value.serverName,
+        inGameName: norm.value.inputName,
         ignLinked: true,
       };
       setAuthUser(updated);
       setIgnBannerDismissed(false);
       showNotice(`Minecraft name updated to ${updated.inGameName}`, '#10b981');
-      return { ok: true, user: updated };
+      return { ok: true, user: updated, pendingApproval: false };
     },
     [cloudStatus?.backend, authUser, refreshAdminNotifications, showNotice],
   );
@@ -1589,7 +1731,7 @@ export default function App() {
             user.ignLinked === false
               ? 'Signed in with Discord! Link your Minecraft name above.'
               : user.role === 'admin'
-                ? `Welcome ${user.inGameName}! Link your live bridge anytime in Server Settings.`
+                ? `Welcome ${user.inGameName}! Start Colab to auto-link your live tunnel.`
                 : `Welcome back, ${user.inGameName}!`,
             '#10b981',
           );
@@ -1624,8 +1766,20 @@ export default function App() {
         isCloud={cloudStatus?.backend === 'cloudflare'}
         notifications={adminNotifications}
         unreadCount={unreadNotifCount}
+        pendingRequests={pendingNameRequests}
+        myPendingRequest={myPendingNameRequest}
+        myLatestRequest={myLatestNameRequest}
+        bridgeLinked={publicInfo.bridgeLinked}
+        bridgeUpdatedAt={publicInfo.bridgeUpdatedAt ?? null}
+        onReconnectBridge={
+          cloudStatus?.backend === 'cloudflare' && authUser.role === 'admin'
+            ? () => void handleReconnectAutoBridge()
+            : undefined
+        }
         onRefreshNotifications={() => void refreshAdminNotifications()}
         onMarkNotificationsRead={() => void handleMarkNotificationsRead()}
+        onDecideRequest={handleDecideNameRequest}
+        onCancelMyRequest={handleCancelMyNameRequest}
         onUpdateProfile={handleUpdateProfile}
         onOpenHome={
           connection && activeTab !== 'home' ? () => selectTab('home') : undefined

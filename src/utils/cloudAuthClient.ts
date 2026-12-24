@@ -3,6 +3,7 @@ import type {
   AuthUserProfile,
   PublicServerInfoResponse,
   PublicServerSummary,
+  UsernameChangeRequest,
 } from '../types/server';
 import type { MinecraftEdition } from './authValidation';
 
@@ -30,6 +31,20 @@ export interface PlayerEligibilityResult {
   alreadyRegistered: boolean;
   error?: string;
 }
+
+export type UpdateProfileResult =
+  | {
+      ok: true;
+      user: AuthUserProfile;
+      pendingApproval?: false;
+    }
+  | {
+      ok: true;
+      user: AuthUserProfile;
+      pendingApproval: true;
+      request: UsernameChangeRequest;
+    }
+  | { ok: false; error: string };
 
 async function parseJsonSafe<T>(res: Response): Promise<T | null> {
   const ct = res.headers.get('content-type') || '';
@@ -210,8 +225,23 @@ export async function syncCloudServerMetadata(payload: {
 
 export async function fetchCloudBridgeConnection(): Promise<
   | { configured: false }
-  | { configured: true; mode: 'direct'; apiUrl: string; token: string; role: 'admin' | 'viewer' }
-  | { configured: true; mode: 'gist'; gistId: string; requiresPin: true; role: 'admin' }
+  | {
+      configured: true;
+      mode: 'direct';
+      source?: 'colab_auto' | 'env';
+      apiUrl: string;
+      token: string;
+      role: 'admin' | 'viewer';
+      updatedAt?: string;
+    }
+  | {
+      configured: true;
+      mode: 'gist';
+      source?: 'env';
+      gistId: string;
+      requiresPin: true;
+      role: 'admin';
+    }
   | null
 > {
   try {
@@ -229,18 +259,96 @@ export async function fetchCloudBridgeConnection(): Promise<
 export async function updateCloudProfile(input: {
   edition: MinecraftEdition;
   username: string;
-}): Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string }> {
+  reason?: string;
+}): Promise<UpdateProfileResult> {
   const res = await fetch('/api/auth/profile', {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
-  const data = await parseJsonSafe<{ ok?: boolean; user?: AuthUserProfile; error?: string }>(res);
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    pendingApproval?: boolean;
+    request?: UsernameChangeRequest;
+    user?: AuthUserProfile;
+    error?: string;
+  }>(res);
   if (!res.ok || !data?.user) {
     return { ok: false, error: data?.error || `Could not update username (HTTP ${res.status}).` };
   }
-  return { ok: true, user: data.user };
+  if (data.pendingApproval && data.request) {
+    return {
+      ok: true,
+      user: data.user,
+      pendingApproval: true,
+      request: data.request,
+    };
+  }
+  return { ok: true, user: data.user, pendingApproval: false };
+}
+
+export async function fetchNameChangeRequests(): Promise<{
+  myPendingRequest: UsernameChangeRequest | null;
+  myLatestRequest: UsernameChangeRequest | null;
+  pendingRequests: UsernameChangeRequest[];
+} | null> {
+  try {
+    const res = await fetch('/api/auth/name-requests', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await parseJsonSafe<{
+      myPendingRequest: UsernameChangeRequest | null;
+      myLatestRequest: UsernameChangeRequest | null;
+      pendingRequests: UsernameChangeRequest[];
+    }>(res);
+    if (!data) return null;
+    return {
+      myPendingRequest: data.myPendingRequest ?? null,
+      myLatestRequest: data.myLatestRequest ?? null,
+      pendingRequests: Array.isArray(data.pendingRequests) ? data.pendingRequests : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function cancelNameChangeRequest(id?: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/auth/name-requests', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'cancel', id }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function decideAdminNameRequest(input: {
+  id: string;
+  decision: 'approve' | 'reject';
+  note?: string;
+}): Promise<{ ok: true; request: UsernameChangeRequest } | { ok: false; error: string }> {
+  const res = await fetch('/api/admin/name-requests', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    request?: UsernameChangeRequest;
+    error?: string;
+  }>(res);
+  if (!res.ok || !data?.request) {
+    return { ok: false, error: data?.error || `Could not process request (HTTP ${res.status}).` };
+  }
+  return { ok: true, request: data.request };
 }
 
 export async function fetchAdminNotifications(): Promise<{
@@ -277,4 +385,5 @@ export async function markAdminNotificationsRead(ids?: string[]): Promise<boolea
     return false;
   }
 }
+
 

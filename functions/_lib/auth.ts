@@ -103,6 +103,60 @@ export function isValidDiscordWebhookUrl(rawUrl: string): boolean {
   }
 }
 
+/**
+ * Validates that a Colab-synced Cloudflare tunnel URL is a clean public HTTPS origin.
+ * Blocks HTTP, embedded credentials, loopback, private RFC1918, link-local metadata, and .colab.dev proxy URLs.
+ */
+export function isValidBridgeTunnelUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!host || !host.includes('.')) return false;
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.colab.dev')
+    ) {
+      return false;
+    }
+    // Reject IPv6 literals (loopback/unique-local/link-local)
+    if (host.includes(':')) return false;
+    // Reject raw IPv4 loopback, private, link-local, or unspecified addresses
+    const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+    if (ipv4) {
+      const octets = ipv4.slice(1).map((n) => Number(n));
+      if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
+      const [a, b] = octets;
+      if (a === 0 || a === 10 || a === 127) return false;
+      if (a === 169 && b === 254) return false;
+      if (a === 172 && b >= 16 && b <= 31) return false;
+      if (a === 192 && b === 168) return false;
+      if (a === 100 && b >= 64 && b <= 127) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export type NameChangePolicy = 'direct_link' | 'direct_admin' | 'require_approval';
+
+/**
+ * First-time Minecraft name linking is allowed directly (subject to roster/uniqueness checks).
+ * Admins can update directly; already-linked members must go through admin approval.
+ */
+export function resolveNameChangePolicy(input: {
+  isAdmin: boolean;
+  isLinked: boolean;
+}): NameChangePolicy {
+  if (!input.isLinked) return 'direct_link';
+  if (input.isAdmin) return 'direct_admin';
+  return 'require_approval';
+}
+
 export function parseCookies(headerValue: string | null): Record<string, string> {
   const out: Record<string, string> = {};
   if (!headerValue) return out;

@@ -480,7 +480,7 @@ export interface AuthUserProfile {
 
 export interface AdminNotification {
   id: string;
-  kind: 'username_change' | 'ign_linked' | string;
+  kind: 'username_change' | 'ign_linked' | 'change_requested' | 'change_approved' | 'change_rejected' | string;
   actorDiscordId: string;
   actorDiscordName: string;
   oldValue: string;
@@ -489,6 +489,24 @@ export interface AdminNotification {
   message: string;
   createdAt: string;
   read: boolean;
+}
+
+export interface UsernameChangeRequest {
+  id: string;
+  accountId: string;
+  discordId: string;
+  discordName: string;
+  oldEdition: 'java' | 'bedrock';
+  oldName: string;
+  newEdition: 'java' | 'bedrock';
+  newName: string;
+  source: 'web' | 'discord_bot' | string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled' | string;
+  reason?: string;
+  reviewerNote?: string;
+  reviewedBy?: string;
+  createdAt: string;
+  reviewedAt?: string | null;
 }
 
 export interface PublicServerSummary {
@@ -507,6 +525,7 @@ export interface PublicServerInfoResponse {
   knownPlayersCount: number;
   accountsCount: number;
   bridgeLinked: boolean;
+  bridgeUpdatedAt?: string | null;
   ledgerWindowMinutes: number;
 }
 

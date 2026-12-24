@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { AlertCircle, Check, Gamepad2, Loader2, Smartphone, X } from 'lucide-react';
 import type { AuthUserProfile } from '../types/server';
 import { normalizeMinecraftUsername, type MinecraftEdition } from '../utils/authValidation';
+import type { UpdateProfileResult } from '../utils/cloudAuthClient';
 
 interface LinkIgnBannerProps {
   user: AuthUserProfile;
   onSave: (input: {
     edition: MinecraftEdition;
     username: string;
-  }) => Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string }>;
+    reason?: string;
+  }) => Promise<UpdateProfileResult>;
   onDismiss: () => void;
 }
 
@@ -45,7 +47,7 @@ export const LinkIgnBanner: React.FC<LinkIgnBannerProps> = ({ user, onSave, onDi
           Sync your Minecraft in-game name with Discord
         </p>
         <p className="text-[11px] text-teal-900/80 dark:text-teal-200/80">
-          Enter your Java username or Bedrock gamertag (without the leading dot). You can change it later from your profile or with <code className="font-mono font-semibold">/mcname</code> in Discord.
+          Enter your Java username or Bedrock gamertag (without the leading dot). Once linked, later changes require admin approval via your profile or <code className="font-mono font-semibold">/mcname</code>.
         </p>
         {error && (
           <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300">

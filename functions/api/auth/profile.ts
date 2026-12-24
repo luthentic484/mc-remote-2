@@ -3,7 +3,11 @@ import {
   normalizeMinecraftUsername,
   type MinecraftEdition,
 } from '../../../src/utils/authValidation';
-import { jsonResponse, verifySameOriginMutation } from '../../_lib/auth';
+import {
+  jsonResponse,
+  resolveNameChangePolicy,
+  verifySameOriginMutation,
+} from '../../_lib/auth';
 import {
   createAdminNotification,
   getSessionUser,
@@ -12,6 +16,7 @@ import {
   requireDb,
   sendAdminWebhookNotification,
   toPublicAccount,
+  upsertPendingNameRequest,
 } from '../../_lib/db';
 import type { PagesHandler } from '../../_lib/types';
 
@@ -20,9 +25,9 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
     return jsonResponse({ error: 'Cross-origin request rejected.' }, 403);
   }
 
-  let body: { edition?: string; username?: string };
+  let body: { edition?: string; username?: string; reason?: string };
   try {
-    body = (await request.json()) as { edition?: string; username?: string };
+    body = (await request.json()) as { edition?: string; username?: string; reason?: string };
   } catch {
     return jsonResponse({ error: 'Invalid JSON request body.' }, 400);
   }
@@ -79,6 +84,59 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
       oldName !== norm.value.inputName ||
       user.edition !== edition;
 
+    if (!isChanged) {
+      return jsonResponse({ ok: true, pendingApproval: false, user: toPublicAccount(user) });
+    }
+
+    const policy = resolveNameChangePolicy({
+      isAdmin: user.role === 'admin',
+      isLinked: wasLinked,
+    });
+    const actorName = user.discord_username || user.discord_id;
+
+    // Already-linked non-admin members MUST wait for admin approval before changing IGN.
+    if (policy === 'require_approval') {
+      const pendingReq = await upsertPendingNameRequest(db, {
+        account: user,
+        newEdition: edition,
+        newName: norm.value.inputName,
+        lookupKey: norm.value.lookupKey,
+        serverMatchName: newServerMatch,
+        source: 'web',
+        reason: typeof body.reason === 'string' ? body.reason : undefined,
+      });
+
+      await createAdminNotification(db, {
+        kind: 'change_requested',
+        actorDiscordId: user.discord_id,
+        actorDiscordName: actorName,
+        oldValue: oldName,
+        newValue: norm.value.inputName,
+        source: 'web',
+        message: `${actorName} requested to change username from "${oldName}" to "${norm.value.inputName}" (${edition.toUpperCase()}). Approval required.`,
+      });
+
+      const webhookPromise = sendAdminWebhookNotification(
+        env,
+        'Approval Needed: Minecraft Username Change',
+        `**Discord:** ${actorName} (\`${user.discord_id}\`)\n**From:** \`${oldName}\`\n**To:** \`${norm.value.inputName}\`\n**Edition:** ${edition === 'bedrock' ? 'Bedrock (Floodgate)' : 'Java'}\n**Request ID:** \`${pendingReq.id.slice(0, 8)}\`${
+          pendingReq.reason ? `\n**Reason:** ${pendingReq.reason}` : ''
+        }\n\nApprove or reject in your **Profile Menu** on the website or via \`/mcapprove\` in Discord.`,
+        0xf59e0b,
+      );
+      waitUntil(webhookPromise);
+
+      return jsonResponse(
+        {
+          ok: true,
+          pendingApproval: true,
+          request: pendingReq,
+          user: toPublicAccount(user),
+        },
+        202,
+      );
+    }
+
     await db
       .prepare(
         'UPDATE accounts SET edition = ?, in_game_name = ?, server_match_name = ?, lookup_key = ? WHERE id = ?',
@@ -94,36 +152,33 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
       lookup_key: norm.value.lookupKey,
     };
 
-    if (isChanged) {
-      const actorName = user.discord_username || user.discord_id;
-      const msg = wasLinked
-        ? `${actorName} changed Minecraft username from "${oldName}" to "${norm.value.inputName}" (${edition.toUpperCase()}).`
-        : `${actorName} linked Minecraft username "${norm.value.inputName}" (${edition.toUpperCase()}).`;
+    const msg = wasLinked
+      ? `${actorName} changed Minecraft username from "${oldName}" to "${norm.value.inputName}" (${edition.toUpperCase()}).`
+      : `${actorName} linked Minecraft username "${norm.value.inputName}" (${edition.toUpperCase()}).`;
 
-      await createAdminNotification(db, {
-        kind: wasLinked ? 'username_change' : 'ign_linked',
-        actorDiscordId: user.discord_id,
-        actorDiscordName: actorName,
-        oldValue: oldName,
-        newValue: norm.value.inputName,
-        source: 'web',
-        message: msg,
-      });
+    await createAdminNotification(db, {
+      kind: wasLinked ? 'username_change' : 'ign_linked',
+      actorDiscordId: user.discord_id,
+      actorDiscordName: actorName,
+      oldValue: oldName,
+      newValue: norm.value.inputName,
+      source: 'web',
+      message: msg,
+    });
 
-      const webhookPromise = sendAdminWebhookNotification(
-        env,
-        wasLinked ? 'Minecraft Username Changed' : 'Minecraft Account Linked',
-        `**Discord:** ${actorName} (\`${user.discord_id}\`)\n${
-          wasLinked
-            ? `**From:** \`${oldName}\`\n**To:** \`${norm.value.inputName}\``
-            : `**Username:** \`${norm.value.inputName}\``
-        }\n**Edition:** ${edition === 'bedrock' ? 'Bedrock (Floodgate)' : 'Java'}\n**Source:** Website Profile`,
-        wasLinked ? 0xf59e0b : 0x10b981,
-      );
-      waitUntil(webhookPromise);
-    }
+    const webhookPromise = sendAdminWebhookNotification(
+      env,
+      wasLinked ? 'Minecraft Username Changed (Admin)' : 'Minecraft Account Linked',
+      `**Discord:** ${actorName} (\`${user.discord_id}\`)\n${
+        wasLinked
+          ? `**From:** \`${oldName}\`\n**To:** \`${norm.value.inputName}\``
+          : `**Username:** \`${norm.value.inputName}\``
+      }\n**Edition:** ${edition === 'bedrock' ? 'Bedrock (Floodgate)' : 'Java'}\n**Source:** Website Profile`,
+      wasLinked ? 0xf59e0b : 0x10b981,
+    );
+    waitUntil(webhookPromise);
 
-    return jsonResponse({ ok: true, user: toPublicAccount(updatedRow) });
+    return jsonResponse({ ok: true, pendingApproval: false, user: toPublicAccount(updatedRow) });
   } catch (err) {
     return jsonResponse(
       { error: err instanceof Error ? err.message : 'Unable to update Minecraft username.' },
@@ -131,3 +186,4 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
     );
   }
 };
+
