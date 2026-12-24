@@ -49,7 +49,7 @@ app.get('/api/auth/url', (_req, res) => {
   const clientSecret = process.env['DISCORD_CLIENT_SECRET']?.trim();
 
   if (!clientId || !clientSecret) {
-    res.status(500).json({
+    res.status(400).json({
       error:
         'Discord OAuth is not configured yet. Add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in Settings > Secrets.',
       notConfigured: true,

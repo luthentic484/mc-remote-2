@@ -24,13 +24,14 @@ import {
   fetchCloudAuthStatus,
   fetchDiscordAuthUrl,
   loginCloudAccount,
+  probeAuthBackend,
+  type AuthBackendProbe,
   type CloudAuthStatus,
 } from '../utils/cloudAuthClient';
 import {
   buildDiscordAuthProfile,
   fetchDiscordAuthStatus,
   fetchDiscordAuthUrl as fetchExpressDiscordAuthUrl,
-  type DiscordAuthStatusResponse,
 } from '../utils/discordAuth';
 import {
   checkLocalPlayerEligibility,
@@ -63,13 +64,15 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   onAuthenticated,
   onOpenOwnerBridge,
 }) => {
-  const [probedCloudStatus, setProbedCloudStatus] = useState<CloudAuthStatus | null>(null);
-  const [expressStatus, setExpressStatus] = useState<DiscordAuthStatusResponse | null>(null);
+  const [probeResult, setProbeResult] = useState<AuthBackendProbe | null>(null);
   const [probingAuth, setProbingAuth] = useState(false);
 
-  const effectiveCloudStatus = cloudStatus ?? probedCloudStatus;
+  const effectiveCloudStatus =
+    cloudStatus ?? (probeResult?.kind === 'cloudflare' ? probeResult.status : null);
   const isCloud = Boolean(effectiveCloudStatus?.backend === 'cloudflare');
-  const expressDiscordReady = Boolean(!isCloud && expressStatus?.configured);
+  const expressDiscordReady = Boolean(
+    !isCloud && probeResult?.kind === 'express' && probeResult.configured,
+  );
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [edition, setEdition] = useState<MinecraftEdition>('java');
@@ -128,14 +131,12 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     if (!open || cloudStatus) return;
     let cancelled = false;
     setProbingAuth(true);
-    void Promise.all([fetchCloudAuthStatus(), fetchDiscordAuthStatus()])
-      .then(([cloud, express]) => {
+    void probeAuthBackend()
+      .then((probe) => {
         if (cancelled) return;
-        if (cloud) {
-          setProbedCloudStatus(cloud);
-          onCloudStatusRecovered?.(cloud);
-        } else {
-          setExpressStatus(express);
+        setProbeResult(probe);
+        if (probe.kind === 'cloudflare') {
+          onCloudStatusRecovered?.(probe.status);
         }
       })
       .finally(() => {
@@ -172,7 +173,12 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
       }
 
       const exp = await fetchDiscordAuthStatus();
-      setExpressStatus(exp);
+      setProbeResult({
+        kind: 'express',
+        connected: exp.connected,
+        configured: exp.configured,
+        user: exp.user,
+      });
       setDiscordLoading(false);
       if (exp.connected && exp.user) {
         setError(null);
@@ -247,20 +253,28 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     setDiscordLoading(true);
 
     let activeCloud = effectiveCloudStatus;
+    let latestProbe = probeResult;
     if (!activeCloud) {
-      const recovered = await fetchCloudAuthStatus();
-      if (recovered) {
-        activeCloud = recovered;
-        setProbedCloudStatus(recovered);
-        onCloudStatusRecovered?.(recovered);
+      latestProbe = await probeAuthBackend();
+      setProbeResult(latestProbe);
+      if (latestProbe.kind === 'cloudflare') {
+        activeCloud = latestProbe.status;
+        onCloudStatusRecovered?.(latestProbe.status);
       }
     }
 
     if (activeCloud?.backend === 'cloudflare') {
-      if (!activeCloud.discordConfigured || !activeCloud.d1Configured) {
+      if (!activeCloud.d1Configured) {
         setDiscordLoading(false);
         setError(
-          'Discord OAuth or D1 database is not configured yet on Cloudflare. Add DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and the DB binding first.',
+          'Cloudflare Worker is running, but the D1 database binding "DB" is missing. Check your Cloudflare Worker bindings.',
+        );
+        return;
+      }
+      if (!activeCloud.discordConfigured) {
+        setDiscordLoading(false);
+        setError(
+          'Cloudflare Worker is running, but DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET are missing in Worker Variables & Secrets.',
         );
         return;
       }
@@ -286,13 +300,28 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
       return;
     }
 
-    // Fallback to Express preview Discord OAuth endpoint
+    if (latestProbe?.kind === 'static_no_api') {
+      setDiscordLoading(false);
+      const ct = latestProbe.contentType.split(';')[0] || 'non-JSON';
+      setError(
+        `No auth backend found at ${window.location.origin} (/api/auth/status returned HTTP ${latestProbe.httpStatus}, ${ct}). Open your deployed Cloudflare Worker URL (mc-remote-2), not GitHub Pages or a static site.`,
+      );
+      return;
+    }
+
+    if (latestProbe?.kind === 'network_error') {
+      setDiscordLoading(false);
+      setError(`Could not reach /api/auth/status (${latestProbe.message}). Check your connection or redeploy mc-remote-2.`);
+      return;
+    }
+
+    // Express preview Discord OAuth endpoint
     const expRes = await fetchExpressDiscordAuthUrl();
     if (!expRes.ok) {
       setDiscordLoading(false);
       setError(
         expRes.notConfigured
-          ? 'Discord OAuth is not configured on this preview server yet. Use your deployed Cloudflare site URL, or add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in Settings > Secrets.'
+          ? 'Discord OAuth is not configured on this preview server yet. Use your deployed Cloudflare Worker URL (mc-remote-2), or add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in Settings > Secrets.'
           : expRes.error,
       );
       return;
@@ -515,9 +544,15 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 )}
               </button>
 
-              {!isCloud && !probingAuth && !expressDiscordReady && (
+              {!isCloud && !probingAuth && !expressDiscordReady && probeResult?.kind === 'express' && (
                 <p className="text-[11px] leading-snug text-[#525c57] dark:text-[#94a39c] text-center">
-                  Preview mode: add Discord OAuth secrets in Settings, or open your deployed Cloudflare URL for live Discord login.
+                  Preview server detected: add Discord OAuth secrets in Settings, or open your deployed Cloudflare Worker URL (mc-remote-2) for live login.
+                </p>
+              )}
+
+              {!isCloud && !probingAuth && probeResult?.kind === 'static_no_api' && (
+                <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300 text-center">
+                  No auth backend responded at this URL (HTTP {probeResult.httpStatus}). Make sure you are on your Cloudflare Worker URL (mc-remote-2).
                 </p>
               )}
 

@@ -57,22 +57,75 @@ async function parseJsonSafe<T>(res: Response): Promise<T | null> {
   }
 }
 
+export type AuthBackendProbe =
+  | { kind: 'cloudflare'; status: CloudAuthStatus }
+  | {
+      kind: 'express';
+      connected: boolean;
+      configured: boolean;
+      user: {
+        id: string;
+        username: string;
+        globalName: string | null;
+        avatarUrl: string | null;
+      } | null;
+    }
+  | { kind: 'static_no_api'; httpStatus: number; contentType: string }
+  | { kind: 'network_error'; message: string };
+
 /**
- * Probes whether the Cloudflare Pages Functions auth backend is live on this origin.
- * Returns null cleanly when running in static Vite preview or GitHub Pages mode.
+ * Single-request probe of /api/auth/status that distinguishes Cloudflare Worker,
+ * Express preview server, static hosting (HTML/404), and network failures cleanly.
  */
-export async function fetchCloudAuthStatus(): Promise<CloudAuthStatus | null> {
+export async function probeAuthBackend(): Promise<AuthBackendProbe> {
   try {
     const res = await fetch('/api/auth/status', {
       cache: 'no-store',
       credentials: 'include',
     });
-    const data = await parseJsonSafe<CloudAuthStatus>(res);
-    if (!data || data.backend !== 'cloudflare') return null;
-    return data;
-  } catch {
-    return null;
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return { kind: 'static_no_api', httpStatus: res.status, contentType };
+    }
+    const data = (await res.json().catch(() => null)) as
+      | (Partial<CloudAuthStatus> & {
+          connected?: boolean;
+          configured?: boolean;
+          user?: {
+            id: string;
+            username: string;
+            globalName: string | null;
+            avatarUrl: string | null;
+          } | null;
+        })
+      | null;
+    if (data && data.backend === 'cloudflare') {
+      return { kind: 'cloudflare', status: data as CloudAuthStatus };
+    }
+    if (data && typeof data.configured === 'boolean' && typeof data.connected === 'boolean') {
+      return {
+        kind: 'express',
+        connected: data.connected,
+        configured: data.configured,
+        user: data.user ?? null,
+      };
+    }
+    return { kind: 'static_no_api', httpStatus: res.status, contentType };
+  } catch (err) {
+    return {
+      kind: 'network_error',
+      message: err instanceof Error ? err.message : 'Network request failed.',
+    };
   }
+}
+
+/**
+ * Probes whether the Cloudflare Pages Functions auth backend is live on this origin.
+ * Returns null cleanly when running in static Vite preview or GitHub Pages mode.
+ */
+export async function fetchCloudAuthStatus(): Promise<CloudAuthStatus | null> {
+  const probe = await probeAuthBackend();
+  return probe.kind === 'cloudflare' ? probe.status : null;
 }
 
 export async function fetchCloudPublicServerInfo(): Promise<PublicServerInfoResponse | null> {

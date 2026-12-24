@@ -55,23 +55,34 @@ export async function fetchDiscordAuthUrl(): Promise<
       credentials: 'include',
       cache: 'no-store',
     });
-    const data = (await res.json().catch(() => ({}))) as {
-      url?: string;
-      error?: string;
-      notConfigured?: boolean;
-    };
+    const contentType = res.headers.get('content-type') || '';
+    const data = contentType.includes('application/json')
+      ? ((await res.json().catch(() => ({}))) as {
+          url?: string;
+          error?: string;
+          notConfigured?: boolean;
+        })
+      : {};
     if (!res.ok || !data.url) {
+      const detail = contentType.includes('application/json')
+        ? `HTTP ${res.status}`
+        : `HTTP ${res.status} (${contentType.split(';')[0] || 'empty response'})`;
       return {
         ok: false,
-        error: data.error || 'Discord login is unavailable right now.',
+        error:
+          data.error ||
+          `Discord auth endpoint did not respond with JSON (${detail}). Open your deployed Cloudflare Worker URL (mc-remote-2) rather than a static host.`,
         notConfigured: Boolean(data.notConfigured),
       };
     }
     return { ok: true, url: data.url };
-  } catch {
+  } catch (err) {
     return {
       ok: false,
-      error: 'Unable to reach the sign-in server. Please try again.',
+      error:
+        err instanceof Error
+          ? `Unable to reach the sign-in server: ${err.message}`
+          : 'Unable to reach the sign-in server. Please try again.',
     };
   }
 }

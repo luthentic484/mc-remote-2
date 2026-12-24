@@ -28,6 +28,7 @@ const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
   '/api/health': { GET: healthGet },
   '/api/public/server-info': { GET: publicServerInfoGet },
   '/api/auth/status': { GET: authStatusGet },
+  '/api/auth/url': { GET: discordUrlGet },
   '/api/auth/discord/url': { GET: discordUrlGet },
   '/api/auth/discord/callback': { GET: discordCallbackGet },
   '/api/auth/discord/pending': { GET: discordPendingGet },
@@ -72,7 +73,17 @@ export default {
       if (!handler) {
         return jsonResponse({ error: `Method ${request.method} not allowed.` }, 405);
       }
-      return handler(makeContext(request, env, ctx));
+      try {
+        return await handler(makeContext(request, env, ctx));
+      } catch (err) {
+        return jsonResponse(
+          {
+            backend: 'cloudflare',
+            error: err instanceof Error ? err.message : 'Unexpected server error.',
+          },
+          500,
+        );
+      }
     }
 
     if (normalizedPath.startsWith('/api/')) {
