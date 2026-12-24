@@ -1572,7 +1572,9 @@ export default function App() {
     if (cloudStatus?.backend !== 'cloudflare' || !authUser) return;
     void refreshAdminNotifications();
     const id = window.setInterval(() => {
-      void refreshAdminNotifications();
+      if (!document.hidden) {
+        void refreshAdminNotifications();
+      }
     }, 60000);
     return () => window.clearInterval(id);
   }, [cloudStatus?.backend, authUser, refreshAdminNotifications]);

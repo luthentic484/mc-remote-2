@@ -64,6 +64,15 @@ export async function fetchDiscordAuthUrl(): Promise<
         })
       : {};
     if (!res.ok || !data.url) {
+      if (res.status === 429) {
+        return {
+          ok: false,
+          error:
+            data.error ||
+            'Cloudflare temporarily rate-limited this site (HTTP 429 — Too Many Requests or daily free-tier Worker/D1 quota reached). Wait a bit and try again, or check Cloudflare Dashboard → Workers & Pages → mc-remote-2 → Metrics/Logs.',
+          notConfigured: false,
+        };
+      }
       const detail = contentType.includes('application/json')
         ? `HTTP ${res.status}`
         : `HTTP ${res.status} (${contentType.split(';')[0] || 'empty response'})`;

@@ -300,6 +300,26 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
       return;
     }
 
+    if (latestProbe?.kind === 'rate_limited') {
+      setDiscordLoading(false);
+      const waitNote = latestProbe.retryAfter
+        ? ` Retry after ${latestProbe.retryAfter}s.`
+        : ' Wait a bit and try again.';
+      setError(
+        `Cloudflare temporarily rate-limited this site (HTTP 429 — Too Many Requests or daily free-tier Worker/D1 quota reached).${waitNote} You can check Cloudflare Dashboard → Workers & Pages → mc-remote-2 → Metrics/Logs.`,
+      );
+      return;
+    }
+
+    if (latestProbe?.kind === 'server_error') {
+      setDiscordLoading(false);
+      const ct = latestProbe.contentType.split(';')[0] || 'non-JSON';
+      setError(
+        `The auth server returned a temporary error (HTTP ${latestProbe.httpStatus}, ${ct}). Try again shortly or check Cloudflare Dashboard → Workers & Pages → mc-remote-2 → Logs.`,
+      );
+      return;
+    }
+
     if (latestProbe?.kind === 'static_no_api') {
       setDiscordLoading(false);
       const ct = latestProbe.contentType.split(';')[0] || 'non-JSON';
@@ -550,6 +570,18 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 </p>
               )}
 
+              {!isCloud && !probingAuth && probeResult?.kind === 'rate_limited' && (
+                <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300 text-center">
+                  Cloudflare temporarily rate-limited this site (HTTP 429 — Too Many Requests or daily free-tier Worker/D1 quota reached). Wait a bit and try again, or check Metrics/Logs in Cloudflare.
+                </p>
+              )}
+
+              {!isCloud && !probingAuth && probeResult?.kind === 'server_error' && (
+                <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300 text-center">
+                  Auth server returned HTTP {probeResult.httpStatus}. Try again shortly or check Worker Logs in Cloudflare.
+                </p>
+              )}
+
               {!isCloud && !probingAuth && probeResult?.kind === 'static_no_api' && (
                 <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300 text-center">
                   No auth backend responded at this URL (HTTP {probeResult.httpStatus}). Make sure you are on your Cloudflare Worker URL (mc-remote-2).
@@ -720,7 +752,9 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 )}
               </button>
 
-              {!isCloud && (
+              {!isCloud &&
+                probeResult?.kind !== 'rate_limited' &&
+                probeResult?.kind !== 'server_error' && (
                 <button
                   type="button"
                   onClick={() => {

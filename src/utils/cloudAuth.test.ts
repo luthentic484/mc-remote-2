@@ -18,6 +18,7 @@ import {
   verifyPassword,
   verifySameOriginMutation,
 } from '../../functions/_lib/auth.ts';
+import { classifyAuthBackendResponse } from './cloudAuthClient.ts';
 import { getVisibleNavItems } from './navConfig.ts';
 import { getAdjacentTab } from './swipeGestures.ts';
 
@@ -153,4 +154,63 @@ test('enforces admin approval policy for already-linked members', () => {
   assert.equal(resolveNameChangePolicy({ isAdmin: true, isLinked: true }), 'direct_admin');
   assert.equal(resolveNameChangePolicy({ isAdmin: false, isLinked: true }), 'require_approval');
 });
+
+test('classifies /api/auth/status HTTP 429 and 5xx separately from static hosting', () => {
+  assert.deepEqual(
+    classifyAuthBackendResponse({
+      status: 429,
+      contentType: 'text/html; charset=utf-8',
+      retryAfter: '30',
+    }),
+    { kind: 'rate_limited', httpStatus: 429, retryAfter: '30' },
+  );
+  assert.deepEqual(
+    classifyAuthBackendResponse({
+      status: 429,
+      contentType: 'text/html',
+    }),
+    { kind: 'rate_limited', httpStatus: 429 },
+  );
+  assert.deepEqual(
+    classifyAuthBackendResponse({
+      status: 502,
+      contentType: 'text/html',
+    }),
+    { kind: 'server_error', httpStatus: 502, contentType: 'text/html' },
+  );
+  assert.deepEqual(
+    classifyAuthBackendResponse({
+      status: 200,
+      contentType: 'text/html',
+    }),
+    { kind: 'static_no_api', httpStatus: 200, contentType: 'text/html' },
+  );
+  const cloudSample = {
+    backend: 'cloudflare',
+    d1Configured: true,
+    discordConfigured: true,
+    bridgeConfigured: false,
+    authenticated: false,
+    user: null,
+    pendingDiscord: null,
+    accountsCount: 0,
+  };
+  assert.deepEqual(
+    classifyAuthBackendResponse({
+      status: 200,
+      contentType: 'application/json',
+      data: cloudSample,
+    }),
+    { kind: 'cloudflare', status: cloudSample },
+  );
+  assert.deepEqual(
+    classifyAuthBackendResponse({
+      status: 200,
+      contentType: 'application/json',
+      data: { connected: false, configured: true, user: null },
+    }),
+    { kind: 'express', connected: false, configured: true, user: null },
+  );
+});
+
 

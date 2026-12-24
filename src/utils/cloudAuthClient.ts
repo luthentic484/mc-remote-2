@@ -70,12 +70,69 @@ export type AuthBackendProbe =
         avatarUrl: string | null;
       } | null;
     }
+  | { kind: 'rate_limited'; httpStatus: 429; retryAfter?: string }
+  | { kind: 'server_error'; httpStatus: number; contentType: string }
   | { kind: 'static_no_api'; httpStatus: number; contentType: string }
   | { kind: 'network_error'; message: string };
 
 /**
+ * Classifies an /api/auth/status response cleanly so Cloudflare rate limits (429)
+ * and upstream errors (5xx) are not misreported as missing static backends.
+ */
+export function classifyAuthBackendResponse(input: {
+  status: number;
+  contentType: string;
+  retryAfter?: string | null;
+  data?: unknown;
+}): AuthBackendProbe {
+  const { status, contentType, retryAfter, data } = input;
+  if (status === 429) {
+    const trimmed = retryAfter?.trim();
+    return {
+      kind: 'rate_limited',
+      httpStatus: 429,
+      ...(trimmed ? { retryAfter: trimmed } : {}),
+    };
+  }
+  if (!contentType.includes('application/json')) {
+    if (status >= 500) {
+      return { kind: 'server_error', httpStatus: status, contentType };
+    }
+    return { kind: 'static_no_api', httpStatus: status, contentType };
+  }
+  const parsed = data as
+    | (Partial<CloudAuthStatus> & {
+        connected?: boolean;
+        configured?: boolean;
+        user?: {
+          id: string;
+          username: string;
+          globalName: string | null;
+          avatarUrl: string | null;
+        } | null;
+      })
+    | null;
+  if (parsed && parsed.backend === 'cloudflare') {
+    return { kind: 'cloudflare', status: parsed as CloudAuthStatus };
+  }
+  if (parsed && typeof parsed.configured === 'boolean' && typeof parsed.connected === 'boolean') {
+    return {
+      kind: 'express',
+      connected: parsed.connected,
+      configured: parsed.configured,
+      user: parsed.user ?? null,
+    };
+  }
+  if (status >= 500) {
+    return { kind: 'server_error', httpStatus: status, contentType };
+  }
+  return { kind: 'static_no_api', httpStatus: status, contentType };
+}
+
+/**
  * Single-request probe of /api/auth/status that distinguishes Cloudflare Worker,
- * Express preview server, static hosting (HTML/404), and network failures cleanly.
+ * Express preview server, rate limiting (429), server errors (5xx), static hosting
+ * (HTML/404), and network failures cleanly.
  */
 export async function probeAuthBackend(): Promise<AuthBackendProbe> {
   try {
@@ -84,33 +141,12 @@ export async function probeAuthBackend(): Promise<AuthBackendProbe> {
       credentials: 'include',
     });
     const contentType = res.headers.get('content-type') || '';
-    if (!contentType.includes('application/json')) {
-      return { kind: 'static_no_api', httpStatus: res.status, contentType };
+    const retryAfter = res.headers.get('retry-after');
+    if (res.status === 429 || !contentType.includes('application/json')) {
+      return classifyAuthBackendResponse({ status: res.status, contentType, retryAfter });
     }
-    const data = (await res.json().catch(() => null)) as
-      | (Partial<CloudAuthStatus> & {
-          connected?: boolean;
-          configured?: boolean;
-          user?: {
-            id: string;
-            username: string;
-            globalName: string | null;
-            avatarUrl: string | null;
-          } | null;
-        })
-      | null;
-    if (data && data.backend === 'cloudflare') {
-      return { kind: 'cloudflare', status: data as CloudAuthStatus };
-    }
-    if (data && typeof data.configured === 'boolean' && typeof data.connected === 'boolean') {
-      return {
-        kind: 'express',
-        connected: data.connected,
-        configured: data.configured,
-        user: data.user ?? null,
-      };
-    }
-    return { kind: 'static_no_api', httpStatus: res.status, contentType };
+    const data = await res.json().catch(() => null);
+    return classifyAuthBackendResponse({ status: res.status, contentType, retryAfter, data });
   } catch (err) {
     return {
       kind: 'network_error',
