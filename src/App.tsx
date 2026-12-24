@@ -154,8 +154,10 @@ import { ServerLandingPage } from './components/ServerLandingPage';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { UserProfileMenu } from './components/UserProfileMenu';
 import { LinkIgnBanner } from './components/LinkIgnBanner';
+import { PasskeyUnlockModal, type PasskeyPromptTarget } from './components/PasskeyUnlockModal';
 import { buildPaletteCommands, type PaletteCommand } from './utils/commandPalette';
 import { getVisibleNavItems } from './utils/navConfig';
+import { clearPasskeyRecord, resolveConsoleEntryRoute } from './utils/passkeyGate';
 
 export default function App() {
   const isBrowserOnline = useOnlineStatus();
@@ -252,6 +254,8 @@ export default function App() {
   const [myPendingNameRequest, setMyPendingNameRequest] = useState<UsernameChangeRequest | null>(null);
   const [myLatestNameRequest, setMyLatestNameRequest] = useState<UsernameChangeRequest | null>(null);
   const [ignBannerDismissed, setIgnBannerDismissed] = useState(false);
+  const [passkeyTarget, setPasskeyTarget] = useState<PasskeyPromptTarget | null>(null);
+  const passkeyVerifiedRef = useRef(false);
 
   // Per-Backup Archive Inspector Modal state (3rd button on every snapshot row)
   const [backupInspectorOpen, setBackupInspectorOpen] = useState(false);
@@ -844,6 +848,8 @@ export default function App() {
     pollAbortRef.current?.abort();
     pollingPausedRef.current = true;
     sessionPinRef.current = null;
+    passkeyVerifiedRef.current = false;
+    setPasskeyTarget(null);
     setPendingHashChallenge(null);
     setShowBridgeModal(false);
     setConsoleExpanded(false);
@@ -866,6 +872,8 @@ export default function App() {
 
   const handleForgetDevice = () => {
     clearSavedBridgeMeta();
+    clearPasskeyRecord();
+    passkeyVerifiedRef.current = false;
     clearCachedSnapshot();
     setSavedMeta(null);
     setCachedSnapshotState(null);
@@ -1707,65 +1715,112 @@ export default function App() {
       setAuthUser(user);
       setAuthModalOpen(false);
       setIgnBannerDismissed(false);
-      if (cloudStatus?.backend === 'cloudflare') {
-        setCloudStatus((prev) => (prev ? { ...prev, authenticated: true, user, pendingDiscord: null } : prev));
-        void fetchCloudBridgeConnection().then((bridge) => {
-          if (bridge && bridge.configured && bridge.mode === 'direct') {
-            pollingPausedRef.current = false;
-            setConnection({
-              mode: 'real',
-              apiUrl: bridge.apiUrl,
-              token: bridge.token,
-            });
-            setActiveTab('home');
-            showNotice(
-              user.ignLinked === false
-                ? 'Signed in with Discord! Link your Minecraft name above.'
-                : `Welcome ${user.inGameName}! Connected to live server.`,
-              '#10b981',
-            );
-            return;
-          }
-          const init = createInitialDemoStore();
-          setDemoStore({
-            ...init,
-            state: {
-              ...init.state,
-              role: user.role === 'admin' ? 'admin' : 'viewer',
-            },
+
+      const applyRoute = (route: ReturnType<typeof resolveConsoleEntryRoute>) => {
+        if (route.action === 'enter_direct') {
+          pollingPausedRef.current = false;
+          setConnection({
+            mode: 'real',
+            apiUrl: route.apiUrl,
+            token: route.token,
           });
-          setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-          setActiveTab('home');
+          setActiveTab('console');
           showNotice(
             user.ignLinked === false
               ? 'Signed in with Discord! Link your Minecraft name above.'
-              : user.role === 'admin'
-                ? `Welcome ${user.inGameName}! Start Colab to auto-link your live tunnel.`
-                : `Welcome back, ${user.inGameName}!`,
+              : `Welcome ${user.inGameName}! Connected to live server.`,
             '#10b981',
           );
+          return;
+        }
+        if (route.action === 'prompt_passkey_direct') {
+          setPasskeyTarget({
+            kind: 'direct',
+            apiUrl: route.apiUrl,
+            token: route.token,
+          });
+          return;
+        }
+        if (route.action === 'prompt_gist_unlock') {
+          setPasskeyTarget({
+            kind: 'gist',
+            gistId: route.gistId,
+            hasPasskeyVault: route.hasPasskeyVault,
+          });
+          return;
+        }
+        if (route.action === 'prompt_bridge_setup') {
+          setBridgeError(null);
+          setShowBridgeModal(true);
+          showNotice(
+            'Link your Secret Gist or run the Colab sync snippet once to open the live console directly.',
+            '#f59e0b',
+          );
+          return;
+        }
+        const init = createInitialDemoStore();
+        setDemoStore({
+          ...init,
+          state: {
+            ...init.state,
+            role: 'viewer',
+          },
+        });
+        setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+        setActiveTab('home');
+        showNotice(
+          user.ignLinked === false
+            ? 'Signed in with Discord! Link your Minecraft name above.'
+            : `Welcome back, ${user.inGameName}!`,
+          '#10b981',
+        );
+      };
+
+      if (cloudStatus?.backend === 'cloudflare') {
+        setCloudStatus((prev) =>
+          prev ? { ...prev, authenticated: true, user, pendingDiscord: null } : prev,
+        );
+        void fetchCloudBridgeConnection().then((bridge) => {
+          const route = resolveConsoleEntryRoute({
+            userRole: user.role,
+            passkeyVerifiedThisSession: passkeyVerifiedRef.current,
+            cloudBridge: bridge,
+            savedMeta,
+          });
+          applyRoute(route);
         });
         return;
       }
-      // Static preview fallback: enter Server Overview cleanly
-      const init = createInitialDemoStore();
-      setDemoStore({
-        ...init,
-        state: {
-          ...init.state,
-          role: user.role === 'admin' ? 'admin' : 'viewer',
-        },
+
+      // Non-cloud preview: still honor remembered Gist Vault + Passkey before falling back!
+      const route = resolveConsoleEntryRoute({
+        userRole: user.role,
+        passkeyVerifiedThisSession: passkeyVerifiedRef.current,
+        cloudBridge: { configured: false },
+        savedMeta,
       });
-      setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-      setActiveTab('home');
-      showNotice(
-        user.role === 'admin'
-          ? `Welcome ${user.inGameName}! Open Bridge Settings anytime to link your live server.`
-          : `Welcome back, ${user.inGameName}!`,
-        '#10b981',
-      );
+      if (route.action === 'prompt_bridge_setup') {
+        const init = createInitialDemoStore();
+        setDemoStore({
+          ...init,
+          state: {
+            ...init.state,
+            role: user.role === 'admin' ? 'admin' : 'viewer',
+          },
+        });
+        setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+        setActiveTab('home');
+        showNotice(
+          user.role === 'admin'
+            ? `Welcome ${user.inGameName}! Open Bridge Settings anytime to link your live server.`
+            : `Welcome back, ${user.inGameName}!`,
+          '#10b981',
+        );
+        return;
+      }
+      applyRoute(route);
     },
-    [cloudStatus?.backend, showNotice],
+    [cloudStatus?.backend, savedMeta, showNotice],
   );
 
   const renderProfileMenu = (compact = false) =>
@@ -1901,6 +1956,39 @@ export default function App() {
           setShowBridgeModal(true);
         }}
       />
+
+      {/* Device Passkey / Master PIN Unlock Gate (triggers on Open Console after reload even when Discord remembers you) */}
+      {authUser && (
+        <PasskeyUnlockModal
+          open={Boolean(passkeyTarget) && !showBridgeModal}
+          user={authUser}
+          target={passkeyTarget}
+          savedMeta={savedMeta}
+          onClose={() => setPasskeyTarget(null)}
+          onOpenBridgeSettings={() => {
+            setPasskeyTarget(null);
+            setBridgeError(null);
+            setShowBridgeModal(true);
+          }}
+          onUnlockedDirect={(conn, liveState) => {
+            passkeyVerifiedRef.current = true;
+            setPasskeyTarget(null);
+            handleConnect(conn, undefined, undefined, liveState, null);
+            setActiveTab('console');
+            showNotice('Passkey verified — live console unlocked!', '#10b981');
+          }}
+          onUnlockedGist={(conn, metaUpdate, sessionPin, liveState, snapshot) => {
+            passkeyVerifiedRef.current = true;
+            setPasskeyTarget(null);
+            handleConnect(conn, metaUpdate, sessionPin, liveState, snapshot);
+            if (conn.apiUrl !== 'offline://cached') {
+              setPublicInfo(getLocalPublicServerInfo(true));
+            }
+            setActiveTab('console');
+            showNotice('Live server console unlocked!', '#10b981');
+          }}
+        />
+      )}
 
       {/* Hidden Owner-Only Bridge Drawer (keeps Gist ID, tunnel URL, and friend links under the hood) */}
       {(showBridgeModal || verifyingHash || Boolean(pendingHashChallenge)) && (
