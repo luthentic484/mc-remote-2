@@ -27,6 +27,12 @@ import {
   type CloudAuthStatus,
 } from '../utils/cloudAuthClient';
 import {
+  buildDiscordAuthProfile,
+  fetchDiscordAuthStatus,
+  fetchDiscordAuthUrl as fetchExpressDiscordAuthUrl,
+  type DiscordAuthStatusResponse,
+} from '../utils/discordAuth';
+import {
   checkLocalPlayerEligibility,
   loginLocalAccount,
   registerLocalAccount,
@@ -36,6 +42,7 @@ interface AuthPortalModalProps {
   open: boolean;
   initialMode: 'login' | 'register';
   cloudStatus: CloudAuthStatus | null;
+  onCloudStatusRecovered?: (status: CloudAuthStatus) => void;
   onClose: () => void;
   onAuthenticated: (user: AuthUserProfile) => void;
   onOpenOwnerBridge?: () => void;
@@ -51,12 +58,18 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   open,
   initialMode,
   cloudStatus,
+  onCloudStatusRecovered,
   onClose,
   onAuthenticated,
   onOpenOwnerBridge,
 }) => {
-  const isCloud = Boolean(cloudStatus?.backend === 'cloudflare');
-  const discordReady = Boolean(cloudStatus?.discordConfigured && cloudStatus?.d1Configured);
+  const [probedCloudStatus, setProbedCloudStatus] = useState<CloudAuthStatus | null>(null);
+  const [expressStatus, setExpressStatus] = useState<DiscordAuthStatusResponse | null>(null);
+  const [probingAuth, setProbingAuth] = useState(false);
+
+  const effectiveCloudStatus = cloudStatus ?? probedCloudStatus;
+  const isCloud = Boolean(effectiveCloudStatus?.backend === 'cloudflare');
+  const expressDiscordReady = Boolean(!isCloud && expressStatus?.configured);
 
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [edition, setEdition] = useState<MinecraftEdition>('java');
@@ -111,50 +124,92 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose, stopPopupPoll]);
 
+  useEffect(() => {
+    if (!open || cloudStatus) return;
+    let cancelled = false;
+    setProbingAuth(true);
+    void Promise.all([fetchCloudAuthStatus(), fetchDiscordAuthStatus()])
+      .then(([cloud, express]) => {
+        if (cancelled) return;
+        if (cloud) {
+          setProbedCloudStatus(cloud);
+          onCloudStatusRecovered?.(cloud);
+        } else {
+          setExpressStatus(express);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setProbingAuth(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, cloudStatus, onCloudStatusRecovered]);
+
   const finishDiscordVerification = useCallback(async () => {
     if (finishingRef.current) return;
     finishingRef.current = true;
     stopPopupPoll();
     try {
-      const status = await fetchCloudAuthStatus();
-      if (status?.authenticated && status.user) {
+      if (isCloud) {
+        const status = await fetchCloudAuthStatus();
+        if (status?.authenticated && status.user) {
+          setDiscordLoading(false);
+          setError(null);
+          onAuthenticated(status.user);
+          return;
+        }
+        // Fallback for legacy pending cookie flow
+        const loginRes = await loginCloudAccount({ mode: 'discord' });
         setDiscordLoading(false);
-        setError(null);
-        onAuthenticated(status.user);
+        if (loginRes.ok) {
+          setError(null);
+          onAuthenticated(loginRes.user);
+          return;
+        }
+        setError(loginRes.error || 'Discord sign-in was cancelled or did not complete.');
         return;
       }
-      // Fallback for legacy pending cookie flow
-      const loginRes = await loginCloudAccount({ mode: 'discord' });
+
+      const exp = await fetchDiscordAuthStatus();
+      setExpressStatus(exp);
       setDiscordLoading(false);
-      if (loginRes.ok) {
+      if (exp.connected && exp.user) {
         setError(null);
-        onAuthenticated(loginRes.user);
+        const norm = username.trim() ? normalizeMinecraftUsername(username, edition) : null;
+        onAuthenticated(
+          buildDiscordAuthProfile(exp.user, {
+            edition,
+            inGameName: norm?.ok ? norm.value.inputName : undefined,
+            serverMatchName: norm?.ok ? norm.value.serverName : undefined,
+          }),
+        );
         return;
       }
-      setError(loginRes.error || 'Discord sign-in was cancelled or did not complete.');
+      setError('Discord sign-in was cancelled or did not complete.');
     } finally {
       finishingRef.current = false;
     }
-  }, [onAuthenticated, stopPopupPoll]);
+  }, [edition, isCloud, onAuthenticated, stopPopupPoll, username]);
 
   useEffect(() => {
-    if (!open || !isCloud) return;
+    if (!open) return;
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       if (popupRef.current && event.source !== popupRef.current) return;
-      const data = event.data as { type?: string; message?: string } | null;
+      const data = event.data as { type?: string; message?: string; error?: string } | null;
       if (!data || typeof data !== 'object') return;
       if (data.type === 'OAUTH_AUTH_SUCCESS') {
         void finishDiscordVerification();
       } else if (data.type === 'OAUTH_AUTH_ERROR') {
         stopPopupPoll();
         setDiscordLoading(false);
-        setError(data.message || 'Discord verification failed.');
+        setError(data.message || data.error || 'Discord verification failed.');
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [open, isCloud, finishDiscordVerification, stopPopupPoll]);
+  }, [open, finishDiscordVerification, stopPopupPoll]);
 
   useEffect(() => {
     if (!open || mode !== 'register' || username.trim().length < 3) {
@@ -188,21 +243,61 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     username: string;
   }) => {
     setError(null);
-    if (!discordReady) {
+    finishingRef.current = false;
+    setDiscordLoading(true);
+
+    let activeCloud = effectiveCloudStatus;
+    if (!activeCloud) {
+      const recovered = await fetchCloudAuthStatus();
+      if (recovered) {
+        activeCloud = recovered;
+        setProbedCloudStatus(recovered);
+        onCloudStatusRecovered?.(recovered);
+      }
+    }
+
+    if (activeCloud?.backend === 'cloudflare') {
+      if (!activeCloud.discordConfigured || !activeCloud.d1Configured) {
+        setDiscordLoading(false);
+        setError(
+          'Discord OAuth or D1 database is not configured yet on Cloudflare. Add DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and the DB binding first.',
+        );
+        return;
+      }
+      const res = await fetchDiscordAuthUrl(pendingProfile);
+      if (!res.ok) {
+        setDiscordLoading(false);
+        setError(res.error);
+        return;
+      }
+      const popup = window.open(res.url, 'mc_discord_oauth', 'width=520,height=700,noopener=no');
+      if (!popup) {
+        setDiscordLoading(false);
+        setError('Popup blocked by browser. Allow popups for this site and try again.');
+        return;
+      }
+      popupRef.current = popup;
+      popupPollRef.current = window.setInterval(() => {
+        if (!popupRef.current || popupRef.current.closed) {
+          stopPopupPoll();
+          void finishDiscordVerification();
+        }
+      }, 500);
+      return;
+    }
+
+    // Fallback to Express preview Discord OAuth endpoint
+    const expRes = await fetchExpressDiscordAuthUrl();
+    if (!expRes.ok) {
+      setDiscordLoading(false);
       setError(
-        'Discord OAuth or D1 database is not configured yet on Cloudflare. Add DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and the DB binding first.',
+        expRes.notConfigured
+          ? 'Discord OAuth is not configured on this preview server yet. Use your deployed Cloudflare site URL, or add DISCORD_CLIENT_ID and DISCORD_CLIENT_SECRET in Settings > Secrets.'
+          : expRes.error,
       );
       return;
     }
-    finishingRef.current = false;
-    setDiscordLoading(true);
-    const res = await fetchDiscordAuthUrl(pendingProfile);
-    if (!res.ok) {
-      setDiscordLoading(false);
-      setError(res.error);
-      return;
-    }
-    const popup = window.open(res.url, 'mc_discord_oauth', 'width=520,height=700,noopener=no');
+    const popup = window.open(expRes.url, 'mc_discord_oauth', 'width=520,height=700,noopener=no');
     if (!popup) {
       setDiscordLoading(false);
       setError('Popup blocked by browser. Allow popups for this site and try again.');
@@ -340,9 +435,7 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 {mode === 'login' ? 'Player Sign In' : 'Sync Player Account'}
               </h2>
               <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
-                {isCloud
-                  ? 'One-click Discord login synced to your Minecraft IGN'
-                  : 'Minecraft username + Discord ID + password'}
+                One-click Discord login synced to your Minecraft IGN
               </p>
             </div>
           </div>
@@ -391,8 +484,8 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
             </button>
           </div>
 
-          {/* CLOUD: Instant Discord Sign In */}
-          {isCloud && mode === 'login' && (
+          {/* Instant Discord Sign In (always visible on Cloudflare, preview, and while loading) */}
+          {mode === 'login' && (
             <div className="space-y-3">
               <p className="text-xs leading-relaxed text-[#525c57] dark:text-[#94a39c]">
                 Press Authorize in Discord and you&rsquo;ll be signed straight in. First-time players can switch to <span className="font-semibold text-[#141816] dark:text-white">Create Account</span> to link their Minecraft name first, or link it right after signing in.
@@ -400,7 +493,7 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
 
               <button
                 type="button"
-                disabled={discordLoading}
+                disabled={discordLoading || probingAuth}
                 onClick={() => void startDiscordPopup()}
                 className="mc-btn-sheen w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-sm font-bold shadow-sm disabled:opacity-60"
               >
@@ -409,6 +502,11 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Waiting for Discord…</span>
                   </>
+                ) : probingAuth ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Checking Discord Sign-In…</span>
+                  </>
                 ) : (
                   <>
                     <DiscordIcon className="h-4 w-4" />
@@ -416,6 +514,12 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                   </>
                 )}
               </button>
+
+              {!isCloud && !probingAuth && !expressDiscordReady && (
+                <p className="text-[11px] leading-snug text-[#525c57] dark:text-[#94a39c] text-center">
+                  Preview mode: add Discord OAuth secrets in Settings, or open your deployed Cloudflare URL for live Discord login.
+                </p>
+              )}
 
               {error && !showPasswordLogin && (
                 <div
@@ -445,8 +549,8 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
             </div>
           )}
 
-          {/* CLOUD: Create Account = Edition + IGN + Sync with Discord (auto-logs in!) */}
-          {isCloud && mode === 'register' && (
+          {/* Create Account = Edition + IGN + Sync with Discord (always visible) */}
+          {mode === 'register' && (
             <div className="space-y-3.5">
               {/* Edition Toggle */}
               <div className="space-y-1.5">
@@ -563,7 +667,7 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
 
               <button
                 type="button"
-                disabled={discordLoading}
+                disabled={discordLoading || probingAuth}
                 onClick={handleCloudRegisterWithDiscord}
                 className="mc-btn-sheen w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-sm font-bold shadow-sm disabled:opacity-60"
               >
@@ -579,11 +683,33 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                   </>
                 )}
               </button>
+
+              {!isCloud && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPasswordLogin((v) => !v);
+                    setError(null);
+                  }}
+                  className="w-full flex items-center justify-center gap-1 pt-1 text-[11px] font-semibold text-[#7a847e] hover:text-[#141816] dark:hover:text-white transition-colors"
+                >
+                  <span>
+                    {showPasswordLogin
+                      ? 'Hide local password signup'
+                      : 'Use local preview password signup'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 transition-transform duration-150 ${
+                      showPasswordLogin ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+              )}
             </div>
           )}
 
-          {/* Password form: shown in local preview mode, or if user expands legacy password login on cloud */}
-          {(!isCloud || (mode === 'login' && showPasswordLogin)) && (
+          {/* Optional collapsible password form (legacy login or local preview signup) */}
+          {showPasswordLogin && (
             <form onSubmit={handlePasswordSubmit} className="space-y-3.5">
               {/* Edition Toggle */}
               <div className="space-y-1.5">

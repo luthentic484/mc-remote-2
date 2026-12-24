@@ -62,6 +62,11 @@ import {
   saveLocalKnownPlayers,
   saveLocalServerSummary,
 } from './utils/localAuthStore';
+import {
+  buildDiscordAuthProfile,
+  fetchDiscordAuthStatus,
+  logoutDiscordSession,
+} from './utils/discordAuth';
 import { buildDemoBackupInspection } from './utils/backupInspector';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
@@ -483,6 +488,11 @@ export default function App() {
         }
         return;
       }
+      const exp = await fetchDiscordAuthStatus();
+      if (exp.connected && exp.user) {
+        setAuthUser(buildDiscordAuthProfile(exp.user));
+        return;
+      }
       const existingSession = getCurrentLocalSession();
       if (existingSession) {
         setAuthUser(existingSession);
@@ -861,6 +871,9 @@ export default function App() {
         void logoutCloudSession();
         setCloudStatus((prev) => (prev ? { ...prev, authenticated: false, user: null, pendingDiscord: null } : prev));
       } else {
+        if (authUser.authProvider === 'discord') {
+          void logoutDiscordSession();
+        }
         clearLocalSession();
       }
       setAuthUser(null);
@@ -1948,6 +1961,7 @@ export default function App() {
         open={authModalOpen && !showBridgeModal}
         initialMode={authModalMode}
         cloudStatus={cloudStatus}
+        onCloudStatusRecovered={setCloudStatus}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={enterWorkspaceForUser}
         onOpenOwnerBridge={() => {
