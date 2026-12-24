@@ -1,0 +1,213 @@
+import type { AuthUserProfile, PublicServerInfoResponse, PublicServerSummary } from '../types/server';
+import type { MinecraftEdition } from './authValidation';
+
+export interface PendingDiscordProfile {
+  discordId: string;
+  discordUsername: string;
+  discordAvatar: string | null;
+}
+
+export interface CloudAuthStatus {
+  backend: 'cloudflare';
+  d1Configured: boolean;
+  discordConfigured: boolean;
+  bridgeConfigured: boolean;
+  authenticated: boolean;
+  user: AuthUserProfile | null;
+  pendingDiscord: PendingDiscordProfile | null;
+  accountsCount: number;
+}
+
+export interface PlayerEligibilityResult {
+  rosterLoaded: boolean;
+  joinedServer: boolean;
+  matchedName: string | null;
+  alreadyRegistered: boolean;
+  error?: string;
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<T | null> {
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) return null;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Probes whether the Cloudflare Pages Functions auth backend is live on this origin.
+ * Returns null cleanly when running in static Vite preview or GitHub Pages mode.
+ */
+export async function fetchCloudAuthStatus(): Promise<CloudAuthStatus | null> {
+  try {
+    const res = await fetch('/api/auth/status', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    const data = await parseJsonSafe<CloudAuthStatus>(res);
+    if (!data || data.backend !== 'cloudflare') return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchCloudPublicServerInfo(): Promise<PublicServerInfoResponse | null> {
+  try {
+    const res = await fetch('/api/public/server-info', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    const data = await parseJsonSafe<PublicServerInfoResponse>(res);
+    if (!data || !data.server) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchDiscordAuthUrl(): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  const res = await fetch('/api/auth/discord/url', {
+    cache: 'no-store',
+    credentials: 'include',
+  });
+  const data = await parseJsonSafe<{ url?: string; error?: string }>(res);
+  if (!res.ok || !data?.url) {
+    return {
+      ok: false,
+      error: data?.error || `Could not start Discord verification (HTTP ${res.status}).`,
+    };
+  }
+  return { ok: true, url: data.url };
+}
+
+export async function fetchPendingDiscord(): Promise<PendingDiscordProfile | null> {
+  const res = await fetch('/api/auth/discord/pending', {
+    cache: 'no-store',
+    credentials: 'include',
+  });
+  if (!res.ok) return null;
+  const data = await parseJsonSafe<{ pendingDiscord: PendingDiscordProfile | null }>(res);
+  return data?.pendingDiscord ?? null;
+}
+
+export async function checkCloudPlayerEligibility(
+  edition: MinecraftEdition,
+  username: string,
+): Promise<PlayerEligibilityResult> {
+  const qs = new URLSearchParams({ edition, username });
+  const res = await fetch(`/api/auth/player-check?${qs.toString()}`, {
+    cache: 'no-store',
+    credentials: 'include',
+  });
+  const data = await parseJsonSafe<PlayerEligibilityResult>(res);
+  if (!data) {
+    return {
+      rosterLoaded: false,
+      joinedServer: false,
+      matchedName: null,
+      alreadyRegistered: false,
+    };
+  }
+  return data;
+}
+
+export async function registerCloudAccount(input: {
+  edition: MinecraftEdition;
+  username: string;
+  password: string;
+}): Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string }> {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJsonSafe<{ ok?: boolean; user?: AuthUserProfile; error?: string }>(res);
+  if (!res.ok || !data?.user) {
+    return { ok: false, error: data?.error || `Account creation failed (HTTP ${res.status}).` };
+  }
+  return { ok: true, user: data.user };
+}
+
+export async function loginCloudAccount(
+  input:
+    | { mode: 'discord' }
+    | {
+        mode: 'password';
+        edition: MinecraftEdition;
+        username: string;
+        discordId: string;
+        password: string;
+      },
+): Promise<{ ok: true; user: AuthUserProfile } | { ok: false; error: string; needsRegistration?: boolean }> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  const data = await parseJsonSafe<{
+    ok?: boolean;
+    user?: AuthUserProfile;
+    error?: string;
+    needsRegistration?: boolean;
+  }>(res);
+  if (!res.ok || !data?.user) {
+    return {
+      ok: false,
+      error: data?.error || `Sign in failed (HTTP ${res.status}).`,
+      needsRegistration: data?.needsRegistration,
+    };
+  }
+  return { ok: true, user: data.user };
+}
+
+export async function logoutCloudSession(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch {
+    // ignore network failure during logout
+  }
+}
+
+export async function syncCloudServerMetadata(payload: {
+  summary?: Partial<PublicServerSummary>;
+  knownPlayers?: string[];
+}): Promise<boolean> {
+  try {
+    const res = await fetch('/api/admin/sync-server', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchCloudBridgeConnection(): Promise<
+  | { configured: false }
+  | { configured: true; mode: 'direct'; apiUrl: string; token: string; role: 'admin' | 'viewer' }
+  | { configured: true; mode: 'gist'; gistId: string; requiresPin: true; role: 'admin' }
+  | null
+> {
+  try {
+    const res = await fetch('/api/bridge/connect', {
+      cache: 'no-store',
+      credentials: 'include',
+    });
+    if (!res.ok) return null;
+    return await parseJsonSafe(res);
+  } catch {
+    return null;
+  }
+}

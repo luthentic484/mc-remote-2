@@ -1,0 +1,233 @@
+import type { CloudflareEnv } from './types';
+
+export const SESSION_COOKIE = 'mc_session';
+export const OAUTH_NONCE_COOKIE = 'mc_oauth_nonce';
+export const DISCORD_PROOF_COOKIE = 'mc_discord_proof';
+
+export const SESSION_TTL_SEC = 60 * 60 * 24 * 14; // 14 days
+export const OAUTH_STATE_TTL_SEC = 60 * 10; // 10 minutes
+export const DISCORD_PROOF_TTL_SEC = 60 * 15; // 15 minutes
+
+const enc = new TextEncoder();
+
+export interface VerifiedDiscordIdentity {
+  discordId: string;
+  discordUsername: string;
+  discordAvatar: string | null;
+}
+
+export function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.length % 2 === 0 ? hex : `0${hex}`;
+  const out = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+export function randomToken(byteLen = 32): string {
+  const buf = new Uint8Array(byteLen);
+  crypto.getRandomValues(buf);
+  return bytesToHex(buf);
+}
+
+export function constantTimeEqual(a: string, b: string): boolean {
+  const ab = enc.encode(a);
+  const bb = enc.encode(b);
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i += 1) {
+    diff |= ab[i] ^ bb[i];
+  }
+  return diff === 0;
+}
+
+export async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(value));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+export async function hashPassword(password: string, saltHex?: string): Promise<{ salt: string; hash: string }> {
+  const salt = saltHex ?? randomToken(16);
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const saltBytes = hexToBytes(salt);
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes.buffer as ArrayBuffer,
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256,
+  );
+  return { salt, hash: bytesToHex(new Uint8Array(bits)) };
+}
+
+export async function verifyPassword(password: string, saltHex: string, expectedHash: string): Promise<boolean> {
+  const { hash } = await hashPassword(password, saltHex);
+  return constantTimeEqual(hash, expectedHash);
+}
+
+export function parseCookies(headerValue: string | null): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!headerValue) return out;
+  for (const part of headerValue.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const rawVal = part.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(rawVal);
+    } catch {
+      out[key] = rawVal;
+    }
+  }
+  return out;
+}
+
+export function buildCookie(
+  name: string,
+  value: string,
+  opts: { maxAge: number; path?: string; secure?: boolean; sameSite?: 'None' | 'Lax' },
+): string {
+  const path = opts.path ?? '/';
+  const sameSite = opts.sameSite ?? 'None';
+  const parts = [
+    `${name}=${encodeURIComponent(value)}`,
+    `Path=${path}`,
+    `Max-Age=${Math.max(0, Math.floor(opts.maxAge))}`,
+    'HttpOnly',
+    `SameSite=${sameSite}`,
+  ];
+  if (opts.secure !== false) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function clearCookie(name: string, path = '/'): string {
+  return buildCookie(name, '', { maxAge: 0, path, secure: true, sameSite: 'None' });
+}
+
+export function getAppOrigin(request: Request, env: CloudflareEnv): string {
+  const configured = (env.APP_URL || '').trim().replace(/\/+$/, '');
+  if (configured) {
+    try {
+      return new URL(configured).origin;
+    } catch {
+      // fall through to request origin if APP_URL is malformed
+    }
+  }
+  return new URL(request.url).origin;
+}
+
+export function getDiscordCallbackUrl(request: Request, env: CloudflareEnv): string {
+  const origin = getAppOrigin(request, env);
+  return `${origin}/api/auth/discord/callback`;
+}
+
+export function isDiscordOAuthConfigured(env: CloudflareEnv): boolean {
+  return Boolean((env.DISCORD_CLIENT_ID || '').trim() && (env.DISCORD_CLIENT_SECRET || '').trim());
+}
+
+/** Reject cookie-authenticated mutations whose Origin header does not match the app origin. */
+export function verifySameOriginMutation(request: Request, env: CloudflareEnv): boolean {
+  const originHeader = request.headers.get('Origin');
+  if (!originHeader) return false;
+  let reqOrigin: string;
+  try {
+    reqOrigin = new URL(originHeader).origin;
+  } catch {
+    return false;
+  }
+  const appOrigin = getAppOrigin(request, env);
+  const urlOrigin = new URL(request.url).origin;
+  return reqOrigin === appOrigin || reqOrigin === urlOrigin;
+}
+
+export function jsonResponse(
+  body: unknown,
+  status = 200,
+  extraHeaders?: Record<string, string | string[]>,
+): Response {
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (Array.isArray(v)) {
+        for (const item of v) headers.append(k, item);
+      } else {
+        headers.set(k, v);
+      }
+    }
+  }
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+export function escapeHtmlForJs(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+}
+
+export function oauthPopupHtmlResponse(
+  payload:
+    | { type: 'OAUTH_AUTH_SUCCESS' }
+    | { type: 'OAUTH_AUTH_ERROR'; message: string },
+  status = 200,
+  setCookies?: string[],
+): Response {
+  const safeJson = escapeHtmlForJs(JSON.stringify(payload));
+  const heading =
+    payload.type === 'OAUTH_AUTH_SUCCESS'
+      ? 'Discord verification complete. This window will close automatically.'
+      : payload.message;
+
+  const html = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Discord Verification</title>
+    <style>
+      body { font-family: system-ui, sans-serif; background: #0b0f0e; color: #e5ebe8; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 24px; text-align: center; }
+      .card { max-width: 360px; background: #141c19; border: 1px solid #26332e; border-radius: 16px; padding: 20px 24px; }
+    </style>
+  </head>
+  <body>
+    <div class="card"><p>${heading.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</p></div>
+    <script>
+      try {
+        var msg = JSON.parse(${safeJson});
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(msg, window.location.origin);
+          window.close();
+        } else {
+          window.location.href = '/';
+        }
+      } catch (e) {
+        window.location.href = '/';
+      }
+    </script>
+  </body>
+</html>`;
+
+  const headers = new Headers({
+    'Content-Type': 'text/html; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  if (setCookies) {
+    for (const c of setCookies) headers.append('Set-Cookie', c);
+  }
+  return new Response(html, { status, headers });
+}

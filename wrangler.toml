@@ -1,9 +1,14 @@
 name = "mc-remote-2"
 main = "worker.ts"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-12-01"
 
 [assets]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/auth/*", "/auth/callback", "/auth/callback/"]
+run_worker_first = ["/api/*", "/auth/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mc-panel-auth"
+database_id = "c8c92a0c-9a94-43f0-a4a7-2384215f9bc2"

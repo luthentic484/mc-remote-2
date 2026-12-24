@@ -35,18 +35,20 @@ import type {
 } from './types/server';
 import { LEDGER_WINDOW_MINUTES } from './utils/authValidation';
 import {
+  fetchCloudAuthStatus,
+  fetchCloudBridgeConnection,
+  fetchCloudPublicServerInfo,
+  logoutCloudSession,
+  syncCloudServerMetadata,
+  type CloudAuthStatus,
+} from './utils/cloudAuthClient';
+import {
   clearLocalSession,
-  findLocalAccountByDiscordId,
   getCurrentLocalSession,
   getLocalPublicServerInfo,
   saveLocalKnownPlayers,
   saveLocalServerSummary,
 } from './utils/localAuthStore';
-import {
-  buildDiscordAuthProfile,
-  fetchDiscordAuthStatus,
-  logoutDiscordSession,
-} from './utils/discordAuth';
 import { buildDemoBackupInspection } from './utils/backupInspector';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
@@ -220,7 +222,8 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteOrigin, setPaletteOrigin] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
 
-  // Static Player Account + Public Landing State (GitHub Pages compatible)
+  // Player Account + Public Landing State (Cloudflare D1 + Discord OAuth, local fallback in static preview)
+  const [cloudStatus, setCloudStatus] = useState<CloudAuthStatus | null>(null);
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
@@ -409,26 +412,23 @@ export default function App() {
       return;
     }
 
-    // Load static public landing summary & existing local or Discord OAuth session
+    // Probe Cloudflare Pages Functions auth backend first; fall back to local preview mode otherwise
     const meta = loadSavedBridgeMeta();
     setPublicInfo(getLocalPublicServerInfo(Boolean(meta?.gistId)));
-    const existingSession = getCurrentLocalSession();
-    if (existingSession) {
-      setAuthUser(existingSession);
-    }
-    void fetchDiscordAuthStatus().then((status) => {
-      if (!status.connected || !status.user) return;
-      const linked = findLocalAccountByDiscordId(status.user.id);
-      setAuthUser(
-        linked
-          ? {
-              ...linked,
-              authProvider: 'discord',
-              discordUsername: status.user.username,
-              discordAvatarUrl: status.user.avatarUrl,
-            }
-          : buildDiscordAuthProfile(status.user),
-      );
+    void fetchCloudAuthStatus().then(async (status) => {
+      if (status) {
+        setCloudStatus(status);
+        const cloudInfo = await fetchCloudPublicServerInfo();
+        if (cloudInfo) setPublicInfo(cloudInfo);
+        if (status.authenticated && status.user) {
+          setAuthUser(status.user);
+        }
+        return;
+      }
+      const existingSession = getCurrentLocalSession();
+      if (existingSession) {
+        setAuthUser(existingSession);
+      }
     });
   }, [persistSnapshotPatch]);
 
@@ -797,10 +797,12 @@ export default function App() {
     setIsCachedOffline(false);
     setConnection(null);
     if (authUser) {
-      if (authUser.authProvider === 'discord') {
-        void logoutDiscordSession();
+      if (cloudStatus?.backend === 'cloudflare') {
+        void logoutCloudSession();
+        setCloudStatus((prev) => (prev ? { ...prev, authenticated: false, user: null, pendingDiscord: null } : prev));
+      } else {
+        clearLocalSession();
       }
-      clearLocalSession();
       setAuthUser(null);
     }
   };
@@ -1372,19 +1374,33 @@ export default function App() {
     if (now - lastSummarySyncRef.current < 15000) return;
     if (realState) {
       lastSummarySyncRef.current = now;
-      saveLocalServerSummary({
+      const summaryPatch = {
         status: realState.status,
         online: realState.online,
         max: realState.max,
         players: realState.players,
         tps: realState.tps,
-      });
-      setPublicInfo(getLocalPublicServerInfo(true));
+      };
+      saveLocalServerSummary(summaryPatch);
+      if (cloudStatus?.backend === 'cloudflare' && authUser?.role === 'admin') {
+        void syncCloudServerMetadata({
+          summary: summaryPatch,
+          knownPlayers: realPlayersOverview?.known?.map((p) => p.name),
+        }).then((ok) => {
+          if (ok) {
+            void fetchCloudPublicServerInfo().then((info) => {
+              if (info) setPublicInfo(info);
+            });
+          }
+        });
+      } else {
+        setPublicInfo(getLocalPublicServerInfo(true));
+      }
     }
     if (realPlayersOverview?.known?.length) {
       saveLocalKnownPlayers(realPlayersOverview.known.map((p) => p.name));
     }
-  }, [connection, realState, realPlayersOverview]);
+  }, [connection, realState, realPlayersOverview, cloudStatus?.backend, authUser?.role]);
 
   const handleRelink = async () => {
     const gistId = connection?.gistId || savedMeta?.gistId;
@@ -1527,38 +1543,6 @@ export default function App() {
             setAuthModalMode(nextMode);
             setAuthModalOpen(true);
           }}
-          onEnterConsole={
-            authUser
-              ? () => {
-                  const init = createInitialDemoStore();
-                  setDemoStore({
-                    ...init,
-                    state: {
-                      ...init.state,
-                      role: authUser.role === 'admin' ? 'admin' : 'viewer',
-                    },
-                  });
-                  setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-                  setActiveTab('home');
-                }
-              : undefined
-          }
-          onOpenMap={
-            authUser
-              ? () => {
-                  const init = createInitialDemoStore();
-                  setDemoStore({
-                    ...init,
-                    state: {
-                      ...init.state,
-                      role: authUser.role === 'admin' ? 'admin' : 'viewer',
-                    },
-                  });
-                  setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
-                  setActiveTab('map');
-                }
-              : undefined
-          }
           onOpenOwnerBridge={() => {
             setBridgeError(null);
             setShowBridgeModal(true);
@@ -1566,15 +1550,49 @@ export default function App() {
         />
       )}
 
-      {/* Static Player Login / Register Modal (Java/Bedrock + Discord ID + Password) */}
+      {/* Player Login / Register Modal (Cloudflare Discord OAuth + D1, local fallback in static preview) */}
       <AuthPortalModal
         open={authModalOpen && !showBridgeModal}
         initialMode={authModalMode}
+        cloudStatus={cloudStatus}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={(user) => {
           setAuthUser(user);
           setAuthModalOpen(false);
-          // Enter clean Server Overview page (owner can link the live bridge anytime from Settings)
+          if (cloudStatus?.backend === 'cloudflare') {
+            setCloudStatus((prev) => (prev ? { ...prev, authenticated: true, user, pendingDiscord: null } : prev));
+            void fetchCloudBridgeConnection().then((bridge) => {
+              if (bridge && bridge.configured && bridge.mode === 'direct') {
+                pollingPausedRef.current = false;
+                setConnection({
+                  mode: 'real',
+                  apiUrl: bridge.apiUrl,
+                  token: bridge.token,
+                });
+                setActiveTab('home');
+                showNotice(`Welcome ${user.inGameName}! Connected to live server.`, '#10b981');
+                return;
+              }
+              const init = createInitialDemoStore();
+              setDemoStore({
+                ...init,
+                state: {
+                  ...init.state,
+                  role: user.role === 'admin' ? 'admin' : 'viewer',
+                },
+              });
+              setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+              setActiveTab('home');
+              showNotice(
+                user.role === 'admin'
+                  ? `Welcome ${user.inGameName}! Link your live bridge anytime in Server Settings.`
+                  : `Welcome back, ${user.inGameName}!`,
+                '#10b981',
+              );
+            });
+            return;
+          }
+          // Static preview fallback: enter Server Overview cleanly
           const init = createInitialDemoStore();
           setDemoStore({
             ...init,

@@ -1,39 +1,73 @@
-import { onRequestGet as handleAuthUrl } from './functions/api/auth/url.ts';
-import { onRequestGet as handleAuthStatus } from './functions/api/auth/status.ts';
-import { onRequestPost as handleAuthLogout } from './functions/api/auth/logout.ts';
-import { onRequestGet as handleAuthCallback } from './functions/auth/callback.ts';
-import type { Env } from './functions/_utils/discordAuth.ts';
+import { onRequestPost as adminSyncPost } from './functions/api/admin/sync-server';
+import { onRequestGet as discordCallbackGet } from './functions/api/auth/discord/callback';
+import { onRequestGet as discordPendingGet } from './functions/api/auth/discord/pending';
+import { onRequestGet as discordUrlGet } from './functions/api/auth/discord/url';
+import { onRequestPost as loginPost } from './functions/api/auth/login';
+import { onRequestPost as logoutPost } from './functions/api/auth/logout';
+import { onRequestGet as playerCheckGet } from './functions/api/auth/player-check';
+import { onRequestPost as registerPost } from './functions/api/auth/register';
+import { onRequestGet as authStatusGet } from './functions/api/auth/status';
+import { onRequestGet as bridgeConnectGet } from './functions/api/bridge/connect';
+import { onRequestGet as healthGet } from './functions/api/health';
+import { onRequestGet as publicServerInfoGet } from './functions/api/public/server-info';
+import { jsonResponse } from './functions/_lib/auth';
+import type { CloudflareEnv, PagesContext, PagesHandler } from './functions/_lib/types';
 
-interface WorkerEnv extends Env {
-  ASSETS: { fetch(request: Request): Promise<Response> };
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
+  '/api/health': { GET: healthGet },
+  '/api/public/server-info': { GET: publicServerInfoGet },
+  '/api/auth/status': { GET: authStatusGet },
+  '/api/auth/discord/url': { GET: discordUrlGet },
+  '/api/auth/discord/callback': { GET: discordCallbackGet },
+  '/api/auth/discord/pending': { GET: discordPendingGet },
+  '/auth/callback': { GET: discordCallbackGet },
+  '/api/auth/player-check': { GET: playerCheckGet },
+  '/api/auth/register': { POST: registerPost },
+  '/api/auth/login': { POST: loginPost },
+  '/api/auth/logout': { POST: logoutPost },
+  '/api/admin/sync-server': { POST: adminSyncPost },
+  '/api/bridge/connect': { GET: bridgeConnectGet },
+};
+
+function makeContext(request: Request, env: CloudflareEnv, ctx: ExecutionContext): PagesContext {
+  return {
+    request,
+    env,
+    params: {},
+    next: (input?: Request | string, init?: RequestInit) => {
+      if (!env.ASSETS) return Promise.resolve(new Response('Not found', { status: 404 }));
+      return env.ASSETS.fetch(input ?? request, init);
+    },
+    waitUntil: (promise: Promise<unknown>) => ctx.waitUntil(promise),
+  };
 }
 
 export default {
-  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+  async fetch(request: Request, env: CloudflareEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
-    const { pathname } = url;
-    const method = request.method.toUpperCase();
+    const normalizedPath =
+      url.pathname.length > 1 ? url.pathname.replace(/\/+$/, '') : url.pathname;
 
-    if (pathname === '/api/auth/url') {
-      if (method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
-      return handleAuthUrl({ request, env });
+    const handlers = ROUTES[normalizedPath];
+    if (handlers) {
+      const handler = handlers[request.method];
+      if (!handler) {
+        return jsonResponse({ error: `Method ${request.method} not allowed.` }, 405);
+      }
+      return handler(makeContext(request, env, ctx));
     }
 
-    if (pathname === '/api/auth/status') {
-      if (method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
-      return handleAuthStatus({ request, env });
+    if (normalizedPath.startsWith('/api/')) {
+      return jsonResponse({ error: 'API route not found.' }, 404);
     }
 
-    if (pathname === '/api/auth/logout') {
-      if (method !== 'POST') return new Response('Method Not Allowed', { status: 405 });
-      return handleAuthLogout({ request, env });
+    if (env.ASSETS) {
+      return env.ASSETS.fetch(request);
     }
-
-    if (pathname === '/auth/callback' || pathname === '/auth/callback/') {
-      if (method !== 'GET') return new Response('Method Not Allowed', { status: 405 });
-      return handleAuthCallback({ request, env });
-    }
-
-    return env.ASSETS.fetch(request);
+    return new Response('Static assets binding missing.', { status: 404 });
   },
 };

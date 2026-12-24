@@ -7,6 +7,7 @@ import {
   Gamepad2,
   Loader2,
   LogIn,
+  ShieldCheck,
   Smartphone,
   UserPlus,
   X,
@@ -19,44 +20,46 @@ import {
   type MinecraftEdition,
 } from '../utils/authValidation';
 import {
+  checkCloudPlayerEligibility,
+  fetchDiscordAuthUrl,
+  fetchPendingDiscord,
+  loginCloudAccount,
+  registerCloudAccount,
+  type CloudAuthStatus,
+  type PendingDiscordProfile,
+} from '../utils/cloudAuthClient';
+import {
   checkLocalPlayerEligibility,
-  findLocalAccountByDiscordId,
   loginLocalAccount,
   registerLocalAccount,
 } from '../utils/localAuthStore';
-import {
-  buildDiscordAuthProfile,
-  fetchDiscordAuthStatus,
-  fetchDiscordAuthUrl,
-  isTrustedOAuthOrigin,
-} from '../utils/discordAuth';
-
-const DiscordIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
-  <svg
-    viewBox="0 0 24 24"
-    fill="currentColor"
-    aria-hidden="true"
-    className={className}
-  >
-    <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
-  </svg>
-);
 
 interface AuthPortalModalProps {
   open: boolean;
   initialMode: 'login' | 'register';
+  cloudStatus: CloudAuthStatus | null;
   onClose: () => void;
   onAuthenticated: (user: AuthUserProfile) => void;
   onOpenOwnerBridge?: () => void;
 }
 
+const DiscordIcon: React.FC<{ className?: string }> = ({ className = 'h-4 w-4' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" className={className}>
+    <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
+  </svg>
+);
+
 export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   open,
   initialMode,
+  cloudStatus,
   onClose,
   onAuthenticated,
   onOpenOwnerBridge,
 }) => {
+  const isCloud = Boolean(cloudStatus?.backend === 'cloudflare');
+  const discordReady = Boolean(cloudStatus?.discordConfigured && cloudStatus?.d1Configured);
+
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [edition, setEdition] = useState<MinecraftEdition>('java');
   const [username, setUsername] = useState('');
@@ -64,6 +67,14 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [verifiedDiscord, setVerifiedDiscord] = useState<PendingDiscordProfile | null>(
+    cloudStatus?.pendingDiscord ?? null,
+  );
+  const [discordLoading, setDiscordLoading] = useState(false);
+  const popupRef = useRef<Window | null>(null);
+  const popupPollRef = useRef<number | null>(null);
+  const popupPurposeRef = useRef<'verify' | 'login'>('verify');
 
   const [playerCheck, setPlayerCheck] = useState<{
     rosterLoaded?: boolean;
@@ -74,149 +85,139 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
   }>({});
 
   const [submitting, setSubmitting] = useState(false);
-  const [discordConnecting, setDiscordConnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const popupRef = useRef<Window | null>(null);
-  const pollTimerRef = useRef<number | null>(null);
-  const oauthHandledRef = useRef(false);
 
-  const stopPopupPolling = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
+  const stopPopupPoll = useCallback(() => {
+    if (popupPollRef.current !== null) {
+      window.clearInterval(popupPollRef.current);
+      popupPollRef.current = null;
     }
+    popupRef.current = null;
   }, []);
-
-  const finalizeDiscordLogin = useCallback(async () => {
-    if (oauthHandledRef.current) return true;
-    oauthHandledRef.current = true;
-    const status = await fetchDiscordAuthStatus();
-    if (!status.connected || !status.user) {
-      oauthHandledRef.current = false;
-      setError('Discord sign-in did not complete. Please try again.');
-      return false;
-    }
-    const existing = findLocalAccountByDiscordId(status.user.id);
-    if (existing) {
-      onAuthenticated({
-        ...existing,
-        authProvider: 'discord',
-        discordUsername: status.user.username,
-        discordAvatarUrl: status.user.avatarUrl,
-      });
-      return true;
-    }
-    onAuthenticated(buildDiscordAuthProfile(status.user));
-    return true;
-  }, [onAuthenticated]);
-
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (!isTrustedOAuthOrigin(event.origin)) return;
-      if (!popupRef.current || event.source !== popupRef.current) return;
-      if (event.data?.type === 'OAUTH_AUTH_SUCCESS') {
-        stopPopupPolling();
-        popupRef.current = null;
-        setDiscordConnecting(false);
-        setError(null);
-        void finalizeDiscordLogin();
-      } else if (event.data?.type === 'OAUTH_AUTH_ERROR') {
-        stopPopupPolling();
-        popupRef.current = null;
-        oauthHandledRef.current = false;
-        setDiscordConnecting(false);
-        setError(
-          typeof event.data?.error === 'string'
-            ? event.data.error
-            : 'Discord sign-in failed. Please try again.',
-        );
-      }
-    };
-    window.addEventListener('message', handleMessage);
-    return () => {
-      window.removeEventListener('message', handleMessage);
-      stopPopupPolling();
-    };
-  }, [finalizeDiscordLogin, stopPopupPolling]);
-
-  const handleDiscordLogin = async () => {
-    setError(null);
-    oauthHandledRef.current = false;
-    setDiscordConnecting(true);
-    try {
-      const result = await fetchDiscordAuthUrl();
-      if (!result.ok) {
-        setDiscordConnecting(false);
-        setError(result.error);
-        return;
-      }
-
-      const popup = window.open(result.url, 'discord_oauth_popup', 'width=600,height=700');
-      if (!popup) {
-        setDiscordConnecting(false);
-        setError('Please allow popups for this site to sign in with Discord.');
-        return;
-      }
-
-      popupRef.current = popup;
-      stopPopupPolling();
-      pollTimerRef.current = window.setInterval(async () => {
-        if (!popup.closed) return;
-        stopPopupPolling();
-        popupRef.current = null;
-        setDiscordConnecting(false);
-        if (oauthHandledRef.current) return;
-        // Re-check server status in case COOP severed window.opener
-        const status = await fetchDiscordAuthStatus();
-        if (status.connected && status.user && !oauthHandledRef.current) {
-          oauthHandledRef.current = true;
-          const existing = findLocalAccountByDiscordId(status.user.id);
-          onAuthenticated(
-            existing
-              ? {
-                  ...existing,
-                  authProvider: 'discord',
-                  discordUsername: status.user.username,
-                  discordAvatarUrl: status.user.avatarUrl,
-                }
-              : buildDiscordAuthProfile(status.user),
-          );
-        }
-      }, 500);
-    } catch {
-      setDiscordConnecting(false);
-      setError('Unable to start Discord sign-in. Please try again.');
-    }
-  };
 
   useEffect(() => {
     setMode(initialMode);
     setError(null);
-  }, [initialMode, open]);
+    if (open && cloudStatus?.pendingDiscord) {
+      setVerifiedDiscord(cloudStatus.pendingDiscord);
+    }
+  }, [initialMode, open, cloudStatus?.pendingDiscord]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      stopPopupPoll();
+      setDiscordLoading(false);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, stopPopupPoll]);
+
+  const finishDiscordVerification = useCallback(async () => {
+    stopPopupPoll();
+    const pending = await fetchPendingDiscord();
+    if (!pending) {
+      setDiscordLoading(false);
+      return;
+    }
+    setVerifiedDiscord(pending);
+    setDiscordId(pending.discordId);
+    if (popupPurposeRef.current === 'login') {
+      const loginRes = await loginCloudAccount({ mode: 'discord' });
+      setDiscordLoading(false);
+      if (loginRes.ok) {
+        onAuthenticated(loginRes.user);
+        return;
+      }
+      if (loginRes.needsRegistration) {
+        setMode('register');
+      }
+      setError(loginRes.error);
+      return;
+    }
+    setDiscordLoading(false);
+    setError(null);
+  }, [onAuthenticated, stopPopupPoll]);
+
+  useEffect(() => {
+    if (!open || !isCloud) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (popupRef.current && event.source !== popupRef.current) return;
+      const data = event.data as { type?: string; message?: string } | null;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'OAUTH_AUTH_SUCCESS') {
+        void finishDiscordVerification();
+      } else if (data.type === 'OAUTH_AUTH_ERROR') {
+        stopPopupPoll();
+        setDiscordLoading(false);
+        setError(data.message || 'Discord verification failed.');
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [open, isCloud, finishDiscordVerification, stopPopupPoll]);
 
   useEffect(() => {
     if (!open || mode !== 'register' || username.trim().length < 3) {
       setPlayerCheck({});
       return;
     }
-    const result = checkLocalPlayerEligibility(edition, username);
-    setPlayerCheck(result);
-  }, [open, mode, edition, username]);
+    if (!isCloud) {
+      setPlayerCheck(checkLocalPlayerEligibility(edition, username));
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void checkCloudPlayerEligibility(edition, username).then((res) => {
+        if (!cancelled) setPlayerCheck(res);
+      });
+    }, 260);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, mode, edition, username, isCloud]);
 
   if (!open) return null;
 
   const normalizedPreview = username.trim()
     ? normalizeMinecraftUsername(username, edition)
     : null;
+
+  const startDiscordPopup = async (purpose: 'verify' | 'login') => {
+    setError(null);
+    if (!discordReady) {
+      setError(
+        'Discord OAuth or D1 database is not configured yet on Cloudflare Pages. Add DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, and the DB binding first.',
+      );
+      return;
+    }
+    popupPurposeRef.current = purpose;
+    setDiscordLoading(true);
+    const res = await fetchDiscordAuthUrl();
+    if (!res.ok) {
+      setDiscordLoading(false);
+      setError(res.error);
+      return;
+    }
+    const popup = window.open(res.url, 'mc_discord_oauth', 'width=520,height=700,noopener=no');
+    if (!popup) {
+      setDiscordLoading(false);
+      setError('Popup blocked by browser. Allow popups for this site and try again.');
+      return;
+    }
+    popupRef.current = popup;
+    popupPollRef.current = window.setInterval(() => {
+      if (!popupRef.current || popupRef.current.closed) {
+        stopPopupPoll();
+        void finishDiscordVerification();
+      }
+    }, 500);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,12 +229,6 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
       return;
     }
 
-    const idCheck = validateDiscordId(discordId);
-    if (!idCheck.ok) {
-      setError(idCheck.error);
-      return;
-    }
-
     if (mode === 'register') {
       const pwCheck = validateWebsitePassword(password);
       if (!pwCheck.ok) {
@@ -242,6 +237,35 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
       }
       if (password !== confirmPassword) {
         setError('Passwords do not match.');
+        return;
+      }
+
+      if (isCloud) {
+        if (!verifiedDiscord) {
+          setError('Click "Verify with Discord" first to confirm ownership of your Discord account.');
+          return;
+        }
+        setSubmitting(true);
+        try {
+          const result = await registerCloudAccount({
+            edition,
+            username: norm.value.inputName,
+            password,
+          });
+          if (!result.ok) {
+            setError(result.error);
+            return;
+          }
+          onAuthenticated(result.user);
+        } finally {
+          setSubmitting(false);
+        }
+        return;
+      }
+
+      const idCheck = validateDiscordId(discordId);
+      if (!idCheck.ok) {
+        setError(idCheck.error);
         return;
       }
 
@@ -264,6 +288,11 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
       return;
     }
 
+    const idCheck = validateDiscordId(discordId);
+    if (!idCheck.ok) {
+      setError(idCheck.error);
+      return;
+    }
     if (!password) {
       setError('Enter your website password.');
       return;
@@ -271,12 +300,20 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
 
     setSubmitting(true);
     try {
-      const result = await loginLocalAccount({
-        edition,
-        username: norm.value.inputName,
-        discordId: idCheck.id,
-        password,
-      });
+      const result = isCloud
+        ? await loginCloudAccount({
+            mode: 'password',
+            edition,
+            username: norm.value.inputName,
+            discordId: idCheck.id,
+            password,
+          })
+        : await loginLocalAccount({
+            edition,
+            username: norm.value.inputName,
+            discordId: idCheck.id,
+            password,
+          });
       if (!result.ok) {
         setError(result.error);
         return;
@@ -311,7 +348,9 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                 {mode === 'login' ? 'Player Sign In' : 'Create Player Account'}
               </h2>
               <p className="text-[11px] text-[#525c57] dark:text-[#94a39c] truncate">
-                Sign in with Discord or your player credentials
+                {isCloud
+                  ? 'Verified Discord + Minecraft username + password'
+                  : 'Minecraft username + Discord ID + password'}
               </p>
             </div>
           </div>
@@ -326,34 +365,6 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
-          {/* Discord OAuth 2.0 Sign-In */}
-          <button
-            type="button"
-            onClick={() => void handleDiscordLogin()}
-            disabled={discordConnecting || submitting}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 rounded-xl bg-[#5865F2] hover:bg-[#4752C4] text-white text-sm font-bold shadow-sm transition-colors disabled:opacity-60"
-          >
-            {discordConnecting ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Waiting for Discord…</span>
-              </>
-            ) : (
-              <>
-                <DiscordIcon className="h-4.5 w-4.5" />
-                <span>Continue with Discord</span>
-              </>
-            )}
-          </button>
-
-          <div className="relative flex items-center gap-3">
-            <div className="h-px flex-1 bg-[#e2e5df] dark:bg-[#232c28]" />
-            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-[#7a847e]">
-              or use password
-            </span>
-            <div className="h-px flex-1 bg-[#e2e5df] dark:bg-[#232c28]" />
-          </div>
-
           {/* Mode Switcher */}
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-[#eef0eb] dark:bg-[#0b0f0e] p-1 border border-[#dfe4dc] dark:border-[#232c28]">
             <button
@@ -387,6 +398,35 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
               <span>Create Account</span>
             </button>
           </div>
+
+          {/* One-click Discord Sign In when running on Cloudflare Pages */}
+          {isCloud && mode === 'login' && (
+            <>
+              <button
+                type="button"
+                disabled={discordLoading}
+                onClick={() => void startDiscordPopup('login')}
+                className="mc-btn-sheen w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-sm font-bold shadow-sm disabled:opacity-60"
+              >
+                {discordLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Waiting for Discord…</span>
+                  </>
+                ) : (
+                  <>
+                    <DiscordIcon className="h-4 w-4" />
+                    <span>Continue with Discord</span>
+                  </>
+                )}
+              </button>
+              <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-wider text-[#7a847e]">
+                <span className="h-px flex-1 bg-[#e2e5df] dark:bg-[#232c28]" />
+                <span>or password</span>
+                <span className="h-px flex-1 bg-[#e2e5df] dark:bg-[#232c28]" />
+              </div>
+            </>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {/* Edition Toggle */}
@@ -471,7 +511,7 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
                     <>
                       <AlertCircle className="h-3 w-3 text-amber-600 dark:text-amber-400" />
                       <span className="text-amber-700 dark:text-amber-300">
-                        Already registered on this browser — switch to Sign In.
+                        Already registered — switch to Sign In.
                       </span>
                     </>
                   ) : playerCheck.joinedServer ? (
@@ -493,29 +533,86 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
               )}
             </div>
 
-            {/* Discord User ID */}
-            <div className="space-y-1.5">
-              <label
-                htmlFor="auth-discord-id"
-                className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
-              >
-                Discord User ID
-              </label>
-              <input
-                id="auth-discord-id"
-                type="text"
-                inputMode="numeric"
-                value={discordId}
-                onChange={(e) => setDiscordId(e.target.value.replace(/[^\d]/g, ''))}
-                placeholder="17–20 digit Discord ID"
-                className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm font-mono text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
-              />
-              {mode === 'register' && (
-                <p className="text-[10.5px] leading-snug text-[#525c57] dark:text-[#94a39c]">
-                  In Discord, enable Developer Mode, right-click your profile, and choose <strong>Copy User ID</strong>. Accounts are stored in this browser for static GitHub Pages hosting.
-                </p>
-              )}
-            </div>
+            {/* Discord Ownership Verification (Cloudflare OAuth) OR Manual ID (Login / Local Preview) */}
+            {isCloud && mode === 'register' ? (
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]">
+                  Discord Verification
+                </span>
+                {verifiedDiscord ? (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/12 px-3 py-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {verifiedDiscord.discordAvatar ? (
+                        <img
+                          src={verifiedDiscord.discordAvatar}
+                          alt=""
+                          className="h-7 w-7 rounded-full shrink-0 border border-black/10 dark:border-white/10"
+                        />
+                      ) : (
+                        <ShieldCheck className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-emerald-900 dark:text-emerald-200 truncate">
+                          {verifiedDiscord.discordUsername}
+                        </p>
+                        <p className="text-[10.5px] font-mono text-emerald-700 dark:text-emerald-300 truncate">
+                          ID: {verifiedDiscord.discordId}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void startDiscordPopup('verify')}
+                      className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-200 underline shrink-0"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={discordLoading}
+                    onClick={() => void startDiscordPopup('verify')}
+                    className="mc-btn-sheen w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#5865F2] hover:bg-[#4752c4] text-white text-xs font-bold shadow-sm disabled:opacity-60"
+                  >
+                    {discordLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Waiting for Discord…</span>
+                      </>
+                    ) : (
+                      <>
+                        <DiscordIcon className="h-4 w-4" />
+                        <span>Verify with Discord</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="auth-discord-id"
+                  className="block text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c]"
+                >
+                  Discord User ID
+                </label>
+                <input
+                  id="auth-discord-id"
+                  type="text"
+                  inputMode="numeric"
+                  value={discordId}
+                  onChange={(e) => setDiscordId(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder="17–20 digit Discord ID"
+                  className="w-full min-h-[42px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#fafaf8] dark:bg-[#0e1312] px-3.5 py-2 text-sm font-mono text-[#141816] dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+                />
+                {mode === 'register' && !isCloud && (
+                  <p className="text-[10.5px] leading-snug text-[#525c57] dark:text-[#94a39c]">
+                    Preview mode uses local browser storage. Deploy to Cloudflare Pages to enable live Discord OAuth verification.
+                  </p>
+                )}
+              </div>
+            )}
 
             {/* Website Password */}
             <div className="space-y-1.5">

@@ -1,35 +1,32 @@
 import {
-  SESSION_COOKIE_NAME,
-  isAllowedOrigin,
-  isHttpsRequest,
-  serializeCookie,
-  type PagesContext,
-} from '../../_utils/discordAuth';
+  DISCORD_PROOF_COOKIE,
+  SESSION_COOKIE,
+  clearCookie,
+  jsonResponse,
+  verifySameOriginMutation,
+} from '../../_lib/auth';
+import { deleteSessionFromRequest, readDiscordProof, requireDb } from '../../_lib/db';
+import type { PagesHandler } from '../../_lib/types';
 
-export async function onRequestPost(context: PagesContext): Promise<Response> {
-  const { request, env } = context;
-
-  if (!isAllowedOrigin(request, env)) {
-    return Response.json(
-      { error: 'Forbidden origin' },
-      { status: 403, headers: { 'Cache-Control': 'no-store' } },
-    );
+export const onRequestPost: PagesHandler = async ({ request, env }) => {
+  if (!verifySameOriginMutation(request, env)) {
+    return jsonResponse({ error: 'Cross-origin request rejected.' }, 403);
   }
-
-  const secure = isHttpsRequest(request, env);
-  const headers = new Headers({
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
+  if (env.DB) {
+    try {
+      const db = requireDb(env);
+      await Promise.all([
+        deleteSessionFromRequest(request, db),
+        readDiscordProof(request, db, true),
+      ]);
+    } catch {
+      // Clear cookies even if session row is already gone
+    }
+  }
+  return jsonResponse({ ok: true }, 200, {
+    'Set-Cookie': [
+      clearCookie(SESSION_COOKIE, '/'),
+      clearCookie(DISCORD_PROOF_COOKIE, '/'),
+    ],
   });
-  headers.append(
-    'Set-Cookie',
-    serializeCookie(SESSION_COOKIE_NAME, '', {
-      path: '/',
-      maxAge: 0,
-      secure,
-      sameSite: 'Lax',
-    }),
-  );
-
-  return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
-}
+};

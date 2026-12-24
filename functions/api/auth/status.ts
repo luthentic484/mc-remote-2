@@ -1,22 +1,64 @@
+import { isDiscordOAuthConfigured, jsonResponse } from '../../_lib/auth';
 import {
-  SESSION_COOKIE_NAME,
-  isDiscordConfigured,
-  parseCookies,
-  readSignedSessionCookie,
-  type PagesContext,
-} from '../../_utils/discordAuth';
+  getSessionUser,
+  readDiscordProof,
+  requireDb,
+  toPublicAccount,
+} from '../../_lib/db';
+import type { PagesHandler } from '../../_lib/types';
 
-export async function onRequestGet(context: PagesContext): Promise<Response> {
-  const { request, env } = context;
-  const cookies = parseCookies(request.headers.get('Cookie'));
-  const user = await readSignedSessionCookie(env, cookies[SESSION_COOKIE_NAME]);
-
-  return Response.json(
-    {
-      connected: Boolean(user),
-      configured: isDiscordConfigured(env),
-      user,
-    },
-    { status: 200, headers: { 'Cache-Control': 'no-store' } },
+export const onRequestGet: PagesHandler = async ({ request, env }) => {
+  const discordConfigured = isDiscordOAuthConfigured(env);
+  const d1Configured = Boolean(env.DB);
+  const bridgeConfigured = Boolean(
+    (env.BRIDGE_API_URL && env.BRIDGE_API_TOKEN) || env.BRIDGE_GIST_ID,
   );
-}
+
+  if (!d1Configured) {
+    return jsonResponse({
+      backend: 'cloudflare',
+      d1Configured: false,
+      discordConfigured,
+      bridgeConfigured,
+      authenticated: false,
+      user: null,
+      pendingDiscord: null,
+      accountsCount: 0,
+    });
+  }
+
+  try {
+    const db = requireDb(env);
+    const [userRow, pendingDiscord, accRow] = await Promise.all([
+      getSessionUser(request, db),
+      readDiscordProof(request, db, false),
+      db.prepare('SELECT COUNT(*) AS cnt FROM accounts').first<{ cnt: number }>(),
+    ]);
+
+    return jsonResponse({
+      backend: 'cloudflare',
+      d1Configured: true,
+      discordConfigured,
+      bridgeConfigured,
+      authenticated: Boolean(userRow),
+      user: userRow ? toPublicAccount(userRow) : null,
+      pendingDiscord,
+      accountsCount: Number(accRow?.cnt ?? 0),
+    });
+  } catch (err) {
+    return jsonResponse(
+      {
+        backend: 'cloudflare',
+        d1Configured,
+        discordConfigured,
+        bridgeConfigured,
+        authenticated: false,
+        user: null,
+        pendingDiscord: null,
+        accountsCount: 0,
+        error: err instanceof Error ? err.message : 'Auth status error.',
+      },
+      500,
+    );
+  }
+};
