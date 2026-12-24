@@ -165,6 +165,22 @@ export function clearLocalSession(): void {
   }
 }
 
+export function findLocalAccountByDiscordId(discordId: string): AuthUserProfile | null {
+  const cleaned = discordId.trim();
+  if (!/^\d{17,20}$/.test(cleaned)) return null;
+  const accounts = readAccounts();
+  const match = accounts.find((a) => a.discordId === cleaned);
+  if (!match) return null;
+  match.lastLoginAt = new Date().toISOString();
+  writeJson(ACCOUNTS_KEY, accounts);
+  try {
+    localStorage.setItem(SESSION_KEY, match.id);
+  } catch {
+    // ignore
+  }
+  return toPublicProfile(match);
+}
+
 export function checkLocalPlayerEligibility(
   edition: MinecraftEdition,
   rawUsername: string,

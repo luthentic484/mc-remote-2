@@ -36,11 +36,17 @@ import type {
 import { LEDGER_WINDOW_MINUTES } from './utils/authValidation';
 import {
   clearLocalSession,
+  findLocalAccountByDiscordId,
   getCurrentLocalSession,
   getLocalPublicServerInfo,
   saveLocalKnownPlayers,
   saveLocalServerSummary,
 } from './utils/localAuthStore';
+import {
+  buildDiscordAuthProfile,
+  fetchDiscordAuthStatus,
+  logoutDiscordSession,
+} from './utils/discordAuth';
 import { buildDemoBackupInspection } from './utils/backupInspector';
 import { fetchGistAndDecrypt, parseDirectHash } from './utils/cryptoBridge';
 import {
@@ -403,13 +409,27 @@ export default function App() {
       return;
     }
 
-    // Load static public landing summary & existing local session
+    // Load static public landing summary & existing local or Discord OAuth session
     const meta = loadSavedBridgeMeta();
     setPublicInfo(getLocalPublicServerInfo(Boolean(meta?.gistId)));
     const existingSession = getCurrentLocalSession();
     if (existingSession) {
       setAuthUser(existingSession);
     }
+    void fetchDiscordAuthStatus().then((status) => {
+      if (!status.connected || !status.user) return;
+      const linked = findLocalAccountByDiscordId(status.user.id);
+      setAuthUser(
+        linked
+          ? {
+              ...linked,
+              authProvider: 'discord',
+              discordUsername: status.user.username,
+              discordAvatarUrl: status.user.avatarUrl,
+            }
+          : buildDiscordAuthProfile(status.user),
+      );
+    });
   }, [persistSnapshotPatch]);
 
   const pollRealState = useCallback(async (conn: ActiveConnection, isManual = false) => {
@@ -777,6 +797,9 @@ export default function App() {
     setIsCachedOffline(false);
     setConnection(null);
     if (authUser) {
+      if (authUser.authProvider === 'discord') {
+        void logoutDiscordSession();
+      }
       clearLocalSession();
       setAuthUser(null);
     }
@@ -1504,6 +1527,38 @@ export default function App() {
             setAuthModalMode(nextMode);
             setAuthModalOpen(true);
           }}
+          onEnterConsole={
+            authUser
+              ? () => {
+                  const init = createInitialDemoStore();
+                  setDemoStore({
+                    ...init,
+                    state: {
+                      ...init.state,
+                      role: authUser.role === 'admin' ? 'admin' : 'viewer',
+                    },
+                  });
+                  setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+                  setActiveTab('home');
+                }
+              : undefined
+          }
+          onOpenMap={
+            authUser
+              ? () => {
+                  const init = createInitialDemoStore();
+                  setDemoStore({
+                    ...init,
+                    state: {
+                      ...init.state,
+                      role: authUser.role === 'admin' ? 'admin' : 'viewer',
+                    },
+                  });
+                  setConnection({ mode: 'demo', apiUrl: 'demo://local', token: 'demo' });
+                  setActiveTab('map');
+                }
+              : undefined
+          }
           onOpenOwnerBridge={() => {
             setBridgeError(null);
             setShowBridgeModal(true);

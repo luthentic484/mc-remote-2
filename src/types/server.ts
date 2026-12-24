@@ -472,6 +472,9 @@ export interface AuthUserProfile {
   role: 'admin' | 'member';
   createdAt: string;
   lastLoginAt: string;
+  authProvider?: 'local' | 'discord';
+  discordUsername?: string;
+  discordAvatarUrl?: string | null;
 }
 
 export interface PublicServerSummary {

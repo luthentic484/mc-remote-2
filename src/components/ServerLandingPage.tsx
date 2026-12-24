@@ -401,8 +401,8 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
               },
               {
                 step: '02',
-                title: 'Add Your Discord ID',
-                desc: 'Enter your numeric Discord User ID alongside your Java or Bedrock username.',
+                title: 'Sign In with Discord',
+                desc: 'Use Continue with Discord for one-click verification, or enter your numeric Discord User ID manually.',
               },
               {
                 step: '03',
