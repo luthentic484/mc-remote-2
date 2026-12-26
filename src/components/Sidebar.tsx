@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SERVER_ADDRESSES } from '../utils/serverAddresses';
 import {
   Link2,
   Lock,
@@ -115,7 +116,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <PanelLeftOpen className="h-4 w-4" />
             </button>
             <div
-              title={`${state.status} · ${state.online}/${state.max} players · Java ${state.port} · PE ${state.bedrock_port}`}
+              title={`${state.status} · ${state.online}/${state.max} players · Java ${SERVER_ADDRESSES.javaHost} · PE ${SERVER_ADDRESSES.bedrockAddress}`}
               className="w-full flex flex-col items-center justify-center rounded-xl bg-[#f4f5f2] dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] py-1.5"
             >
               <span className="relative flex h-2.5 w-2.5">
@@ -206,8 +207,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
-                <span className="truncate">
-                  {state.port} · PE {state.bedrock_port}
+                <span className="truncate" title={`Java: ${SERVER_ADDRESSES.javaHost} | Bedrock: ${SERVER_ADDRESSES.bedrockAddress} (${SERVER_ADDRESSES.bedrockFallbackAddress})`}>
+                  {SERVER_ADDRESSES.javaHost}
                 </span>
                 <span className="shrink-0 font-semibold text-[#141816] dark:text-[#eef2f0]">
                   {formatMetric(state.tps, 1)} TPS

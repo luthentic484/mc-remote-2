@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { SERVER_ADDRESSES } from '../utils/serverAddresses';
 import {
   Activity,
   AlertCircle,
@@ -1355,6 +1356,24 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
                     key="arch-overview"
                     className="mc-anim-fade-up rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f9faf8] dark:bg-[#0f1412] p-3.5 text-xs space-y-2"
                   >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#525c57] dark:text-[#94a39c]">Java Address</span>
+                      <code className="font-mono font-semibold text-sky-700 dark:text-sky-300 truncate">
+                        {SERVER_ADDRESSES.javaHost}
+                      </code>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#525c57] dark:text-[#94a39c]">Bedrock Address</span>
+                      <code className="font-mono font-semibold text-teal-700 dark:text-teal-300 truncate">
+                        {SERVER_ADDRESSES.bedrockAddress}
+                      </code>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[#525c57] dark:text-[#94a39c]">Bedrock Direct IP</span>
+                      <code className="font-mono font-semibold text-[#141816] dark:text-[#eef2f0] truncate">
+                        {SERVER_ADDRESSES.bedrockFallbackAddress}
+                      </code>
+                    </div>
                     <div className="flex items-center justify-between">
                       <span className="text-[#525c57] dark:text-[#94a39c]">Playit / Bedrock Bridge</span>
                       <span className="font-mono font-semibold text-[#141816] dark:text-[#eef2f0]">

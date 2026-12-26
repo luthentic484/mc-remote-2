@@ -99,7 +99,7 @@ export function buildPaletteCommands(ctx: PaletteContext): PaletteCommand[] {
       title: 'Server → Network',
       subtitle: 'Playit tunnels, Bedrock crossplay and invite links',
       category: 'navigation',
-      keywords: ['network', 'playit', 'bedrock', 'geyser', 'ports', 'invite', 'tunnel'],
+      keywords: ['network', 'playit', 'bedrock', 'geyser', 'ports', 'invite', 'tunnel', 'ip', 'address', 'join', 'lr-guardian', 'lr-lucy', '147.185.221.216', 'ply.gg'],
       payload: { kind: 'tab', tab: 'server', serverSubTab: 'network' },
     },
   ];

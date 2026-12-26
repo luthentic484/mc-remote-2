@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { SERVER_ADDRESSES } from '../utils/serverAddresses';
 import {
   Check,
   Copy,
@@ -606,19 +607,21 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   <div className="flex items-center gap-1 min-w-0">
                     <button
                       type="button"
-                      onClick={() => handleCopyText(String(state.port), 'java')}
+                      onClick={() => handleCopyText(SERVER_ADDRESSES.javaHost, 'java')}
+                      title={`Copy Java address: ${SERVER_ADDRESSES.javaHost}`}
                       className="inline-flex items-center gap-1 rounded-md bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-1.5 py-0.5 text-[#141816] dark:text-[#eef2f0]"
                     >
                       {copiedPort === 'java' ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
-                      <span>J:{state.port}</span>
+                      <span>Java IP</span>
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleCopyText(String(state.bedrock_port), 'bedrock')}
+                      onClick={() => handleCopyText(SERVER_ADDRESSES.bedrockAddress, 'bedrock')}
+                      title={`Copy Bedrock address: ${SERVER_ADDRESSES.bedrockAddress}`}
                       className="inline-flex items-center gap-1 rounded-md bg-white dark:bg-[#1b2320] border border-[#d6dad2] dark:border-[#2a3530] px-1.5 py-0.5 text-[#141816] dark:text-[#eef2f0]"
                     >
                       {copiedPort === 'bedrock' ? <Check className="h-2.5 w-2.5 text-emerald-500" /> : <Copy className="h-2.5 w-2.5" />}
-                      <span>PE:{state.bedrock_port}</span>
+                      <span>PE IP</span>
                     </button>
                   </div>
                   <span className="text-[#525c57] dark:text-[#94a39c] truncate">

@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArchiveRestore,
   ArrowRight,
+  Check,
   Compass,
+  Copy,
   Gamepad2,
   Globe,
   LogIn,
@@ -17,6 +19,7 @@ import {
 import type { AuthUserProfile, PublicServerSummary } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
 import { formatIstDateTime } from '../utils/istTime';
+import { SERVER_ADDRESSES } from '../utils/serverAddresses';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface ServerLandingPageProps {
@@ -49,6 +52,16 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
   onOpenOwnerBridge,
   profileMenuSlot,
 }) => {
+  const [copiedAddr, setCopiedAddr] = useState<'java' | 'bedrock' | 'bedrockFallback' | null>(null);
+  const copyAddr = async (val: string, key: 'java' | 'bedrock' | 'bedrockFallback') => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedAddr(key);
+      setTimeout(() => setCopiedAddr(null), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
   const isOnline = serverInfo.status === 'ONLINE';
   const isBooting = serverInfo.status === 'BOOTING';
 
@@ -295,20 +308,62 @@ export const ServerLandingPage: React.FC<ServerLandingPageProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-white dark:bg-[#151b19] p-3.5 space-y-2">
+                <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-white dark:bg-[#151b19] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between text-[11px] font-semibold text-[#7a847e]">
-                    <span>Edition Support</span>
+                    <span>Server Addresses</span>
                     <span className="font-mono text-teal-700 dark:text-teal-300">Crossplay</span>
                   </div>
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4f5f2] dark:bg-[#1b2320] px-2.5 py-1 font-semibold">
-                      <Globe className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400" />
-                      Java Edition
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#f4f5f2] dark:bg-[#1b2320] px-2.5 py-1 font-semibold">
-                      <Smartphone className="h-3.5 w-3.5 text-sky-700 dark:text-sky-400" />
-                      Bedrock / PE
-                    </span>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#f4f5f2] dark:bg-[#0f1513] border border-[#e2e5df] dark:border-[#232c28] px-2.5 py-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Globe className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400 shrink-0" />
+                        <span className="font-semibold text-[#525c57] dark:text-[#94a39c] shrink-0">Java</span>
+                        <code className="font-mono font-bold text-[#141816] dark:text-sky-300 truncate">
+                          {SERVER_ADDRESSES.javaHost}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyAddr(SERVER_ADDRESSES.javaHost, 'java')}
+                        aria-label="Copy Java server address"
+                        className="shrink-0 p-1 rounded-md text-[#525c57] dark:text-[#94a39c] hover:text-teal-700 dark:hover:text-teal-300"
+                      >
+                        {copiedAddr === 'java' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#f4f5f2] dark:bg-[#0f1513] border border-[#e2e5df] dark:border-[#232c28] px-2.5 py-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Smartphone className="h-3.5 w-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                        <span className="font-semibold text-[#525c57] dark:text-[#94a39c] shrink-0">PE</span>
+                        <code className="font-mono font-bold text-[#141816] dark:text-teal-300 truncate">
+                          {SERVER_ADDRESSES.bedrockAddress}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyAddr(SERVER_ADDRESSES.bedrockAddress, 'bedrock')}
+                        aria-label="Copy Bedrock server address"
+                        className="shrink-0 p-1 rounded-md text-[#525c57] dark:text-[#94a39c] hover:text-teal-700 dark:hover:text-teal-300"
+                      >
+                        {copiedAddr === 'bedrock' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#f4f5f2]/70 dark:bg-[#0f1513]/70 border border-dashed border-[#e2e5df] dark:border-[#232c28] px-2.5 py-1">
+                      <div className="flex items-center gap-1.5 min-w-0 text-[11px]">
+                        <span className="text-[#7a847e] shrink-0">Alt IP</span>
+                        <code className="font-mono font-semibold text-[#141816] dark:text-[#eef2f0] truncate">
+                          {SERVER_ADDRESSES.bedrockFallbackAddress}
+                        </code>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => copyAddr(SERVER_ADDRESSES.bedrockFallbackAddress, 'bedrockFallback')}
+                        aria-label="Copy Bedrock fallback IP"
+                        className="shrink-0 p-0.5 rounded-md text-[#525c57] dark:text-[#94a39c] hover:text-teal-700 dark:hover:text-teal-300"
+                      >
+                        {copiedAddr === 'bedrockFallback' ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
 
