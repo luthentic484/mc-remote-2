@@ -20,7 +20,7 @@ import type {
   PlayersOverviewResponse,
   ServerState,
 } from '../types/server';
-import { formatPlaytime } from '../utils/playerFormat';
+import { formatPlaytime, getPlayerHeadUrl } from '../utils/playerFormat';
 import { formatIstDateTime } from '../utils/istTime';
 import { loadFavorites, saveFavorites, toggleFavoriteId } from '../utils/motionPhysics';
 import { ConfirmModal } from './ConfirmModal';
@@ -328,13 +328,18 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
               : 'No players currently connected.'}
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:flex-wrap gap-2">
             {state.players.map((player) => {
               const isBedrock = player.startsWith('.');
+              const head = getPlayerHeadUrl(player, isBedrock);
               return (
                 <div
                   key={player}
-                  className="inline-flex items-center rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] overflow-hidden"
+                  className={`flex items-center justify-between sm:inline-flex rounded-xl border overflow-hidden transition-colors ${
+                    trimmed === player
+                      ? 'border-teal-500/50 bg-teal-50 dark:bg-teal-500/15'
+                      : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320]'
+                  }`}
                 >
                   <button
                     type="button"
@@ -342,16 +347,26 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                       setTarget(player);
                       setWlMode(isBedrock ? 'bedrock' : 'java');
                     }}
-                    className={`min-h-[38px] inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold font-mono transition-colors ${
-                      trimmed === player
-                        ? 'bg-teal-50 text-teal-800 dark:bg-teal-500/20 dark:text-teal-300'
-                        : 'text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29]'
-                    }`}
+                    className="flex-1 min-w-0 min-h-[44px] sm:min-h-[40px] inline-flex items-center gap-2.5 px-3 py-1.5 text-xs sm:text-[13px] font-semibold font-mono text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29] transition-colors text-left"
                   >
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span>{player}</span>
+                    <span className="relative shrink-0">
+                      {head ? (
+                        <img
+                          src={head}
+                          alt={player}
+                          style={{ imageRendering: 'pixelated' }}
+                          className="h-7 w-7 rounded-lg object-cover border border-black/10 dark:border-white/15"
+                        />
+                      ) : (
+                        <span className="h-7 w-7 rounded-lg bg-teal-600/20 text-teal-800 dark:text-teal-200 flex items-center justify-center text-[11px] font-bold">
+                          {player.replace(/^\./, '').slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                      <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 border-2 border-[#f4f5f2] dark:border-[#1b2320]" />
+                    </span>
+                    <span className="truncate">{player}</span>
                     {isBedrock && (
-                      <span className="text-[10px] font-sans uppercase px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                      <span className="shrink-0 text-[10px] font-sans uppercase px-1.5 py-0.5 rounded bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
                         Bedrock
                       </span>
                     )}
@@ -360,7 +375,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
                     type="button"
                     onClick={() => inspectAndFocus({ name: player, sync: true })}
                     title={`Sync & inspect live inventory for ${player}`}
-                    className="min-h-[38px] px-2.5 border-l border-[#d6dad2] dark:border-[#2a3530] text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-500/15 transition-colors flex items-center gap-1 text-[11px] font-semibold"
+                    className="shrink-0 min-h-[44px] sm:min-h-[40px] px-3 border-l border-[#d6dad2] dark:border-[#2a3530] text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-500/15 transition-colors flex items-center gap-1.5 text-xs font-bold"
                   >
                     <Eye className="h-3.5 w-3.5" />
                     <span>Inspect</span>

@@ -152,36 +152,36 @@ export const HealthTab: React.FC<HealthTabProps> = ({
   return (
     <div className="space-y-4">
       {/* Detailed KPIs */}
-      <section aria-label="Detailed telemetry KPIs" className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <section aria-label="Detailed telemetry KPIs" className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4">
         {/* TPS / MSPT */}
         <VelocityTiltCard
           maxDeg={2.6}
           style={{ '--stagger-i': 0 } as React.CSSProperties}
-          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-3.5 sm:p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
         >
           <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
-                Tick Rate &amp; MSPT
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] sm:text-xs font-semibold text-[#525c57] dark:text-[#94a39c] truncate">
+                Tick Rate
               </span>
-              <Activity className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
+              <Activity className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2.5">
+            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1.5 sm:gap-2.5">
               <span
-                className={`text-3xl font-bold font-mono tabular-nums ${getTpsColorClass(
+                className={`text-2xl sm:text-3xl font-bold font-mono tabular-nums ${getTpsColorClass(
                   state.tps,
                 )}`}
               >
                 {formatMetric(state.tps, 1)}
               </span>
-              <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">TPS</span>
+              <span className="text-[11px] sm:text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">TPS</span>
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-xs font-mono tabular-nums">
+          <div className="mt-2.5 sm:mt-4 pt-2 sm:pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-[11px] sm:text-xs font-mono tabular-nums">
             <span className="text-[#525c57] dark:text-[#94a39c]">MSPT</span>
-            <span className={`font-semibold ${getMsptColorClass(state.mspt)}`}>
+            <span className={`font-semibold truncate ${getMsptColorClass(state.mspt)}`}>
               {state.mspt !== null && state.mspt !== undefined
-                ? `${formatMetric(state.mspt, 1)} ms / 50 ms`
+                ? `${formatMetric(state.mspt, 1)} ms`
                 : '—'}
             </span>
           </div>
@@ -191,27 +191,27 @@ export const HealthTab: React.FC<HealthTabProps> = ({
         <VelocityTiltCard
           maxDeg={2.6}
           style={{ '--stagger-i': 1 } as React.CSSProperties}
-          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-3.5 sm:p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
         >
           <div>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
-                CPU &amp; Load Average
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] sm:text-xs font-semibold text-[#525c57] dark:text-[#94a39c] truncate">
+                CPU &amp; Load
               </span>
-              <Cpu className="h-4 w-4 text-sky-700 dark:text-sky-400" />
+              <Cpu className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0 text-sky-700 dark:text-sky-400" />
             </div>
-            <div className="mt-2 flex items-baseline gap-2.5">
-              <span className="text-3xl font-bold font-mono tabular-nums text-[#141816] dark:text-white">
+            <div className="mt-1.5 sm:mt-2 flex items-baseline gap-1.5 sm:gap-2.5">
+              <span className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-[#141816] dark:text-white">
                 {formatMetric(state.cpu, 1, '%')}
               </span>
-              <span className="text-xs font-mono font-semibold text-[#525c57] dark:text-[#94a39c]">
-                {state.cpus} vCPU
+              <span className="text-[10.5px] sm:text-xs font-mono font-semibold text-[#525c57] dark:text-[#94a39c]">
+                {state.cpus}v
               </span>
             </div>
           </div>
-          <div className="mt-4 pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-xs font-mono tabular-nums">
-            <span className="text-[#525c57] dark:text-[#94a39c]">Load 1m / 5m</span>
-            <span className="font-semibold text-[#141816] dark:text-[#eef2f0]">
+          <div className="mt-2.5 sm:mt-4 pt-2 sm:pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-[11px] sm:text-xs font-mono tabular-nums">
+            <span className="text-[#525c57] dark:text-[#94a39c]">Load</span>
+            <span className="font-semibold text-[#141816] dark:text-[#eef2f0] truncate">
               {state.load1.toFixed(2)} / {state.load5.toFixed(2)}
             </span>
           </div>
@@ -221,16 +221,16 @@ export const HealthTab: React.FC<HealthTabProps> = ({
         <VelocityTiltCard
           maxDeg={2.6}
           style={{ '--stagger-i': 2 } as React.CSSProperties}
-          className="mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
+          className="col-span-2 md:col-span-1 mc-stagger mc-card-hover rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-3.5 sm:p-5 flex flex-col justify-between hover:border-[#cfd5ca] dark:hover:border-[#313e38]"
         >
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
+              <span className="text-[11px] sm:text-xs font-semibold text-[#525c57] dark:text-[#94a39c]">
                 Colab VM Memory (12.7 GB)
               </span>
               <MemoryStick className="h-4 w-4 text-teal-700 dark:text-teal-400" />
             </div>
-            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <div className="mt-1.5 sm:mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <span className="text-xl xl:text-2xl font-bold font-mono tabular-nums text-[#141816] dark:text-white whitespace-nowrap">
                 {state.vm_used.toFixed(1)} / {state.vm_total.toFixed(1)} GB
               </span>
@@ -238,14 +238,14 @@ export const HealthTab: React.FC<HealthTabProps> = ({
                 {state.vm_pct.toFixed(1)}% · {ramTone.label}
               </span>
             </div>
-            <div className="mt-2.5 h-2.5 w-full rounded-full bg-[#eceee9] dark:bg-[#0b0e0d] overflow-hidden">
+            <div className="mt-2 h-2.5 w-full rounded-full bg-[#eceee9] dark:bg-[#0b0e0d] overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 mc-anim-bar ${ramTone.barClass}`}
                 style={{ width: `${Math.min(100, Math.max(2, state.vm_pct))}%` }}
               />
             </div>
           </div>
-          <div className="mt-3 pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-xs font-mono tabular-nums text-[#141816] dark:text-[#eef2f0]">
+          <div className="mt-2.5 sm:mt-3 pt-2 sm:pt-3 border-t border-[#e2e5df] dark:border-[#232c28] flex items-center justify-between text-[11px] sm:text-xs font-mono tabular-nums text-[#141816] dark:text-[#eef2f0]">
             <span className="whitespace-nowrap font-semibold">RSS: {state.java_rss}</span>
             <span className="text-[#525c57] dark:text-[#94a39c] whitespace-nowrap">{state.heap}</span>
           </div>

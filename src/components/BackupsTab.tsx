@@ -141,13 +141,13 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
                       <button
                         type="button"
                         onClick={() => onInspectSnapshot(snap)}
                         aria-label={`View data for ${snap.name}`}
                         title={`Inspect player inventories, location map & 15m ledger logs for ${snap.name}`}
-                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-700/30 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.98] transition-all whitespace-nowrap"
+                        className="w-full sm:w-auto min-h-[42px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-700/30 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 active:scale-[0.98] transition-all whitespace-nowrap"
                       >
                         <Eye className="h-4 w-4 shrink-0" />
                         <span>View Data</span>
@@ -164,14 +164,14 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
                         aria-label={`Download ${snap.name}`}
                         title={`Download world archive (${snap.name})`}
                         onClick={() => void onDownload(snap.name)}
-                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                        className="w-full sm:w-auto min-h-[42px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-teal-700/30 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
                       />
 
                       <button
                         type="button"
                         onClick={() => setPendingRestore(snap)}
                         disabled={restoring}
-                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
+                        className="col-span-2 sm:col-span-1 w-full sm:w-auto min-h-[42px] sm:min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-3 sm:px-3.5 py-2 text-xs sm:text-sm font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 active:scale-[0.98] transition-all whitespace-nowrap disabled:opacity-50"
                       >
                         <RotateCcw className="h-4 w-4 shrink-0" />
                         <span>Restore Snapshot</span>

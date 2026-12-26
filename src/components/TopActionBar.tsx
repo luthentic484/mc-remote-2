@@ -8,6 +8,7 @@ import {
   Link2,
   Lock,
   Menu,
+  MessageCircle,
   Moon,
   Play,
   Power,
@@ -19,6 +20,7 @@ import {
   Square,
   Sun,
   X,
+  Zap,
 } from 'lucide-react';
 import type { ActionName, ConnectionMode, ServerState, TabId } from '../types/server';
 import type { ThemeMode } from '../hooks/useTheme';
@@ -49,6 +51,8 @@ interface TopActionBarProps {
   onOpenBridge: () => void;
   onLockConsole?: () => void;
   onOpenPalette?: (originRect?: DOMRect | null) => void;
+  onOpenPowerHub?: () => void;
+  onOpenChat?: () => void;
   drawerOpen?: boolean;
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
@@ -70,6 +74,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   onOpenBridge,
   onLockConsole,
   onOpenPalette,
+  onOpenPowerHub,
+  onOpenChat,
   drawerOpen,
   onDrawerOpenChange,
   edgeDragPx = null,
@@ -186,152 +192,90 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
     <>
       {/* Permanent Sticky Top Header (Phone compact symbol menu + Desktop toolbar) */}
       <header className="sticky top-0 z-30 shrink-0 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-b border-[#e2e5df] dark:border-[#232c28]">
-        {/* Mobile Permanent Header (<841px): Menu + Status + Compact Power Symbols */}
-        <div className="flex min-[841px]:hidden flex-col">
-          <div className="px-2.5 h-[50px] flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                aria-label="Open server menu"
-                title="Open server menu"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0] active:scale-95 transition-transform"
-              >
-                <Menu className="h-4.5 w-4.5" />
-              </button>
+        {/* Mobile Permanent Header (<841px): Clean 50px single-row, zero overlap */}
+        <div className="min-[841px]:hidden px-2.5 h-[50px] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Open server menu"
+              title="Open server menu"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0] active:scale-95 transition-transform"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="flex items-center gap-1.5 min-w-0 text-left"
-                title="Tap for server info & bridge tools"
-              >
-                <span className="relative flex h-2.5 w-2.5 shrink-0">
-                  {state.status !== 'OFFLINE' && (
-                    <span
-                      className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${statusDot}`}
-                    />
-                  )}
-                  <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusDot}`} />
-                </span>
-                <div className="min-w-0 leading-tight">
-                  <div className="flex items-center gap-1">
-                    <span className={`text-[11px] font-extrabold tracking-wide ${statusText}`}>
-                      {state.status}
-                    </span>
-                    <span className="text-[11px] font-mono font-semibold text-[#141816] dark:text-[#eef2f0]">
-                      {state.online}/{state.max}
-                    </span>
-                  </div>
-                  <div className="text-[10px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c] whitespace-nowrap">
-                    {formatMetric(state.tps, 1)} TPS · {state.vm_pct.toFixed(0)}%
-                  </div>
+            <button
+              type="button"
+              onClick={() => (onOpenPowerHub ? onOpenPowerHub() : setMobileMenuOpen(true))}
+              className="flex items-center gap-2 min-w-0 flex-1 text-left py-1 rounded-xl"
+              title="Tap for quick server controls & telemetry"
+            >
+              <span className="relative flex h-2.5 w-2.5 shrink-0">
+                {state.status !== 'OFFLINE' && (
+                  <span
+                    className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-70 ${statusDot}`}
+                  />
+                )}
+                <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusDot}`} />
+              </span>
+              <div className="min-w-0 leading-tight">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className={`text-[11.5px] font-extrabold tracking-wide shrink-0 ${statusText}`}>
+                    {state.status}
+                  </span>
+                  <span className="text-[11.5px] font-mono font-bold text-[#141816] dark:text-[#eef2f0] shrink-0">
+                    {state.online}/{state.max}
+                  </span>
                 </div>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              {isViewer ? (
-                <div className="inline-flex items-center gap-1 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 shrink-0">
-                  <Eye className="h-3.5 w-3.5" />
-                  <span>View</span>
+                <div className="text-[10px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c] truncate">
+                  {formatMetric(state.tps, 1)} TPS · {state.vm_pct.toFixed(0)}% RAM
                 </div>
-              ) : (
-                <div className="flex items-center gap-1 shrink-0" role="group" aria-label="Quick server controls">
-                  {/* Start: Vibrant when offline, subdued when already online */}
-                  <button
-                    type="button"
-                    onClick={() => onAction('start')}
-                    disabled={busyAction !== null}
-                    aria-label="Start server"
-                    title={javaOnline ? 'Server is already online' : 'Start Server'}
-                    className={`flex h-9 w-9 items-center justify-center rounded-xl active:scale-95 transition-all disabled:opacity-45 ${
-                      javaOnline
-                        ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#7a847e] dark:text-[#7f8f88]'
-                        : 'bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-[#052e16] shadow-xs'
-                    }`}
-                  >
-                    <Play className="h-4 w-4 fill-current translate-x-[0.5px]" />
-                  </button>
-
-                  {/* Restart: Sky Arrow */}
-                  <button
-                    type="button"
-                    onClick={() => onAction('restart')}
-                    disabled={busyAction !== null}
-                    aria-label="Restart server"
-                    title="Restart Server"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 active:scale-95 transition-all disabled:opacity-45"
-                  >
-                    <RotateCw className={`h-4 w-4 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-                  </button>
-
-                  {/* Stop: Classic O| Power Symbol */}
-                  <button
-                    type="button"
-                    onClick={() => setPendingConfirm('stop')}
-                    disabled={busyAction !== null}
-                    aria-label="Stop server"
-                    title="Stop Server (Power Off)"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 active:scale-95 transition-all disabled:opacity-45"
-                  >
-                    <Power className="h-4 w-4" />
-                  </button>
-
-                  {/* Save World */}
-                  <button
-                    type="button"
-                    onClick={() => onAction('backup')}
-                    disabled={busyAction !== null}
-                    aria-label="Save and backup world"
-                    title="Save & Backup World"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-teal-500/40 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300 active:scale-95 transition-all disabled:opacity-45"
-                  >
-                    <Save className="h-4 w-4" />
-                  </button>
-
-                  {/* Stop & Sync to Drive */}
-                  <button
-                    type="button"
-                    onClick={() => setPendingConfirm('stop_sync')}
-                    disabled={busyAction !== null}
-                    aria-label="Stop server and sync world"
-                    title="Stop & Sync World to Drive"
-                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-500/40 bg-rose-50 dark:bg-rose-500/15 text-rose-700 dark:text-rose-300 active:scale-95 transition-all disabled:opacity-45"
-                  >
-                    {busyAction === 'stop_sync' ? (
-                      <HardDriveDownload className="h-4 w-4 animate-pulse" />
-                    ) : (
-                      <PowerOff className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              )}
-              {profileMenu}
-            </div>
+              </div>
+            </button>
           </div>
 
-          {/* Slim Sticky Service Strip (Java / Bedrock / Playit at 1 glance) */}
-          <div className="px-3 h-6 border-t border-[#e2e5df]/70 dark:border-[#232c28]/80 bg-[#f9faf8] dark:bg-[#0d1110] flex items-center justify-between gap-2 text-[10px] font-mono text-[#525c57] dark:text-[#94a39c] overflow-x-auto">
-            <div className="flex items-center gap-3 whitespace-nowrap">
-              <span className="inline-flex items-center gap-1">
-                <span className={`h-1.5 w-1.5 rounded-full ${javaOnline ? 'bg-emerald-500' : 'bg-rose-500'}`} />
-                J:{state.port}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className={`h-1.5 w-1.5 rounded-full ${bedrockOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                PE:{bedrockOnline ? 'OK' : state.bedrock_state}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className={`h-1.5 w-1.5 rounded-full ${playitOnline ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                Playit:{playitOnline ? `${state.tunnels}T` : state.playit_state}
-              </span>
-            </div>
-            <span className="shrink-0">
-              {mode === 'demo'
-                ? 'DEMO'
-                : `Sync ${formatIstDateTime(state.last_sync, { includeSeconds: false })}`}
-            </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenPalette && (
+              <button
+                type="button"
+                onClick={(e) => onOpenPalette(e.currentTarget.getBoundingClientRect())}
+                aria-label="Open command search"
+                title="Search commands & players"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] active:scale-95 transition-transform"
+              >
+                <Search className="h-4 w-4" />
+              </button>
+            )}
+
+            {isViewer ? (
+              <div className="inline-flex items-center gap-1 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 shrink-0">
+                <Eye className="h-3.5 w-3.5" />
+                <span>View</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => (onOpenPowerHub ? onOpenPowerHub() : setMobileMenuOpen(true))}
+                aria-label="Open quick server power controls"
+                title="Start, restart, stop, backup & server IPs"
+                className={`flex h-9 px-2.5 shrink-0 items-center justify-center gap-1 rounded-xl border text-[11px] font-bold active:scale-95 transition-all ${
+                  busyAction !== null
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : javaOnline
+                      ? 'border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'border-teal-600/40 bg-teal-600 text-white dark:bg-teal-500 dark:text-[#081512]'
+                }`}
+              >
+                {busyAction !== null ? (
+                  <RotateCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Zap className="h-3.5 w-3.5" />
+                )}
+                <span>Power</span>
+              </button>
+            )}
+            {profileMenu}
           </div>
         </div>
 
@@ -743,25 +687,40 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
 
             {/* Footer: Clean 6-Button Grid + Bridge, Relink, Theme, PWA */}
             <div className="space-y-2.5 pt-2 border-t border-[#e2e5df] dark:border-[#232c28] shrink-0">
+              {onOpenChat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenChat();
+                  }}
+                  className="w-full min-h-[42px] flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-sky-600 to-teal-600 text-white text-xs font-bold shadow-xs active:scale-[0.98] transition-transform"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Open Live Server Chat</span>
+                </button>
+              )}
+
               {onSelectTab && (
                 <div>
                   <div className="text-[10px] font-bold uppercase tracking-wider text-[#7a847e] dark:text-[#6e7e77] mb-1.5">
                     Panels ({visibleTabs.length})
                   </div>
                   <div className="grid grid-cols-2 gap-2">
-                    {visibleTabs.map((tab) => {
+                    {visibleTabs.map((tab, idx) => {
                       const Icon = tab.icon;
                       const isCurrent = activeTab === tab.id;
                       return (
                         <button
                           key={tab.id}
                           type="button"
+                          style={{ '--stagger-i': idx } as React.CSSProperties}
                           onClick={() => {
                             onSelectTab(tab.id);
                             setMobileMenuOpen(false);
                           }}
                           aria-current={isCurrent ? 'page' : undefined}
-                          className={`relative min-h-[52px] flex items-center gap-2.5 rounded-2xl border px-3 py-2 text-left active:scale-95 transition-all duration-150 mc-spring-transition ${
+                          className={`mc-stagger-fast relative min-h-[52px] flex items-center gap-2.5 rounded-2xl border px-3 py-2 text-left active:scale-95 transition-all duration-150 mc-spring-transition ${
                             isCurrent
                               ? 'border-teal-600/50 dark:border-teal-400/50 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 shadow-xs'
                               : 'border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#151b19] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'

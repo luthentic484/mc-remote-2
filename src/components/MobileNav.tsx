@@ -1,4 +1,11 @@
 import React, { useRef } from 'react';
+import {
+  LayoutGrid,
+  Map as MapIcon,
+  MessageCircle,
+  Terminal,
+  Users,
+} from 'lucide-react';
 import type { TabId } from '../types/server';
 import { getVisibleNavItems } from '../utils/navConfig';
 import { getAdjacentTab } from '../utils/swipeGestures';
@@ -7,29 +14,68 @@ interface MobileNavProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
   role?: 'admin' | 'viewer';
+  unreadChatCount?: number;
+  onOpenChat: () => void;
+  onOpenMore: () => void;
+  chatOpen?: boolean;
+  moreOpen?: boolean;
 }
+
+const SECONDARY_TABS: readonly TabId[] = ['health', 'server', 'backups', 'home'];
 
 export const MobileNav: React.FC<MobileNavProps> = ({
   activeTab,
   onSelectTab,
   role,
+  unreadChatCount = 0,
+  onOpenChat,
+  onOpenMore,
+  chatOpen = false,
+  moreOpen = false,
 }) => {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const swipedRef = useRef(false);
 
   const visibleTabs = getVisibleNavItems(role);
   const allowedTabIds = visibleTabs.map((t) => t.id);
+  const isMoreActive = moreOpen || SECONDARY_TABS.includes(activeTab);
 
-  const activeIdx = Math.max(
-    0,
-    visibleTabs.findIndex((t) => t.id === activeTab),
-  );
+  const tabButton = (id: TabId, label: string, Icon: React.ComponentType<{ className?: string }>) => {
+    const active = !chatOpen && !moreOpen && activeTab === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        onClick={() => onSelectTab(id)}
+        aria-current={active ? 'page' : undefined}
+        className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
+          active
+            ? 'text-teal-700 dark:text-teal-400 font-bold'
+            : 'text-[#525c57] dark:text-[#94a39c] font-semibold'
+        }`}
+      >
+        <span
+          className={`flex items-center justify-center rounded-xl px-3 py-1 transition-colors ${
+            active ? 'bg-teal-700/12 dark:bg-teal-400/18' : 'bg-transparent'
+          }`}
+        >
+          <Icon
+            key={active ? `${id}-on` : `${id}-off`}
+            className={`h-[20px] w-[20px] shrink-0 ${active ? 'mc-nav-bounce' : ''}`}
+          />
+        </span>
+        <span className="text-[10.5px] leading-tight tracking-tight truncate max-w-full">
+          {label}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <nav
       aria-label="Mobile server navigation"
       data-swipe-ignore="true"
-      className="min-[841px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-t border-[#e2e5df] dark:border-[#232c28] px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(0,0,0,0.12)]"
+      className="min-[841px]:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#0f1513]/95 backdrop-blur-lg border-t border-[#e2e5df] dark:border-[#212d29] px-1.5 pt-1 pb-[max(0.3rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_rgba(0,0,0,0.12)] dark:shadow-[0_-10px_28px_rgba(0,0,0,0.45)]"
     >
       <div
         onTouchStart={(e) => {
@@ -41,7 +87,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           if (!swipeStartRef.current || swipedRef.current || e.touches.length !== 1) return;
           const dx = e.touches[0].clientX - swipeStartRef.current.x;
           const dy = e.touches[0].clientY - swipeStartRef.current.y;
-          if (Math.abs(dx) >= 30 && Math.abs(dx) > Math.abs(dy) * 1.1) {
+          if (Math.abs(dx) >= 34 && Math.abs(dx) > Math.abs(dy) * 1.15) {
             swipedRef.current = true;
             const next = getAdjacentTab(activeTab, dx < 0 ? 'next' : 'prev', allowedTabIds);
             if (next) onSelectTab(next);
@@ -55,58 +101,73 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           swipeStartRef.current = null;
           swipedRef.current = false;
         }}
-        style={{ gridTemplateColumns: `repeat(${visibleTabs.length}, minmax(0, 1fr))` }}
-        className="relative grid items-center h-[64px] touch-pan-y select-none"
+        className="relative grid grid-cols-5 items-center h-[54px] touch-pan-y select-none"
       >
-        {/* Sliding Spring Top Glow Bar */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 left-0 transition-transform duration-300 mc-spring-snappy flex justify-center"
-          style={{
-            width: `${100 / visibleTabs.length}%`,
-            transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
-          }}
-        >
-          <span
-            key={activeIdx}
-            className="mc-anim-pop h-[3px] w-10 rounded-full bg-teal-700 dark:bg-teal-400 shadow-[0_1px_10px_rgba(20,184,166,0.65)]"
-          />
+        {tabButton('console', 'Console', Terminal)}
+        {tabButton('map', 'Map', MapIcon)}
+
+        {/* Center Instant Server Chat Button with Live Unread Badge */}
+        <div className="flex items-center justify-center">
+          <button
+            type="button"
+            onClick={onOpenChat}
+            aria-label={
+              unreadChatCount > 0
+                ? `Open server chat (${unreadChatCount} unread messages)`
+                : 'Open server chat'
+            }
+            aria-expanded={chatOpen}
+            className="relative -mt-4 h-[52px] w-[52px] rounded-2xl bg-gradient-to-br from-sky-500 via-teal-500 to-emerald-600 text-white shadow-[0_8px_22px_-4px_rgba(14,165,233,0.55)] dark:shadow-[0_8px_24px_-4px_rgba(20,184,166,0.55)] ring-4 ring-white dark:ring-[#0f1513] flex items-center justify-center active:scale-90 transition-transform"
+          >
+            {unreadChatCount > 0 && !chatOpen && (
+              <span
+                aria-hidden="true"
+                className="mc-fab-halo pointer-events-none absolute inset-0 rounded-2xl bg-sky-400"
+              />
+            )}
+            <MessageCircle className="relative h-[22px] w-[22px]" />
+            {unreadChatCount > 0 && !chatOpen && (
+              <span
+                key={unreadChatCount}
+                data-testid="mobile-chat-unread-badge"
+                className="mc-badge-pop absolute -top-1.5 -right-1.5 min-w-[20px] h-[20px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold font-mono leading-none flex items-center justify-center border-2 border-white dark:border-[#0f1513] shadow-sm"
+              >
+                {unreadChatCount > 99 ? '99+' : unreadChatCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onSelectTab(tab.id)}
-              aria-current={active ? 'page' : undefined}
-              className={`relative min-h-[56px] flex flex-col items-center justify-center gap-1 rounded-2xl px-0.5 transition-all duration-200 mc-spring-transition active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                active
-                  ? 'text-teal-700 dark:text-teal-400 font-bold'
-                  : 'text-[#525c57] dark:text-[#94a39c] font-semibold hover:text-[#141816] dark:hover:text-white'
-              }`}
-            >
-              <span
-                className={`flex items-center justify-center rounded-xl px-3 py-1.5 transition-all duration-200 mc-spring-transition ${
-                  active
-                    ? 'bg-teal-700/12 dark:bg-teal-400/18 -translate-y-[1px]'
-                    : 'bg-transparent'
-                }`}
-              >
-                <Icon
-                  className={`h-[21px] w-[21px] shrink-0 transition-transform duration-200 mc-spring-transition ${
-                    active ? 'scale-110' : 'scale-100'
-                  }`}
-                />
-              </span>
-              <span className="text-[11px] leading-tight tracking-tight truncate max-w-full">
-                {tab.shortLabel}
-              </span>
-            </button>
-          );
-        })}
+        {tabButton('players', 'Players', Users)}
+
+        <button
+          type="button"
+          onClick={onOpenMore}
+          aria-label="Open all panels and server controls"
+          aria-expanded={moreOpen}
+          className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 rounded-2xl px-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
+            isMoreActive
+              ? 'text-teal-700 dark:text-teal-400 font-bold'
+              : 'text-[#525c57] dark:text-[#94a39c] font-semibold'
+          }`}
+        >
+          <span
+            className={`relative flex items-center justify-center rounded-xl px-3 py-1 transition-colors ${
+              isMoreActive ? 'bg-teal-700/12 dark:bg-teal-400/18' : 'bg-transparent'
+            }`}
+          >
+            <LayoutGrid
+              key={isMoreActive ? 'more-on' : 'more-off'}
+              className={`h-[20px] w-[20px] shrink-0 ${isMoreActive ? 'mc-nav-bounce' : ''}`}
+            />
+            {SECONDARY_TABS.includes(activeTab) && !moreOpen && (
+              <span className="absolute -top-0.5 right-1 h-2 w-2 rounded-full bg-teal-500 border border-white dark:border-[#0f1513]" />
+            )}
+          </span>
+          <span className="text-[10.5px] leading-tight tracking-tight truncate max-w-full">
+            More
+          </span>
+        </button>
       </div>
     </nav>
   );

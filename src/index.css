@@ -997,3 +997,152 @@ button:disabled,
 [aria-disabled="true"] {
   cursor: not-allowed;
 }
+
+/* =====================================================================
+   Ground-Up Mobile Experience Motion Utilities (GPU compositor-only)
+   ===================================================================== */
+
+@keyframes mc-sheet-spring-in {
+  0% {
+    opacity: 0.3;
+    transform: translate3d(0, 100%, 0);
+  }
+  70% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mc-sheet-spring-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@keyframes mc-chat-bubble-self {
+  0% {
+    opacity: 0;
+    transform: translate3d(10px, 8px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-chat-bubble-other {
+  0% {
+    opacity: 0;
+    transform: translate3d(-10px, 8px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes mc-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mc-fab-halo {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.94);
+  }
+  70% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+
+@keyframes mc-collapse-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes mc-nav-bounce {
+  0% { transform: scale(1); }
+  38% { transform: scale(0.84); }
+  72% { transform: scale(1.16) translateY(-1.5px); }
+  100% { transform: scale(1); }
+}
+
+.mc-sheet-spring-in {
+  animation: mc-sheet-spring-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mc-sheet-spring-out {
+  animation: mc-sheet-spring-out 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+.mc-chat-bubble-self {
+  transform-origin: bottom right;
+  animation: mc-chat-bubble-self 220ms var(--mc-spring-snappy) both;
+}
+
+.mc-chat-bubble-other {
+  transform-origin: bottom left;
+  animation: mc-chat-bubble-other 220ms var(--mc-spring-snappy) both;
+}
+
+.mc-badge-pop {
+  animation: mc-badge-pop 280ms var(--mc-spring-snappy) both;
+}
+
+.mc-fab-halo {
+  animation: mc-fab-halo 1.9s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.mc-collapse-in {
+  transform-origin: top center;
+  animation: mc-collapse-in 200ms var(--mc-spring) both;
+}
+
+.mc-nav-bounce {
+  animation: mc-nav-bounce 320ms var(--mc-spring-snappy) both;
+}
+
+.mc-stagger-fast {
+  animation: mc-card-in 220ms var(--mc-spring) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 12) * 22ms);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+

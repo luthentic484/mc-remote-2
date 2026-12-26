@@ -20,6 +20,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  SlidersHorizontal,
   WrapText,
   X,
   Zap,
@@ -87,6 +88,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   const [autoScroll, setAutoScroll] = useState(true);
   const [wordWrap, setWordWrap] = useState(true);
   const [showLineNums, setShowLineNums] = useState(true);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [copiedLogs, setCopiedLogs] = useState(false);
   const [fsDragY, setFsDragY] = useState(0);
   const fsDragRef = useRef<{
@@ -276,6 +278,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
       return (
         <div key="chat-view" className="h-full mc-anim-fade-up">
           <ConsoleChatFeed
+            themeAware
             messages={chatMessages}
             onlinePlayers={state.players}
             searchQuery={logSearch}
@@ -466,10 +469,10 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               onKeyDown={handleCmdKeyDown}
               placeholder={
                 chatMode
-                  ? 'Message players (sends say <msg>)...'
+                  ? 'Message players...'
                   : isFullscreen
                     ? 'Type command (no / needed)...'
-                    : 'Send server command (↑↓ history)...'
+                    : 'Type command (no /)...'
               }
               className={`w-full min-h-[40px] sm:min-h-[42px] border pl-9 pr-8 py-1.5 text-xs sm:text-sm focus:outline-none focus:ring-2 ${
                 chatMode
@@ -500,14 +503,14 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           <button
             type="submit"
             aria-label={chatMode ? 'Send chat message' : 'Send command'}
-            className={`mc-btn-sheen min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white whitespace-nowrap ${
+            className={`mc-btn-sheen min-h-[44px] sm:min-h-[42px] w-[44px] sm:w-auto shrink-0 inline-flex items-center justify-center gap-1.5 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white whitespace-nowrap ${
               chatMode
                 ? 'rounded-full bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 dark:text-[#082032]'
                 : 'rounded-xl bg-teal-700 dark:bg-teal-500 dark:text-[#0b0e0d] hover:bg-teal-800 dark:hover:bg-teal-400'
             }`}
           >
             <Send className="h-4 w-4" />
-            <span className={isFullscreen ? 'hidden sm:inline' : ''}>Send</span>
+            <span className="hidden sm:inline">Send</span>
           </button>
 
           <button
@@ -515,7 +518,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
             onClick={onRefresh}
             aria-label="Refresh console"
             title="Refresh"
-            className={`min-h-[40px] sm:min-h-[42px] shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-semibold active:scale-[0.97] transition-all whitespace-nowrap ${
+            className={`hidden sm:inline-flex min-h-[42px] shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs sm:text-sm font-semibold active:scale-[0.97] transition-all whitespace-nowrap ${
               isFullscreen
                 ? 'border-[#2a3530] bg-[#1b2320] text-[#eef2f0] hover:bg-[#232d29]'
                 : 'border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#141816] dark:text-[#eef2f0] hover:bg-[#eceee9] dark:hover:bg-[#232d29]'
@@ -1020,8 +1023,242 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
         aria-label="Live server console"
         className="flex-1 min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] overflow-hidden"
       >
-        {/* Clean Segmented Toolbar */}
-        <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-2">
+        {/* Clean Mobile Toolbar (<640px): Logs/Chat + Tools Drawer + Always-Visible Expand */}
+        <div className="sm:hidden shrink-0 bg-[#f9faf8] dark:bg-[#111614] border-b border-[#e2e5df] dark:border-[#232c28] px-2.5 py-2 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            {/* Sliding Logs | Chat Switch */}
+            <div className="relative inline-grid grid-cols-2 items-center rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#dfe3dc] dark:border-[#232c28] shrink-0">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-lg shadow-xs transition-[transform,background-color] duration-250 mc-spring-transition ${
+                  chatMode ? 'bg-sky-600' : 'bg-white dark:bg-[#1b2320]'
+                }`}
+                style={{
+                  transform: chatMode ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setChatMode(false)}
+                aria-pressed={!chatMode}
+                className={`relative z-10 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                  !chatMode ? 'text-[#141816] dark:text-white' : 'text-[#525c57] dark:text-[#8ea198]'
+                }`}
+              >
+                <span>Logs</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setChatMode(true)}
+                aria-pressed={chatMode}
+                className={`relative z-10 min-h-[34px] inline-flex items-center justify-center gap-1 rounded-lg px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                  chatMode ? 'text-white' : 'text-[#525c57] dark:text-[#8ea198]'
+                }`}
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                <span>Chat</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={onRefresh}
+                aria-label="Refresh console"
+                className="h-[36px] w-[36px] inline-flex items-center justify-center rounded-xl border border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] text-[#525c57] dark:text-[#94a39c] active:scale-95 transition-transform"
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileToolsOpen((v) => !v)}
+                aria-expanded={mobileToolsOpen}
+                aria-label="Toggle console filters and tools"
+                className={`relative h-[36px] inline-flex items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  mobileToolsOpen || logSearch || (!chatMode && logFilter !== 'all') || !autoScroll
+                    ? 'border-teal-600/40 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300'
+                    : 'border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] text-[#141816] dark:text-[#eef2f0]'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>Tools</span>
+                {(logSearch || (!chatMode && logFilter !== 'all') || !autoScroll) && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                aria-expanded={expanded}
+                aria-label="Expand console full-screen"
+                title="Open full-screen console"
+                className="h-[36px] w-[36px] inline-flex items-center justify-center rounded-xl border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 active:scale-95 transition-transform"
+              >
+                <Maximize2 className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Animated Collapsible Mobile Tools & Filter Drawer */}
+          {mobileToolsOpen && (
+            <div className="mc-collapse-in space-y-2 pt-1.5 border-t border-[#e2e5df]/80 dark:border-[#232c28]">
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-[#7a847e] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={logSearch}
+                  onChange={(e) => setLogSearch(e.target.value)}
+                  placeholder={chatMode ? 'Search chat messages...' : 'Filter log lines...'}
+                  className="w-full min-h-[38px] rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#0b0e0d] pl-8.5 pr-8 text-xs text-[#141816] dark:text-white focus:outline-none focus:border-teal-500"
+                />
+                {logSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setLogSearch('')}
+                    aria-label="Clear filter"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7a847e]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {!chatMode && (() => {
+                const levels = ['all', 'error', 'warn', 'chat', 'info'] as const;
+                const activeLevelIdx = Math.max(0, levels.indexOf(logFilter as typeof levels[number]));
+                return (
+                  <div className="relative grid grid-cols-5 items-center rounded-xl bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#d6dad2] dark:border-[#232c28]">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc((100%-4px)/5)] rounded-lg bg-white dark:bg-[#1b2320] shadow-xs transition-transform duration-250 mc-spring-snappy"
+                      style={{ transform: `translate3d(${activeLevelIdx * 100}%, 0, 0)` }}
+                    />
+                    {levels.map((lvl) => (
+                      <button
+                        key={lvl}
+                        type="button"
+                        onClick={() => setLogFilter(lvl)}
+                        className={`relative z-10 min-h-[32px] rounded-lg px-1 py-0.5 text-[11px] font-bold capitalize transition-colors ${
+                          logFilter === lvl ? 'text-[#141816] dark:text-white' : 'text-[#525c57] dark:text-[#94a39c]'
+                        }`}
+                      >
+                        {lvl}
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {!chatMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onAction('toggle_ab')}
+                      className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold ${
+                        state.auto_backup
+                          ? 'border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] text-[#525c57] dark:text-[#8ea198]'
+                      }`}
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      <span>AutoBk {state.auto_backup ? 'ON' : 'OFF'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onAction('toggle_rev')}
+                      className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold ${
+                        state.newest_top
+                          ? 'border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                          : 'border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] text-[#525c57] dark:text-[#8ea198]'
+                      }`}
+                    >
+                      <ArrowUpDown className="h-3.5 w-3.5" />
+                      <span>{state.newest_top ? 'Newest' : 'Oldest'}</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAutoScroll((v) => !v)}
+                  className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold ${
+                    autoScroll
+                      ? 'border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {autoScroll ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+                  <span>{autoScroll ? 'Live' : 'Paused'}</span>
+                </button>
+                {!chatMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setWordWrap((v) => !v)}
+                      className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold ${
+                        wordWrap
+                          ? 'border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                          : 'border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] text-[#525c57] dark:text-[#8ea198]'
+                      }`}
+                    >
+                      <WrapText className="h-3.5 w-3.5" />
+                      <span>Wrap</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowLineNums((v) => !v)}
+                      className={`shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-[11px] font-bold ${
+                        showLineNums
+                          ? 'border-teal-500/35 bg-teal-50 dark:bg-teal-500/15 text-teal-700 dark:text-teal-300'
+                          : 'border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] text-[#525c57] dark:text-[#8ea198]'
+                      }`}
+                    >
+                      <Hash className="h-3.5 w-3.5" />
+                      <span>Lines</span>
+                    </button>
+                    {onChangeLogLinesLimit && (
+                      <select
+                        aria-label="Console history lines"
+                        value={logLinesLimit}
+                        onChange={(e) => onChangeLogLinesLimit(Number(e.target.value))}
+                        className="shrink-0 min-h-[34px] rounded-lg border border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] px-2 text-[11px] font-mono font-bold text-[#141816] dark:text-[#eef2f0]"
+                      >
+                        {LINE_LIMIT_OPTIONS.map((cnt) => (
+                          <option key={cnt} value={cnt}>
+                            {cnt}L
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyLogs}
+                  className="shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] px-2.5 text-[11px] font-bold text-[#141816] dark:text-[#eef2f0]"
+                >
+                  {copiedLogs ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedLogs ? 'Copied' : 'Copy'}</span>
+                </button>
+                {!chatMode && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadLogs}
+                    className="shrink-0 min-h-[34px] inline-flex items-center gap-1 rounded-lg border border-[#dfe3dc] dark:border-[#25302c] bg-white dark:bg-[#161e1b] px-2.5 text-[11px] font-bold text-[#141816] dark:text-[#eef2f0]"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>.log</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Segmented Toolbar (>=640px) */}
+        <div className="hidden sm:flex shrink-0 flex-wrap items-center justify-between gap-2 bg-[#f9faf8] dark:bg-[#111614] border-b border-[#e2e5df] dark:border-[#232c28] px-3 sm:px-4 py-2">
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar sm:overflow-visible sm:flex-wrap min-w-0">
             {/* Cluster 1: Mode (Chat | Log) with Sliding Thumb */}
             <div className="relative inline-grid grid-cols-2 items-center rounded-lg bg-[#eceee9] dark:bg-[#0b0e0d] p-0.5 border border-[#dfe3dc] dark:border-[#232c28] shrink-0">

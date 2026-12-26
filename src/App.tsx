@@ -148,6 +148,8 @@ import { ConnectBridgeCard } from './components/ConnectBridgeCard';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Sidebar } from './components/Sidebar';
 import { MobileNav } from './components/MobileNav';
+import { MobileChatSheet } from './components/MobileChatSheet';
+import { MobileQuickPowerSheet } from './components/MobileQuickPowerSheet';
 import { TopActionBar } from './components/TopActionBar';
 import { ConsoleTab } from './components/ConsoleTab';
 import { HealthTab } from './components/HealthTab';
@@ -163,6 +165,7 @@ import { UserProfileMenu } from './components/UserProfileMenu';
 import { LinkIgnBanner } from './components/LinkIgnBanner';
 import { PasskeyUnlockModal, type PasskeyPromptTarget } from './components/PasskeyUnlockModal';
 import { buildPaletteCommands, type PaletteCommand } from './utils/commandPalette';
+import { parseChatLogLine } from './utils/consoleFormat';
 import { getVisibleNavItems } from './utils/navConfig';
 import { clearPasskeyRecord, resolveConsoleEntryRoute } from './utils/passkeyGate';
 
@@ -182,6 +185,10 @@ export default function App() {
   const [serverSubTab, setServerSubTab] = useState<ServerSubTabId>('mods');
   const [tabDir, setTabDir] = useState<'next' | 'prev' | 'none'>('none');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileChatOpen, setMobileChatOpen] = useState(false);
+  const [mobilePowerOpen, setMobilePowerOpen] = useState(false);
+  const [seenChatCount, setSeenChatCount] = useState<number>(0);
+  const chatBaselineInitRef = useRef(false);
   const [drawerEdgeDragPx, setDrawerEdgeDragPx] = useState<number | null>(null);
   const [tabSwipeDrag, setTabSwipeDrag] = useState<{
     offsetX: number;
@@ -1561,6 +1568,33 @@ export default function App() {
 
   const visibleTabIds = getVisibleNavItems(activeState?.role).map((t) => t.id);
 
+  // Track genuine in-game chat message count for the mobile unread badge
+  const totalChatCount = (() => {
+    const lines = activeState?.logs?.lines ?? [];
+    let count = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (parseChatLogLine(lines[i], i)) count += 1;
+    }
+    return count;
+  })();
+
+  useEffect(() => {
+    if (!activeState) {
+      chatBaselineInitRef.current = false;
+      return;
+    }
+    if (!chatBaselineInitRef.current) {
+      chatBaselineInitRef.current = true;
+      setSeenChatCount(totalChatCount);
+      return;
+    }
+    if (mobileChatOpen || totalChatCount < seenChatCount) {
+      setSeenChatCount(totalChatCount);
+    }
+  }, [activeState, totalChatCount, mobileChatOpen, seenChatCount]);
+
+  const unreadChatCount = mobileChatOpen ? 0 : Math.max(0, totalChatCount - seenChatCount);
+
   const activeOverview =
     connection?.mode === 'demo' ? getDemoPlayersOverview(demoStore) : realPlayersOverview;
 
@@ -2104,6 +2138,8 @@ export default function App() {
             window.innerWidth >= 841 ||
             e.touches.length !== 1 ||
             mobileDrawerOpen ||
+            mobileChatOpen ||
+            mobilePowerOpen ||
             consoleExpanded ||
             inspectorOpen ||
             showBridgeModal ||
@@ -2262,6 +2298,8 @@ export default function App() {
               );
               setPaletteOpen(true);
             }}
+            onOpenPowerHub={() => setMobilePowerOpen(true)}
+            onOpenChat={() => setMobileChatOpen(true)}
           />
         )}
 
@@ -2350,9 +2388,12 @@ export default function App() {
         )}
 
         {connection.mode === 'demo' && activeState?.role !== 'viewer' && (
-          <div className="mx-3 sm:mx-6 mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50/70 dark:bg-teal-500/10 px-4 py-2 text-xs text-teal-900 dark:text-teal-200">
-            <span>UI Sandbox — Interactive simulated telemetry (no real server connected).</span>
-            <div className="flex items-center gap-2">
+          <div className="mx-2.5 sm:mx-6 mt-2 sm:mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-teal-700/20 dark:border-teal-400/25 bg-teal-50/75 dark:bg-teal-500/10 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs text-teal-900 dark:text-teal-200 shrink-0">
+            <span className="truncate font-medium">
+              <span className="sm:hidden">UI Sandbox · Simulated</span>
+              <span className="hidden sm:inline">UI Sandbox — Interactive simulated telemetry (no real server connected).</span>
+            </span>
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={() =>
@@ -2361,16 +2402,18 @@ export default function App() {
                     state: { ...prev.state, role: 'viewer' },
                   }))
                 }
-                className="min-h-[30px] rounded-lg border border-teal-700/25 bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-bold text-teal-800 dark:text-teal-200 hover:bg-teal-100"
+                className="min-h-[28px] sm:min-h-[30px] rounded-lg border border-teal-700/25 bg-white dark:bg-[#151b19] px-2 sm:px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-teal-800 dark:text-teal-200 hover:bg-teal-100 whitespace-nowrap"
               >
-                Friend View
+                <span className="sm:hidden">Friend</span>
+                <span className="hidden sm:inline">Friend View</span>
               </button>
               <button
                 type="button"
                 onClick={handleLockToPortal}
-                className="min-h-[30px] rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-xs font-semibold text-[#141816] dark:text-[#eef2f0]"
+                className="min-h-[28px] sm:min-h-[30px] rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2 sm:px-2.5 py-0.5 text-[11px] sm:text-xs font-semibold text-[#141816] dark:text-[#eef2f0] whitespace-nowrap"
               >
-                Exit Sandbox
+                <span className="sm:hidden">Exit</span>
+                <span className="hidden sm:inline">Exit Sandbox</span>
               </button>
             </div>
           </div>
@@ -2529,13 +2572,19 @@ export default function App() {
                   }
                 : undefined
             }
-            className={`fixed right-4 z-[110] max-w-sm overflow-hidden flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl ${
+            className={`fixed z-[110] max-w-sm overflow-hidden flex items-center justify-between gap-3 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-white/95 dark:bg-[#151b19]/95 backdrop-blur-md px-4 py-2.5 text-xs sm:text-sm font-medium shadow-xl ${
               toastOffsetX !== 0
                 ? 'transition-none'
                 : toastClosing
                   ? 'mc-anim-toast-exit'
                   : 'mc-anim-toast transition-transform duration-200 mc-spring-transition'
-            } ${consoleExpanded ? 'bottom-20' : 'bottom-20 min-[841px]:bottom-5'}`}
+            } ${
+              mobileChatOpen || mobilePowerOpen
+                ? 'top-3 left-3 right-3 mx-auto min-[841px]:top-auto min-[841px]:left-auto min-[841px]:right-4 min-[841px]:bottom-5'
+                : consoleExpanded
+                  ? 'right-4 bottom-20'
+                  : 'right-4 bottom-20 min-[841px]:bottom-5'
+            }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <span
@@ -2564,7 +2613,7 @@ export default function App() {
         <main
           className={
             activeTab === 'console' && activeState
-              ? 'flex-1 min-h-0 overflow-hidden flex flex-col p-2 sm:p-3.5 pb-[76px] min-[841px]:pb-3.5 max-w-[1440px] w-full mx-auto'
+              ? 'flex-1 min-h-0 overflow-hidden flex flex-col p-2 sm:p-3.5 pb-[84px] min-[841px]:pb-3.5 max-w-[1440px] w-full mx-auto'
               : 'flex-1 min-[841px]:overflow-y-auto p-2.5 sm:p-5 pb-28 min-[841px]:pb-6 max-w-[1440px] w-full mx-auto'
           }
         >
@@ -2897,8 +2946,72 @@ export default function App() {
       {activeState && !consoleExpanded && (
         <MobileNav
           activeTab={activeTab}
-          onSelectTab={selectTab}
+          onSelectTab={(tab) => {
+            setMobileChatOpen(false);
+            setMobilePowerOpen(false);
+            selectTab(tab);
+          }}
           role={activeState.role}
+          unreadChatCount={unreadChatCount}
+          chatOpen={mobileChatOpen}
+          moreOpen={mobilePowerOpen}
+          onOpenChat={() => {
+            setMobilePowerOpen(false);
+            setMobileChatOpen(true);
+            setSeenChatCount(totalChatCount);
+          }}
+          onOpenMore={() => {
+            setMobileChatOpen(false);
+            setMobilePowerOpen(true);
+          }}
+        />
+      )}
+
+      {/* Always-Accessible Mobile Slide-Up Server Chat Sheet */}
+      {activeState && (
+        <MobileChatSheet
+          open={mobileChatOpen && !showBridgeModal}
+          onClose={() => setMobileChatOpen(false)}
+          state={activeState}
+          onAction={handleAction}
+          onOpenFullConsole={() => {
+            selectTab('console');
+            setConsoleExpanded(true);
+          }}
+          onInspectPlayer={(name) => {
+            setMobileChatOpen(false);
+            void handleInspectPlayer({ name, sync: activeState.status === 'ONLINE' });
+            selectTab('players');
+          }}
+        />
+      )}
+
+      {/* Mobile Quick Power & All Tools Sheet */}
+      {activeState && (
+        <MobileQuickPowerSheet
+          open={mobilePowerOpen && !showBridgeModal}
+          onClose={() => setMobilePowerOpen(false)}
+          state={activeState}
+          mode={connection.mode}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          busyAction={busyAction}
+          onAction={handleAction}
+          activeTab={activeTab}
+          onSelectTab={selectTab}
+          onOpenChat={() => {
+            setMobileChatOpen(true);
+            setSeenChatCount(totalChatCount);
+          }}
+          onOpenPalette={() => setPaletteOpen(true)}
+          hasGist={Boolean(connection.gistId || savedMeta?.gistId)}
+          relinking={relinking}
+          onRelink={handleRelink}
+          onOpenBridge={() => {
+            setBridgeError(null);
+            setShowBridgeModal(true);
+          }}
+          onLockConsole={handleLockToPortal}
         />
       )}
 

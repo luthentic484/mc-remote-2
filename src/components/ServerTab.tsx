@@ -122,7 +122,7 @@ export const ServerTab: React.FC<ServerTabProps> = ({
                 role="tab"
                 aria-selected={active}
                 onClick={() => onChangeSubTab(item.id)}
-                className={`relative z-10 min-h-[38px] flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`relative z-10 min-h-[42px] sm:min-h-[38px] flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? 'bg-white dark:bg-[#19221f] sm:bg-transparent sm:dark:bg-transparent text-[#141816] dark:text-white shadow-xs sm:shadow-none border border-[#d6dad2]/80 dark:border-[#2b3833] sm:border-transparent sm:dark:border-transparent'
                     : 'text-[#525c57] dark:text-[#8ea198] hover:text-[#141816] dark:hover:text-[#eef2f0] border border-transparent'
