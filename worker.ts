@@ -18,10 +18,22 @@ import { onRequestGet as bridgeConnectGet } from './functions/api/bridge/connect
 import { onRequestGet as healthGet } from './functions/api/health';
 import { onRequestGet as publicServerInfoGet } from './functions/api/public/server-info';
 import { jsonResponse } from './functions/_lib/auth';
+import {
+  createFixedWindowLimiter,
+  getPublicCacheTtlSeconds,
+  getRateLimitPolicy,
+} from './functions/_lib/rateLimit';
 import type { CloudflareEnv, PagesContext, PagesHandler } from './functions/_lib/types';
 
 interface ExecutionContext {
   waitUntil(promise: Promise<unknown>): void;
+}
+
+interface CfCacheStorage {
+  default?: {
+    match(req: Request): Promise<Response | undefined>;
+    put(req: Request, res: Response): Promise<void>;
+  };
 }
 
 const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
@@ -48,6 +60,16 @@ const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
   '/api/bridge/connect': { GET: bridgeConnectGet },
 };
 
+const apiLimiter = createFixedWindowLimiter(2500);
+
+function getClientIp(request: Request): string {
+  return (
+    request.headers.get('CF-Connecting-IP') ||
+    request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'unknown'
+  );
+}
+
 function makeContext(request: Request, env: CloudflareEnv, ctx: ExecutionContext): PagesContext {
   return {
     request,
@@ -73,8 +95,58 @@ export default {
       if (!handler) {
         return jsonResponse({ error: `Method ${request.method} not allowed.` }, 405);
       }
+
+      const policy = getRateLimitPolicy(normalizedPath, request.method);
+      if (policy) {
+        const key = `${policy.bucket}:${getClientIp(request)}`;
+        const decision = apiLimiter.check(key, policy.maxRequests, policy.windowMs);
+        if (!decision.allowed) {
+          return new Response(
+            JSON.stringify({
+              backend: 'cloudflare',
+              error: `Too many requests to ${normalizedPath}. Please retry in ${decision.retryAfterSec}s.`,
+              retryAfter: decision.retryAfterSec,
+            }),
+            {
+              status: 429,
+              headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Retry-After': String(decision.retryAfterSec),
+                'Cache-Control': 'no-store',
+              },
+            },
+          );
+        }
+      }
+
+      const cacheTtl = getPublicCacheTtlSeconds(normalizedPath, request.method);
+      const edgeCache =
+        cacheTtl && typeof caches !== 'undefined'
+          ? (caches as unknown as CfCacheStorage).default
+          : undefined;
+      const cacheKey = edgeCache ? new Request(`${url.origin}${normalizedPath}`, { method: 'GET' }) : null;
+
+      if (edgeCache && cacheKey) {
+        try {
+          const hit = await edgeCache.match(cacheKey);
+          if (hit) return hit;
+        } catch {
+          // ignore edge cache read failures
+        }
+      }
+
       try {
-        return await handler(makeContext(request, env, ctx));
+        const response = await handler(makeContext(request, env, ctx));
+        if (edgeCache && cacheKey && cacheTtl && response.ok) {
+          const cacheable = new Response(response.clone().body, response);
+          cacheable.headers.set(
+            'Cache-Control',
+            `public, max-age=${Math.min(15, cacheTtl)}, s-maxage=${cacheTtl}, stale-while-revalidate=60`,
+          );
+          ctx.waitUntil(edgeCache.put(cacheKey, cacheable.clone()).catch(() => {}));
+          return cacheable;
+        }
+        return response;
       } catch (err) {
         return jsonResponse(
           {

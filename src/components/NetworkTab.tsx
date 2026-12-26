@@ -146,6 +146,74 @@ export const NetworkTab: React.FC<NetworkTabProps> = ({ state, onAction, viewerU
         </div>
       </section>
 
+      {/* How to Join Quick Reference (visible to both friends and admins) */}
+      <section
+        aria-label="How to join Java and Bedrock"
+        className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 sm:p-5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base font-bold text-[#141816] dark:text-[#eef2f0]">
+              How to Join (Java &amp; Bedrock)
+            </h2>
+            <p className="text-xs text-[#525c57] dark:text-[#94a39c]">
+              Use the active Playit address with the matching edition port below.
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-50 dark:bg-teal-500/15 text-teal-800 dark:text-teal-300 border border-teal-200 dark:border-teal-500/30">
+            Crossplay Ready
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-blue-700 dark:text-sky-300">
+                Java Edition (Fabric 26.3)
+              </span>
+              <button
+                type="button"
+                onClick={() => copyText(String(state.port), 'java')}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-[11px] font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-500/60"
+              >
+                {copiedKey === 'java' ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                <span>Port {state.port}</span>
+              </button>
+            </div>
+            <p className="text-xs text-[#525c57] dark:text-[#94a39c] leading-relaxed">
+              Connect using the server&apos;s Playit Java tunnel address and port above (Fabric 26.3). Your Voxy LOD cache stays tied to this same server address.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#fafaf8] dark:bg-[#111614] p-3.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-teal-700 dark:text-teal-300">
+                Bedrock Edition (Geyser / NetherNet)
+              </span>
+              <button
+                type="button"
+                onClick={() => copyText(String(state.bedrock_port), 'bedrock')}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#151b19] px-2.5 py-1 text-[11px] font-semibold text-[#141816] dark:text-[#eef2f0] hover:border-teal-500/60"
+              >
+                {copiedKey === 'bedrock' ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                <span>Port {state.bedrock_port}</span>
+              </button>
+            </div>
+            <p className="text-xs text-[#525c57] dark:text-[#94a39c] leading-relaxed">
+              Sign in with your exact Xbox gamertag. When linking your account on this website, enter your gamertag without the leading dot.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Read-Only Friend Viewer Link */}
       {!isViewer && viewerUrl && (
         <section

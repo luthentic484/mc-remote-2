@@ -18,7 +18,15 @@ import {
   verifyPassword,
   verifySameOriginMutation,
 } from '../../functions/_lib/auth.ts';
-import { classifyAuthBackendResponse } from './cloudAuthClient.ts';
+import {
+  createFixedWindowLimiter,
+  getPublicCacheTtlSeconds,
+  getRateLimitPolicy,
+} from '../../functions/_lib/rateLimit.ts';
+import {
+  buildServerSummarySignature,
+  classifyAuthBackendResponse,
+} from './cloudAuthClient.ts';
 import { getVisibleNavItems } from './navConfig.ts';
 import { getAdjacentTab } from './swipeGestures.ts';
 
@@ -212,5 +220,75 @@ test('classifies /api/auth/status HTTP 429 and 5xx separately from static hostin
     { kind: 'express', connected: false, configured: true, user: null },
   );
 });
+
+test('assigns Cloudflare rate-limit policies and excludes OPTIONS preflight', () => {
+  assert.equal(getRateLimitPolicy('/api/public/server-info', 'OPTIONS'), null);
+  assert.deepEqual(getRateLimitPolicy('/api/public/server-info', 'GET'), {
+    bucket: 'public',
+    maxRequests: 60,
+    windowMs: 60_000,
+  });
+  assert.equal(getRateLimitPolicy('/api/auth/status', 'GET')?.bucket, 'auth_status');
+  assert.equal(getRateLimitPolicy('/api/bot/bridge', 'POST')?.bucket, 'bot');
+  assert.equal(getRateLimitPolicy('/api/admin/sync-server', 'POST')?.bucket, 'admin');
+  assert.equal(getRateLimitPolicy('/api/auth/discord/url', 'GET')?.bucket, 'auth_flow');
+  assert.equal(getRateLimitPolicy('/api/bridge/status', 'GET')?.bucket, 'bridge');
+  assert.equal(getRateLimitPolicy('/assets/app.js', 'GET'), null);
+});
+
+test('enforces public edge-cache TTL only for safe GET endpoints', () => {
+  assert.equal(getPublicCacheTtlSeconds('/api/public/server-info', 'GET'), 30);
+  assert.equal(getPublicCacheTtlSeconds('/api/health', 'GET'), 15);
+  assert.equal(getPublicCacheTtlSeconds('/api/public/server-info', 'POST'), null);
+  assert.equal(getPublicCacheTtlSeconds('/api/auth/status', 'GET'), null);
+  assert.equal(getPublicCacheTtlSeconds('/api/admin/sync-server', 'GET'), null);
+});
+
+test('fixed-window rate limiter blocks bursts, returns Retry-After, and resets cleanly', () => {
+  const limiter = createFixedWindowLimiter(5);
+  const t0 = 1_000_000;
+  assert.deepEqual(limiter.check('1.2.3.4:bot', 2, 60_000, t0), {
+    allowed: true,
+    remaining: 1,
+    retryAfterSec: 0,
+  });
+  assert.deepEqual(limiter.check('1.2.3.4:bot', 2, 60_000, t0 + 1_000), {
+    allowed: true,
+    remaining: 0,
+    retryAfterSec: 0,
+  });
+  const blocked = limiter.check('1.2.3.4:bot', 2, 60_000, t0 + 5_000);
+  assert.equal(blocked.allowed, false);
+  assert.equal(blocked.remaining, 0);
+  assert.equal(blocked.retryAfterSec, 55);
+
+  const afterReset = limiter.check('1.2.3.4:bot', 2, 60_000, t0 + 60_001);
+  assert.equal(afterReset.allowed, true);
+  assert.equal(afterReset.remaining, 1);
+
+  // Stale pruning keeps map bounded when entries exceed maxEntries
+  for (let i = 0; i < 8; i += 1) {
+    limiter.check(`ip-${i}:public`, 10, 60_000, t0 + 120_000);
+  }
+  assert.ok(limiter.size() <= 5);
+});
+
+test('buildServerSummarySignature ignores player order and detects meaningful changes', () => {
+  const sigA = buildServerSummarySignature(
+    { status: 'ONLINE', online: 2, max: 10, tps: 19.96, players: ['Luth', '.Nav_desu'] },
+    ['Luth', '.Nav_desu', 'Alex'],
+  );
+  const sigB = buildServerSummarySignature(
+    { status: 'ONLINE', online: 2, max: 10, tps: 19.98, players: ['.Nav_desu', 'Luth'] },
+    ['Alex', 'Luth', '.Nav_desu'],
+  );
+  const sigC = buildServerSummarySignature(
+    { status: 'ONLINE', online: 3, max: 10, tps: 19.98, players: ['.Nav_desu', 'Luth', 'Alex'] },
+    ['Alex', 'Luth', '.Nav_desu'],
+  );
+  assert.equal(sigA, sigB);
+  assert.notEqual(sigA, sigC);
+});
+
 
 

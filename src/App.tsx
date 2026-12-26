@@ -41,6 +41,7 @@ import {
   type MinecraftEdition,
 } from './utils/authValidation';
 import {
+  buildServerSummarySignature,
   cancelNameChangeRequest,
   decideAdminNameRequest,
   fetchAdminNotifications,
@@ -48,6 +49,7 @@ import {
   fetchCloudBridgeConnection,
   fetchCloudPublicServerInfo,
   fetchNameChangeRequests,
+  isCloudRateLimited,
   logoutCloudSession,
   markAdminNotificationsRead,
   syncCloudServerMetadata,
@@ -269,6 +271,7 @@ export default function App() {
   const [backupInspectorLoading, setBackupInspectorLoading] = useState(false);
   const [backupInspectorError, setBackupInspectorError] = useState<string | null>(null);
   const lastSummarySyncRef = useRef<number>(0);
+  const lastSummarySigRef = useRef<string>('');
 
   const selectTab = useCallback((next: TabId) => {
     setActiveTab((prev) => {
@@ -1449,35 +1452,53 @@ export default function App() {
       return;
     }
     const now = Date.now();
-    if (now - lastSummarySyncRef.current < 15000) return;
-    if (realState) {
-      lastSummarySyncRef.current = now;
-      const summaryPatch = {
-        status: realState.status,
-        online: realState.online,
-        max: realState.max,
-        players: realState.players,
-        tps: realState.tps,
-      };
-      saveLocalServerSummary(summaryPatch);
-      if (cloudStatus?.backend === 'cloudflare' && authUser?.role === 'admin') {
-        void syncCloudServerMetadata({
-          summary: summaryPatch,
-          knownPlayers: realPlayersOverview?.known?.map((p) => p.name),
-        }).then((ok) => {
-          if (ok) {
-            void fetchCloudPublicServerInfo().then((info) => {
-              if (info) setPublicInfo(info);
-            });
-          }
-        });
-      } else {
-        setPublicInfo(getLocalPublicServerInfo(true));
-      }
-    }
     if (realPlayersOverview?.known?.length) {
       saveLocalKnownPlayers(realPlayersOverview.known.map((p) => p.name));
     }
+    if (!realState) return;
+    const summaryPatch = {
+      status: realState.status,
+      online: realState.online,
+      max: realState.max,
+      players: realState.players,
+      tps: realState.tps,
+    };
+    const knownNames = realPlayersOverview?.known?.map((p) => p.name);
+    const sig = buildServerSummarySignature(summaryPatch, knownNames);
+    const elapsed = now - lastSummarySyncRef.current;
+    const changed = sig !== lastSummarySigRef.current;
+
+    // Local cache stays snappy (15s), while remote Cloudflare writes are deduplicated
+    // and throttled (60s on change, 5m heartbeat when unchanged) to protect Worker quota.
+    if (elapsed >= 15000) {
+      saveLocalServerSummary(summaryPatch);
+      if (cloudStatus?.backend !== 'cloudflare' || authUser?.role !== 'admin') {
+        lastSummarySyncRef.current = now;
+        lastSummarySigRef.current = sig;
+        setPublicInfo(getLocalPublicServerInfo(true));
+        return;
+      }
+    }
+
+    if (cloudStatus?.backend !== 'cloudflare' || authUser?.role !== 'admin') return;
+    if (document.hidden || isCloudRateLimited()) return;
+    const minIntervalMs = changed ? 60_000 : 300_000;
+    if (lastSummarySyncRef.current > 0 && elapsed < minIntervalMs) return;
+
+    lastSummarySyncRef.current = now;
+    void syncCloudServerMetadata({
+      summary: summaryPatch,
+      knownPlayers: knownNames,
+    }).then((ok) => {
+      if (ok) {
+        lastSummarySigRef.current = sig;
+        if (changed) {
+          void fetchCloudPublicServerInfo({ force: true }).then((info) => {
+            if (info) setPublicInfo(info);
+          });
+        }
+      }
+    });
   }, [connection, realState, realPlayersOverview, cloudStatus?.backend, authUser?.role]);
 
   const handleRelink = async () => {
@@ -1570,9 +1591,11 @@ export default function App() {
 
   useEffect(() => {
     if (cloudStatus?.backend !== 'cloudflare' || !authUser) return;
-    void refreshAdminNotifications();
+    if (!isCloudRateLimited()) {
+      void refreshAdminNotifications();
+    }
     const id = window.setInterval(() => {
-      if (!document.hidden) {
+      if (!document.hidden && !isCloudRateLimited()) {
         void refreshAdminNotifications();
       }
     }, 60000);
@@ -2707,6 +2730,7 @@ export default function App() {
               {activeTab === 'players' && (
                 <PlayersTab
                   state={activeState}
+                  currentUserIgn={authUser?.ignLinked !== false ? authUser?.inGameName : undefined}
                   overview={
                     connection.mode === 'demo'
                       ? getDemoPlayersOverview(demoStore)

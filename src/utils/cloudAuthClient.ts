@@ -129,54 +129,148 @@ export function classifyAuthBackendResponse(input: {
   return { kind: 'static_no_api', httpStatus: status, contentType };
 }
 
+let rateLimitUntilMs = 0;
+let inflightProbe: Promise<AuthBackendProbe> | null = null;
+let cachedProbe: { value: AuthBackendProbe; expiresAt: number } | null = null;
+let inflightPublicInfo: Promise<PublicServerInfoResponse | null> | null = null;
+let cachedPublicInfo: { value: PublicServerInfoResponse; expiresAt: number } | null = null;
+
+function recordRateLimit(retryAfterHeader?: string | null): void {
+  const parsed = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : NaN;
+  const seconds = Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, 300) : 60;
+  rateLimitUntilMs = Math.max(rateLimitUntilMs, Date.now() + seconds * 1000);
+}
+
+export function isCloudRateLimited(): boolean {
+  return Date.now() < rateLimitUntilMs;
+}
+
+export function getCloudRateLimitRemainingSec(): number {
+  return Math.max(0, Math.ceil((rateLimitUntilMs - Date.now()) / 1000));
+}
+
+export function invalidateCloudClientCache(): void {
+  cachedProbe = null;
+  cachedPublicInfo = null;
+}
+
+/**
+ * Prevents redundant POST /api/admin/sync-server writes when nothing changed.
+ */
+export function buildServerSummarySignature(
+  summary: Partial<PublicServerSummary> | undefined,
+  knownPlayers?: string[],
+): string {
+  const players = [...(summary?.players ?? [])].sort().join(',');
+  const tps = typeof summary?.tps === 'number' ? summary.tps.toFixed(1) : 'null';
+  const knownCount = knownPlayers?.length ?? 0;
+  return `${summary?.status ?? ''}|${summary?.online ?? 0}/${summary?.max ?? 0}|${tps}|${players}|k=${knownCount}`;
+}
+
 /**
  * Single-request probe of /api/auth/status that distinguishes Cloudflare Worker,
  * Express preview server, rate limiting (429), server errors (5xx), static hosting
- * (HTML/404), and network failures cleanly.
+ * (HTML/404), and network failures cleanly, with in-flight deduplication and short TTL.
  */
-export async function probeAuthBackend(): Promise<AuthBackendProbe> {
-  try {
-    const res = await fetch('/api/auth/status', {
-      cache: 'no-store',
-      credentials: 'include',
-    });
-    const contentType = res.headers.get('content-type') || '';
-    const retryAfter = res.headers.get('retry-after');
-    if (res.status === 429 || !contentType.includes('application/json')) {
-      return classifyAuthBackendResponse({ status: res.status, contentType, retryAfter });
-    }
-    const data = await res.json().catch(() => null);
-    return classifyAuthBackendResponse({ status: res.status, contentType, retryAfter, data });
-  } catch (err) {
+export async function probeAuthBackend(options?: { force?: boolean }): Promise<AuthBackendProbe> {
+  const force = Boolean(options?.force);
+  if (!force && isCloudRateLimited()) {
     return {
-      kind: 'network_error',
-      message: err instanceof Error ? err.message : 'Network request failed.',
+      kind: 'rate_limited',
+      httpStatus: 429,
+      retryAfter: String(getCloudRateLimitRemainingSec()),
     };
   }
+  if (!force && cachedProbe && Date.now() < cachedProbe.expiresAt) {
+    return cachedProbe.value;
+  }
+  if (!force && inflightProbe) {
+    return inflightProbe;
+  }
+
+  const run = (async (): Promise<AuthBackendProbe> => {
+    try {
+      const res = await fetch('/api/auth/status', {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      const contentType = res.headers.get('content-type') || '';
+      const retryAfter = res.headers.get('retry-after');
+      if (res.status === 429) {
+        recordRateLimit(retryAfter);
+        return classifyAuthBackendResponse({ status: res.status, contentType, retryAfter });
+      }
+      if (!contentType.includes('application/json')) {
+        return classifyAuthBackendResponse({ status: res.status, contentType, retryAfter });
+      }
+      const data = await res.json().catch(() => null);
+      const probe = classifyAuthBackendResponse({ status: res.status, contentType, retryAfter, data });
+      if (probe.kind === 'cloudflare' || probe.kind === 'express') {
+        cachedProbe = { value: probe, expiresAt: Date.now() + 8_000 };
+      }
+      return probe;
+    } catch (err) {
+      return {
+        kind: 'network_error',
+        message: err instanceof Error ? err.message : 'Network request failed.',
+      };
+    } finally {
+      inflightProbe = null;
+    }
+  })();
+
+  inflightProbe = run;
+  return run;
 }
 
 /**
  * Probes whether the Cloudflare Pages Functions auth backend is live on this origin.
  * Returns null cleanly when running in static Vite preview or GitHub Pages mode.
  */
-export async function fetchCloudAuthStatus(): Promise<CloudAuthStatus | null> {
-  const probe = await probeAuthBackend();
+export async function fetchCloudAuthStatus(options?: {
+  force?: boolean;
+}): Promise<CloudAuthStatus | null> {
+  const probe = await probeAuthBackend(options);
   return probe.kind === 'cloudflare' ? probe.status : null;
 }
 
-export async function fetchCloudPublicServerInfo(): Promise<PublicServerInfoResponse | null> {
-  try {
-    const res = await fetch('/api/public/server-info', {
-      cache: 'no-store',
-      credentials: 'include',
-    });
-    if (!res.ok) return null;
-    const data = await parseJsonSafe<PublicServerInfoResponse>(res);
-    if (!data || !data.server) return null;
-    return data;
-  } catch {
-    return null;
+export async function fetchCloudPublicServerInfo(options?: {
+  force?: boolean;
+}): Promise<PublicServerInfoResponse | null> {
+  const force = Boolean(options?.force);
+  if (!force && isCloudRateLimited()) {
+    return cachedPublicInfo?.value ?? null;
   }
+  if (!force && cachedPublicInfo && Date.now() < cachedPublicInfo.expiresAt) {
+    return cachedPublicInfo.value;
+  }
+  if (!force && inflightPublicInfo) {
+    return inflightPublicInfo;
+  }
+
+  const run = (async (): Promise<PublicServerInfoResponse | null> => {
+    try {
+      const res = await fetch('/api/public/server-info', {
+        credentials: 'include',
+      });
+      if (res.status === 429) {
+        recordRateLimit(res.headers.get('retry-after'));
+        return cachedPublicInfo?.value ?? null;
+      }
+      if (!res.ok) return null;
+      const data = await parseJsonSafe<PublicServerInfoResponse>(res);
+      if (!data || !data.server) return null;
+      cachedPublicInfo = { value: data, expiresAt: Date.now() + 30_000 };
+      return data;
+    } catch {
+      return null;
+    } finally {
+      inflightPublicInfo = null;
+    }
+  })();
+
+  inflightPublicInfo = run;
+  return run;
 }
 
 export async function fetchDiscordAuthUrl(pendingProfile?: {
@@ -286,6 +380,7 @@ export async function loginCloudAccount(
 }
 
 export async function logoutCloudSession(): Promise<void> {
+  invalidateCloudClientCache();
   try {
     await fetch('/api/auth/logout', {
       method: 'POST',
@@ -300,6 +395,7 @@ export async function syncCloudServerMetadata(payload: {
   summary?: Partial<PublicServerSummary>;
   knownPlayers?: string[];
 }): Promise<boolean> {
+  if (isCloudRateLimited()) return false;
   try {
     const res = await fetch('/api/admin/sync-server', {
       method: 'POST',
@@ -307,6 +403,13 @@ export async function syncCloudServerMetadata(payload: {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
+    if (res.status === 429) {
+      recordRateLimit(res.headers.get('retry-after'));
+      return false;
+    }
+    if (res.ok) {
+      cachedPublicInfo = null;
+    }
     return res.ok;
   } catch {
     return false;
@@ -383,11 +486,16 @@ export async function fetchNameChangeRequests(): Promise<{
   myLatestRequest: UsernameChangeRequest | null;
   pendingRequests: UsernameChangeRequest[];
 } | null> {
+  if (isCloudRateLimited()) return null;
   try {
     const res = await fetch('/api/auth/name-requests', {
       cache: 'no-store',
       credentials: 'include',
     });
+    if (res.status === 429) {
+      recordRateLimit(res.headers.get('retry-after'));
+      return null;
+    }
     if (!res.ok) return null;
     const data = await parseJsonSafe<{
       myPendingRequest: UsernameChangeRequest | null;
@@ -445,11 +553,16 @@ export async function fetchAdminNotifications(): Promise<{
   notifications: AdminNotification[];
   unreadCount: number;
 } | null> {
+  if (isCloudRateLimited()) return null;
   try {
     const res = await fetch('/api/admin/notifications', {
       cache: 'no-store',
       credentials: 'include',
     });
+    if (res.status === 429) {
+      recordRateLimit(res.headers.get('retry-after'));
+      return null;
+    }
     if (!res.ok) return null;
     const data = await parseJsonSafe<{
       notifications: AdminNotification[];

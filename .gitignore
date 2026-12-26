@@ -10,5 +10,5 @@ coverage/
 .playwright-cli/
 data/
 .aistudio/
-UI_Minecraft_Server_Launcher.ipynb
-
+*.ipynb
+public/assets/aistudio/*.ipynb
