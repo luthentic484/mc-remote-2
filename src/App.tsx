@@ -2448,13 +2448,22 @@ export default function App() {
         {connection.mode === 'real' && activeState && (activeState.api_version ?? 0) < 11 && (
           <div
             role="status"
-            className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center gap-2.5 rounded-xl border border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-4 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
+            className="mx-3 sm:mx-6 mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-700/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-4 py-2.5 text-xs sm:text-sm text-amber-900 dark:text-amber-200"
           >
-            <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
-            <span>
-              Your running Google Colab backend is reporting API v{activeState.api_version ?? 0} (latest is v11) — replace &amp; re-run{' '}
-              <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.py</code> in Colab to enable 5m/1h rolling snapshots and the permanent Discord <code className="font-mono">/chatarchive</code> channel.
-            </span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AlertCircle className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+              <span>
+                Your running Google Colab backend is reporting API v{activeState.api_version ?? 0} (latest is v11) — replace &amp; re-run{' '}
+                <code className="font-mono font-semibold">UI_Minecraft_Server_Launcher.py</code> in Colab to enable 5m/1h rolling snapshots and the permanent Discord <code className="font-mono">/chatarchive</code> channel.
+              </span>
+            </div>
+            <a
+              href="./UI_Minecraft_Server_Launcher.py"
+              download="UI_Minecraft_Server_Launcher.py"
+              className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-amber-700/30 dark:border-amber-400/40 bg-white/80 dark:bg-[#151b19] px-2.5 py-1 text-xs font-bold text-amber-900 dark:text-amber-200 hover:bg-white dark:hover:bg-[#1b2320] transition-colors"
+            >
+              Download .py
+            </a>
           </div>
         )}
 

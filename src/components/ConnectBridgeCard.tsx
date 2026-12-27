@@ -4,7 +4,11 @@ import {
   Activity,
   AlertCircle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Fingerprint,
@@ -150,6 +154,23 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(initialError);
   const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
+  const [colabCopyState, setColabCopyState] = useState<'idle' | 'copying' | 'copied' | 'error'>('idle');
+
+  const handleCopyColabScript = async () => {
+    if (colabCopyState === 'copying') return;
+    setColabCopyState('copying');
+    try {
+      const res = await fetch('./UI_Minecraft_Server_Launcher.py', { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      await navigator.clipboard.writeText(text);
+      setColabCopyState('copied');
+      window.setTimeout(() => setColabCopyState('idle'), 2400);
+    } catch {
+      setColabCopyState('error');
+      window.setTimeout(() => setColabCopyState('idle'), 3000);
+    }
+  };
 
   useEffect(() => {
     setError(initialError);
@@ -1579,6 +1600,58 @@ export const ConnectBridgeCard: React.FC<ConnectBridgeCardProps> = ({
           )}
         </section>
       </main>
+
+      <div className="relative z-10 w-full max-w-6xl mx-auto mt-3 rounded-2xl border border-[#dfe3dc] dark:border-[#24322e] bg-white/85 dark:bg-[#111917]/85 px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="min-w-0">
+          <div className="text-[12px] font-bold text-[#141816] dark:text-[#eef2f0] font-mono truncate">
+            UI_Minecraft_Server_Launcher.py
+          </div>
+          <p className="text-[11px] text-[#525c57] dark:text-[#8ea198]">
+            API v11 · 5m/1h rolling snapshots &amp; Discord <code className="font-mono">/chatarchive</code>
+          </p>
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => void handleCopyColabScript()}
+            disabled={colabCopyState === 'copying'}
+            className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-teal-700/25 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-500/15 px-3 py-1.5 text-xs font-bold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/25 transition-colors disabled:opacity-60"
+          >
+            {colabCopyState === 'copied' ? (
+              <Check className="h-3.5 w-3.5" />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            <span>
+              {colabCopyState === 'copying'
+                ? 'Copying…'
+                : colabCopyState === 'copied'
+                  ? 'Copied!'
+                  : colabCopyState === 'error'
+                    ? 'Retry Copy'
+                    : 'Copy .py'}
+            </span>
+          </button>
+          <a
+            href="./UI_Minecraft_Server_Launcher.py"
+            download="UI_Minecraft_Server_Launcher.py"
+            className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#161e1b] px-3 py-1.5 text-xs font-semibold text-[#141816] dark:text-[#eef2f0] hover:bg-[#f4f5f2] dark:hover:bg-[#1b2320] transition-colors"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Download</span>
+          </a>
+          <a
+            href="./UI_Minecraft_Server_Launcher.py"
+            target="_blank"
+            rel="noreferrer"
+            title="Open raw Python script"
+            aria-label="Open raw UI_Minecraft_Server_Launcher.py"
+            className="min-h-[34px] w-[34px] inline-flex items-center justify-center rounded-lg border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#161e1b] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white transition-colors"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
+        </div>
+      </div>
 
       <footer className="relative z-10 w-full max-w-6xl mx-auto pt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7a857f] dark:text-[#6f8078]">
         <span>MC 26.3 Remote Control Panel · Client-side WebCrypto Vault</span>

@@ -108,3 +108,57 @@ test('detectNewAlertEvents establishes quiet baseline on first poll, then emits 
   const r3 = detectNewAlertEvents(r2.nextBaseline, s2, 65_000);
   assert.equal(r3.events.length, 0);
 });
+
+test('detectNewAlertEvents ignores vanilla save-all flushes and alerts only on real Drive snapshots', () => {
+  const b0 = createAlertBaseline();
+  const base = makeState();
+  const r1 = detectNewAlertEvents(b0, base, 1_000);
+
+  const flushState = makeState({
+    logs: {
+      lines: [
+        ...base.logs.lines,
+        '[23:55:36] [Server thread/INFO]: System chat: Saved the game',
+        '[23:56:06] [Server thread/INFO]: Saved the game',
+      ],
+      total: 3,
+      err: 0,
+      warn: 0,
+      info: 3,
+    },
+  });
+  const rFlush = detectNewAlertEvents(r1.nextBaseline, flushState, 30_000);
+  assert.equal(rFlush.events.some((e) => e.category === 'backups'), false);
+
+  const realSnapState = makeState({
+    logs: {
+      lines: [
+        ...flushState.logs.lines,
+        '[23:57:00] [AutoBackup/INFO]: Saved the game (fast_world_2026-12-27.tar.gz synced to Google Drive)',
+      ],
+      total: 4,
+      err: 0,
+      warn: 0,
+      info: 4,
+    },
+  });
+  const rSnap = detectNewAlertEvents(rFlush.nextBaseline, realSnapState, 60_000);
+  assert.equal(rSnap.events.filter((e) => e.category === 'backups').length, 1);
+
+  // Within 2-minute cooldown, another snapshot line should be suppressed
+  const secondSnap = makeState({
+    logs: {
+      lines: [
+        ...realSnapState.logs.lines,
+        '[23:57:30] [AutoBackup/INFO]: Saved the game (hourly_world_2026-12-27.tar.gz synced to Google Drive)',
+      ],
+      total: 5,
+      err: 0,
+      warn: 0,
+      info: 5,
+    },
+  });
+  const rCooldown = detectNewAlertEvents(rSnap.nextBaseline, secondSnap, 90_000);
+  assert.equal(rCooldown.events.some((e) => e.category === 'backups'), false);
+});
+

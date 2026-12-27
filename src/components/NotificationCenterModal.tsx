@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Bell,
@@ -111,23 +111,30 @@ export const NotificationCenterModal: React.FC<NotificationCenterModalProps> = (
     return Notification.permission;
   });
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
     setView(defaultView);
     if (canUseBrowserNotifications()) {
       setBrowserPerm(Notification.permission);
     }
+  }, [open, defaultView]);
+
+  useEffect(() => {
+    if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [open, defaultView, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

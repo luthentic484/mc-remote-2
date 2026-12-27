@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArchiveRestore,
@@ -57,38 +57,54 @@ export const BackupInspectorModal: React.FC<BackupInspectorModalProps> = ({
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [ledgerAction, setLedgerAction] = useState('all');
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const onLoadPlayerDetailRef = useRef(onLoadPlayerDetail);
+  onLoadPlayerDetailRef.current = onLoadPlayerDetail;
+  const snapshotName = snapshot?.name ?? null;
+
   useEffect(() => {
     if (!open) return;
     setTab('inventories');
     setLedgerSearch('');
     setLedgerAction('all');
+  }, [open, snapshotName]);
+
+  useEffect(() => {
+    if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, snapshot?.name, onClose]);
+  }, [open]);
 
   useEffect(() => {
-    if (!open || !bundle) return;
+    if (!open || !bundle || !snapshotName) return;
     const known = bundle.players.known ?? [];
     if (known.length === 0) {
       setSelectedUuid(null);
       setActiveDetail(null);
       return;
     }
-    const first = known[0];
-    setSelectedUuid(first.uuid);
-    const cached = bundle.playerDetails[first.uuid];
+    const targetPlayer =
+      known.find((p) => p.uuid === selectedUuid) ?? known[0];
+    if (targetPlayer.uuid !== selectedUuid) {
+      setSelectedUuid(targetPlayer.uuid);
+    }
+    const cached = bundle.playerDetails[targetPlayer.uuid];
     if (cached) {
       setActiveDetail(cached);
-    } else if (snapshot) {
+    } else {
       setLoadingPlayer(true);
-      void onLoadPlayerDetail(snapshot.name, { uuid: first.uuid, name: first.name })
+      void onLoadPlayerDetailRef
+        .current(snapshotName, { uuid: targetPlayer.uuid, name: targetPlayer.name })
         .then((res) => setActiveDetail(res))
         .finally(() => setLoadingPlayer(false));
     }
-  }, [open, bundle, snapshot, onLoadPlayerDetail]);
+    // Only re-sync selection when the modal opens or a different snapshot/bundle loads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, bundle, snapshotName]);
 
   const handleSelectPlayer = async (uuid: string, name: string) => {
     setSelectedUuid(uuid);

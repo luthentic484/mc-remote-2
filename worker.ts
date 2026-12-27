@@ -169,9 +169,13 @@ export default {
         normalizedPath === '/index.html' ||
         normalizedPath === '/sw.js' ||
         normalizedPath === '/registerSW.js' ||
-        normalizedPath === '/manifest.webmanifest'
+        normalizedPath === '/manifest.webmanifest' ||
+        normalizedPath === '/UI_Minecraft_Server_Launcher.py'
       ) {
         const freshRes = new Response(assetRes.body, assetRes);
+        if (normalizedPath === '/UI_Minecraft_Server_Launcher.py') {
+          freshRes.headers.set('Content-Type', 'text/plain; charset=utf-8');
+        }
         freshRes.headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
         freshRes.headers.set('Pragma', 'no-cache');
         freshRes.headers.set('Expires', '0');

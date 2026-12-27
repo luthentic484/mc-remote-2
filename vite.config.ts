@@ -1,7 +1,37 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import {defineConfig} from 'vite';
+import {defineConfig, type Plugin} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+
+function colabLauncherAssetPlugin(): Plugin {
+  const filename = 'UI_Minecraft_Server_Launcher.py';
+  const sourcePath = path.resolve(filename);
+  return {
+    name: 'colab-launcher-asset',
+    configureServer(server) {
+      server.middlewares.use(`/${filename}`, (_req, res, next) => {
+        fs.readFile(sourcePath, (err, buf) => {
+          if (err) return next(err);
+          res.statusCode = 200;
+          res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.end(buf);
+        });
+      });
+    },
+    generateBundle() {
+      if (fs.existsSync(sourcePath)) {
+        this.emitFile({
+          type: 'asset',
+          fileName: filename,
+          source: fs.readFileSync(sourcePath),
+        });
+      }
+    },
+  };
+}
 
 export default defineConfig(() => {
   return {
@@ -16,6 +46,7 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      colabLauncherAssetPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: null,

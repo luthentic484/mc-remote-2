@@ -124,6 +124,9 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
     setView(next);
   };
 
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open || inline) return;
     setSelectedItem(null);
@@ -131,12 +134,16 @@ export const PlayerInspectorModal: React.FC<PlayerInspectorModalProps> = ({
     setCursorPos(null);
     setContainerSourceRoot(null);
     setContainerStack([]);
+  }, [open, inline]);
+
+  useEffect(() => {
+    if (!open || inline) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, inline, onClose]);
+  }, [open, inline]);
 
   useEffect(() => {
     setSelectedItem(null);

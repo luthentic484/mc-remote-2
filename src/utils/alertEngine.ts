@@ -104,7 +104,18 @@ export function loadAlertHistory(): AlertEvent[] {
     const raw = localStorage.getItem(ALERT_HISTORY_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.slice(0, MAX_HISTORY) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (e) =>
+          !(
+            e &&
+            e.category === 'backups' &&
+            typeof e.detail === 'string' &&
+            /^(?:System chat:\s*)?Saved the game\.?$/i.test(e.detail.trim())
+          ),
+      )
+      .slice(0, MAX_HISTORY);
   } catch {
     return [];
   }
@@ -288,8 +299,9 @@ export function detectNewAlertEvents(
       continue;
     }
 
-    if (/Saved the game|synced to Google Drive|Snapshot Synced/i.test(line)) {
-      if (canFireCooldown(cooldowns, 'backup_saved', nowMs, 30_000)) {
+    // Only fire for real rolling Drive snapshots — ignore vanilla Minecraft "save-all" SSD flushes.
+    if (/synced to Google Drive|Snapshot Synced|\[AutoBackup\/INFO\]/i.test(line)) {
+      if (canFireCooldown(cooldowns, 'backup_saved', nowMs, 120_000)) {
         events.push({
           id: `ev-bk-${nowMs}-${i}`,
           category: 'backups',
