@@ -163,7 +163,21 @@ export default {
     }
 
     if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
+      const assetRes = await env.ASSETS.fetch(request);
+      if (
+        normalizedPath === '/' ||
+        normalizedPath === '/index.html' ||
+        normalizedPath === '/sw.js' ||
+        normalizedPath === '/registerSW.js' ||
+        normalizedPath === '/manifest.webmanifest'
+      ) {
+        const freshRes = new Response(assetRes.body, assetRes);
+        freshRes.headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        freshRes.headers.set('Pragma', 'no-cache');
+        freshRes.headers.set('Expires', '0');
+        return freshRes;
+      }
+      return assetRes;
     }
     return new Response('Static assets binding missing.', { status: 404 });
   },

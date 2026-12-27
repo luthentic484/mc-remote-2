@@ -8051,7 +8051,7 @@ class _PopHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "role": role,
                 "pin_required": bool(_get_master_pin()),
-                "api_version": 10,
+                "api_version": 11,
                 "status": "ONLINE" if mc_up else "OFFLINE",
                 "host": state.get("popout_base") or "",
             }))
