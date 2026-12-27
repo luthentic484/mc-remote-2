@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { SERVER_ADDRESSES } from '../utils/serverAddresses';
 import {
+  Bell,
   Check,
   Copy,
   Eye,
@@ -53,6 +54,8 @@ interface TopActionBarProps {
   onOpenPalette?: (originRect?: DOMRect | null) => void;
   onOpenPowerHub?: () => void;
   onOpenChat?: () => void;
+  onOpenNotifications?: () => void;
+  unreadAlertCount?: number;
   drawerOpen?: boolean;
   onDrawerOpenChange?: (open: boolean) => void;
   edgeDragPx?: number | null;
@@ -76,6 +79,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
   onOpenPalette,
   onOpenPowerHub,
   onOpenChat,
+  onOpenNotifications,
+  unreadAlertCount = 0,
   drawerOpen,
   onDrawerOpenChange,
   edgeDragPx = null,
@@ -236,6 +241,23 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Open notifications"
+                title="Notifications & alert settings"
+                className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-[#f4f5f2] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] active:scale-95 transition-transform"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadAlertCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-mono font-bold tabular-nums flex items-center justify-center ring-2 ring-white dark:ring-[#111614]">
+                    {unreadAlertCount > 9 ? '9+' : unreadAlertCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             {onOpenPalette && (
               <button
                 type="button"
@@ -280,8 +302,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
         </div>
 
         {/* Desktop Service Telemetry + Action Buttons (>=841px) */}
-        <div className="hidden min-[841px]:flex flex-wrap items-center justify-between gap-4 px-5 py-3 w-full">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+        <div className="hidden min-[841px]:flex flex-wrap xl:flex-nowrap items-center justify-between gap-2.5 px-4 py-2.5 w-full">
+          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 min-w-0">
             {serviceBadge('Java', javaOnline ? String(state.port) : state.status, javaOnline, javaBooting)}
             {serviceBadge(
               'Bedrock',
@@ -298,7 +320,24 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
             {serviceBadge('Watchdog', watchdogActive ? 'Active' : 'Idle', watchdogActive, !watchdogActive)}
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenNotifications && (
+              <button
+                type="button"
+                onClick={onOpenNotifications}
+                aria-label="Open notifications"
+                title="Notifications & alert settings"
+                className="relative min-h-[34px] h-[34px] w-[34px] shrink-0 inline-flex items-center justify-center rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#161e1b] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white hover:border-[#b9c1b6] dark:hover:border-[#394842] transition-colors"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadAlertCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-600 text-white text-[9.5px] font-mono font-bold tabular-nums flex items-center justify-center ring-2 ring-white dark:ring-[#111614]">
+                    {unreadAlertCount > 9 ? '9+' : unreadAlertCount}
+                  </span>
+                )}
+              </button>
+            )}
+
             {onOpenPalette && (
               <MagneticButton
                 type="button"
@@ -306,10 +345,10 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 onClick={(e) => onOpenPalette(e.currentTarget.getBoundingClientRect())}
                 title="Open Quick Command Palette (Ctrl+K / ⌘K)"
                 aria-label="Open command palette"
-                className="min-h-[36px] inline-flex items-center gap-2 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#161e1b] px-3 py-1.5 text-xs font-medium text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white hover:border-[#b9c1b6] dark:hover:border-[#394842] transition-colors whitespace-nowrap"
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-[#d6dad2] dark:border-[#2a3530] bg-[#f4f5f2] dark:bg-[#161e1b] px-2.5 py-1 text-xs font-medium text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white hover:border-[#b9c1b6] dark:hover:border-[#394842] transition-colors whitespace-nowrap"
               >
                 <Search className="h-3.5 w-3.5 shrink-0" />
-                <span className="hidden lg:inline">Commands</span>
+                <span className="hidden 2xl:inline">Commands</span>
                 <kbd className="rounded border border-[#d6dad2] dark:border-[#2a3530] bg-white dark:bg-[#0f1412] px-1.5 py-0.5 text-[10px] font-mono text-[#7a847e] dark:text-[#8ea198]">
                   ⌘K
                 </kbd>
@@ -317,7 +356,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
             )}
 
             {isViewer ? (
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3.5 py-1.5 text-xs font-bold text-sky-800 dark:text-sky-300">
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-800 dark:text-sky-300">
                 <Eye className="h-3.5 w-3.5" />
                 <span>Read-Only Friend Mode</span>
               </div>
@@ -329,7 +368,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   onClick={() => onAction('start')}
                   disabled={busyAction !== null}
                   title={javaOnline ? 'Server is already online' : 'Start Server'}
-                  className={`mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold whitespace-nowrap disabled:opacity-50 ${
+                  className={`mc-btn-sheen min-h-[34px] inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-semibold whitespace-nowrap disabled:opacity-50 ${
                     javaOnline
                       ? 'border border-[#d6dad2] dark:border-[#2a3530] bg-transparent text-[#525c57] dark:text-[#8ea198] hover:bg-[#f4f5f2] dark:hover:bg-[#1a221f]'
                       : 'bg-emerald-700 dark:bg-emerald-500 text-white dark:text-[#0b0e0d] hover:bg-emerald-800 dark:hover:bg-emerald-400 font-bold'
@@ -344,7 +383,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   strength={3}
                   onClick={() => onAction('restart')}
                   disabled={busyAction !== null}
-                  className="mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 px-3 py-1.5 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 whitespace-nowrap disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-sky-700/25 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 px-2.5 py-1 text-xs font-semibold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 whitespace-nowrap disabled:opacity-50"
                 >
                   <RotateCw className={`h-3.5 w-3.5 shrink-0 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
                   <span>Restart</span>
@@ -354,7 +393,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   type="button"
                   onClick={() => onAction('stop')}
                   disabled={busyAction !== null}
-                  className="mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 whitespace-nowrap disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-amber-700/25 dark:border-amber-400/30 bg-amber-50 dark:bg-amber-500/12 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/20 whitespace-nowrap disabled:opacity-50"
                 >
                   <Square className="h-3.5 w-3.5 shrink-0" />
                   <span>Stop</span>
@@ -365,7 +404,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                   strength={3}
                   onClick={() => onAction('backup')}
                   disabled={busyAction !== null}
-                  className="mc-btn-sheen min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-3 py-1.5 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 whitespace-nowrap disabled:opacity-50"
+                  className="mc-btn-sheen min-h-[34px] inline-flex items-center gap-1.5 rounded-xl border border-teal-700/25 dark:border-teal-400/30 bg-teal-50 dark:bg-teal-500/12 px-2.5 py-1 text-xs font-semibold text-teal-800 dark:text-teal-300 hover:bg-teal-100 dark:hover:bg-teal-500/20 whitespace-nowrap disabled:opacity-50"
                 >
                   <Save className="h-3.5 w-3.5 shrink-0" />
                   <span>Save</span>

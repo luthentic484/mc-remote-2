@@ -52,6 +52,12 @@ export interface ServerState {
   max_snaps: number;
   snap_latest: string;
   last_sync: string;
+  fast_backup_min?: number;
+  hourly_backup_min?: number;
+  next_fast_bk?: string;
+  next_hourly_bk?: string;
+  fast_bk_latest?: string;
+  hourly_bk_latest?: string;
   next_bk: string;
   rem_stop: string;
   idle_label: string;
@@ -85,11 +91,13 @@ export type ActionName =
   | 'stop'
   | 'save_flush'
   | 'backup'
+  | 'backup_hourly'
   | 'stop_sync'
   | 'playit'
   | 'toggle_ab'
   | 'toggle_rev'
   | 'discord_test'
+  | 'chat_archive_test'
   | 'spark_report'
   | 'ledger_rollback';
 
@@ -125,12 +133,22 @@ export interface ServerSettings {
   discord_notify_join_leave?: boolean;
   discord_notify_backups?: boolean;
   discord_notify_lifecycle?: boolean;
+  chat_archive_enabled?: boolean;
+  chat_archive_channel_id?: string;
+  chat_archive_webhook_url?: string;
+  chat_archive_webhook_configured?: boolean;
+  chat_archive_webhook_masked?: string;
+  chat_archive_include_presence?: boolean;
+  fast_backup_min?: number;
+  hourly_backup_min?: number;
 }
 
 export interface SnapshotInfo {
   name: string;
   time: string;
   size_mb: number;
+  tier?: 'fast' | 'hourly' | 'pre_restore' | 'legacy' | string;
+  tier_label?: string;
 }
 
 export interface SnapshotsResponse {

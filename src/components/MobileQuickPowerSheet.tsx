@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Bell,
   Check,
   Copy,
   HardDriveDownload,
@@ -45,6 +46,8 @@ interface MobileQuickPowerSheetProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
   onOpenChat: () => void;
+  onOpenNotifications?: () => void;
+  unreadAlertCount?: number;
   onOpenPalette?: () => void;
   hasGist?: boolean;
   relinking?: boolean;
@@ -74,6 +77,8 @@ export const MobileQuickPowerSheet: React.FC<MobileQuickPowerSheetProps> = ({
   activeTab,
   onSelectTab,
   onOpenChat,
+  onOpenNotifications,
+  unreadAlertCount = 0,
   onOpenPalette,
   hasGist = false,
   relinking = false,
@@ -145,7 +150,7 @@ export const MobileQuickPowerSheet: React.FC<MobileQuickPowerSheetProps> = ({
       case 'server':
         return `${state.playit_state === 'Connected' ? `${state.tunnels}T` : 'Config'}`;
       case 'backups':
-        return `${state.snap_cnt}/${state.max_snaps} snaps`;
+        return `${state.fast_backup_min ?? 5}m / ${state.hourly_backup_min ?? 60}m`;
       default:
         return '';
     }
@@ -322,17 +327,32 @@ export const MobileQuickPowerSheet: React.FC<MobileQuickPowerSheetProps> = ({
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#525c57] dark:text-[#8ea198]">
                 Panels
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onOpenChat();
-                }}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 dark:text-sky-400"
-              >
-                <MessageCircle className="h-3.5 w-3.5" />
-                <span>Open Chat</span>
-              </button>
+              <div className="flex items-center gap-3">
+                {onOpenNotifications && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenNotifications();
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-300"
+                  >
+                    <Bell className="h-3.5 w-3.5" />
+                    <span>Alerts{unreadAlertCount > 0 ? ` (${unreadAlertCount})` : ''}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenChat();
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 dark:text-sky-400"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>Open Chat</span>
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {visibleTabs.map((tab, idx) => {

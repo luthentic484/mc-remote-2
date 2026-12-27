@@ -47,6 +47,7 @@ import type {
 } from '../types/server';
 import { buildMapTileUrl } from '../utils/apiClient';
 import { renderDemoRegionTileCanvas } from '../utils/demoWorldMap';
+import type { MapFocusTarget } from '../utils/ledgerTools';
 import { formatIstDateTime, formatIstFromEpoch } from '../utils/istTime';
 import {
   blockToChunk,
@@ -86,6 +87,8 @@ interface WorldMapTabProps {
   onClearTrails: (player?: string) => Promise<void> | void;
   onInspectPlayer: (player: { uuid?: string; name?: string; sync?: boolean }) => void;
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
+  focusTarget?: MapFocusTarget | null;
+  onConsumeFocusTarget?: () => void;
 }
 
 const DIMENSIONS: readonly MapDimension[] = ['overworld', 'the_nether', 'the_end'];
@@ -131,6 +134,8 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   onClearTrails,
   onInspectPlayer,
   onAction,
+  focusTarget = null,
+  onConsumeFocusTarget,
 }) => {
   const [dimension, setDimension] = useState<MapDimension>('overworld');
   const [viewMode, setViewMode] = useState<'3d' | '2d'>('3d');
@@ -161,6 +166,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   const [hiddenTrailPlayers, setHiddenTrailPlayers] = useState<Record<string, boolean>>({});
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
   const [followPlayerName, setFollowPlayerName] = useState<string | null>(null);
+  const [activeFocusLabel, setActiveFocusLabel] = useState<string | null>(null);
 
   // Selected / inspected block state
   const [selectedCoord, setSelectedCoord] = useState<{ x: number; y?: number; z: number } | null>(null);
@@ -299,6 +305,26 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
     camRef.current = { ...camRef.current, x: target.x, z: target.z };
     scheduleDraw();
   }, [allPlayers, followPlayerName, dimension]);
+
+  // Jump straight to coordinates sent from Ledger Grief Audit
+  useEffect(() => {
+    if (!focusTarget) return;
+    setFollowPlayerName(null);
+    setDimension(focusTarget.dimension);
+    setSelectedCoord({ x: focusTarget.x, y: focusTarget.y, z: focusTarget.z });
+    setActiveFocusLabel(focusTarget.label);
+    camRef.current = { x: focusTarget.x, z: focusTarget.z, zoom: 3.5 };
+    setZoomHud(3.5);
+    setCameraGoal((prev) => ({
+      x: focusTarget.x,
+      y: focusTarget.y,
+      z: focusTarget.z,
+      distance: 36,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    scheduleDraw();
+    onConsumeFocusTarget?.();
+  }, [focusTarget, onConsumeFocusTarget, scheduleDraw]);
 
   // Escape exits fullscreen map (unless fly mode captures Esc first to exit flying)
   useEffect(() => {
@@ -1509,6 +1535,17 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                 <Crosshair className="h-3 w-3 animate-pulse" />
                 <span>Following {followPlayerName}</span>
                 <X className="h-3 w-3 ml-0.5" />
+              </button>
+            )}
+            {activeFocusLabel && (
+              <button
+                type="button"
+                onClick={() => setActiveFocusLabel(null)}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-xl border border-amber-400/45 bg-amber-950/90 px-2.5 py-1 text-[11px] font-bold text-amber-200 shadow-lg hover:bg-amber-900"
+              >
+                <MapPin className="h-3 w-3 shrink-0" />
+                <span className="truncate max-w-[220px]">{activeFocusLabel}</span>
+                <X className="h-3 w-3 ml-0.5 shrink-0" />
               </button>
             )}
           </div>

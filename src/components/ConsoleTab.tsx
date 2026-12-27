@@ -41,6 +41,7 @@ import {
   type LogFilter,
 } from '../utils/consoleFormat';
 import { ConsoleChatFeed } from './ConsoleChatFeed';
+import { parsePresenceLogLine } from '../utils/alertEngine';
 import { detectSwipeAxisLock, evaluateSheetDismiss, type SwipeAxisLock } from '../utils/swipeGestures';
 import {
   formatIstDateTime,
@@ -58,6 +59,8 @@ interface ConsoleTabProps {
   onExpandedChange?: (expanded: boolean) => void;
   logLinesLimit?: number;
   onChangeLogLinesLimit?: (lines: number) => void;
+  chatMuted?: boolean;
+  onToggleChatMute?: () => void;
 }
 
 const LINE_LIMIT_OPTIONS = [150, 300, 600, 1000] as const;
@@ -73,6 +76,8 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
   onExpandedChange,
   logLinesLimit = 300,
   onChangeLogLinesLimit,
+  chatMuted = false,
+  onToggleChatMute,
 }) => {
   const [cmdInput, setCmdInput] = useState('');
   const [cmdHistory, setCmdHistory] = useState<string[]>([]);
@@ -121,6 +126,15 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
     const out = [];
     for (let i = 0; i < rawLines.length; i++) {
       const parsed = parseChatLogLine(rawLines[i], i);
+      if (parsed) out.push(parsed);
+    }
+    return out;
+  }, [rawLines]);
+
+  const presenceEvents = useMemo(() => {
+    const out = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const parsed = parsePresenceLogLine(rawLines[i], i);
       if (parsed) out.push(parsed);
     }
     return out;
@@ -280,10 +294,13 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
           <ConsoleChatFeed
             themeAware
             messages={chatMessages}
+            presenceEvents={presenceEvents}
             onlinePlayers={state.players}
             searchQuery={logSearch}
             scrollRef={logScrollRef}
             onScroll={handleScroll}
+            chatMuted={chatMuted}
+            onToggleChatMute={onToggleChatMute}
           />
         </div>
       );
@@ -1000,7 +1017,7 @@ export const ConsoleTab: React.FC<ConsoleTabProps> = ({
               </div>
               <div className="text-right text-[11px] font-mono tabular-nums">
                 <div className="font-semibold text-emerald-700 dark:text-emerald-400">
-                  Next: {state.next_bk}
+                  5m: {state.next_fast_bk ?? state.next_bk} · 1h: {state.next_hourly_bk ?? '—'}
                 </div>
                 <div className="text-[#525c57] dark:text-[#94a39c]">Up: {state.uptime}</div>
               </div>

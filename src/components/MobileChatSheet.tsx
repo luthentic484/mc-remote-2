@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  Bell,
+  BellOff,
   Maximize2,
   MessageCircle,
   Search,
@@ -10,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { ActionName, ServerState } from '../types/server';
 import { isBedrockPlayer, parseChatLogLine } from '../utils/consoleFormat';
+import { parsePresenceLogLine } from '../utils/alertEngine';
 import { getPlayerHeadUrl } from '../utils/playerFormat';
 import {
   detectSwipeAxisLock,
@@ -25,6 +28,8 @@ interface MobileChatSheetProps {
   onAction: (action: ActionName, cmd?: string) => Promise<void> | void;
   onOpenFullConsole: () => void;
   onInspectPlayer?: (name: string) => void;
+  chatMuted?: boolean;
+  onToggleChatMute?: () => void;
 }
 
 const QUICK_REPLIES = [
@@ -42,6 +47,8 @@ export const MobileChatSheet: React.FC<MobileChatSheetProps> = ({
   onAction,
   onOpenFullConsole,
   onInspectPlayer,
+  chatMuted = false,
+  onToggleChatMute,
 }) => {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -68,6 +75,15 @@ export const MobileChatSheet: React.FC<MobileChatSheetProps> = ({
     const out = [];
     for (let i = 0; i < rawLines.length; i++) {
       const parsed = parseChatLogLine(rawLines[i], i);
+      if (parsed) out.push(parsed);
+    }
+    return out;
+  }, [rawLines]);
+
+  const presenceEvents = useMemo(() => {
+    const out = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const parsed = parsePresenceLogLine(rawLines[i], i);
       if (parsed) out.push(parsed);
     }
     return out;
@@ -255,6 +271,23 @@ export const MobileChatSheet: React.FC<MobileChatSheetProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {onToggleChatMute && (
+                <button
+                  type="button"
+                  onClick={onToggleChatMute}
+                  aria-label={chatMuted ? 'Unmute chat alerts' : 'Mute chat alerts'}
+                  aria-pressed={chatMuted}
+                  title={chatMuted ? 'Chat alerts muted' : 'Mute chat alerts'}
+                  className={`h-9 w-9 flex items-center justify-center rounded-xl border transition-colors ${
+                    chatMuted
+                      ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                      : 'border-[#e2e5df] dark:border-[#24322e] bg-[#f4f5f2] dark:bg-[#17221f] text-[#525c57] dark:text-[#94a39c]'
+                  }`}
+                >
+                  {chatMuted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -364,6 +397,7 @@ export const MobileChatSheet: React.FC<MobileChatSheetProps> = ({
             themeAware
             hideHeader
             messages={chatMessages}
+            presenceEvents={presenceEvents}
             onlinePlayers={state.players}
             searchQuery={searchQuery}
             scrollRef={scrollRef}

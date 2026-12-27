@@ -539,13 +539,30 @@ export function createInitialDemoStore(): DemoStore {
     discord_notify_join_leave: true,
     discord_notify_backups: false,
     discord_notify_lifecycle: true,
+    chat_archive_enabled: true,
+    chat_archive_channel_id: '134900112233445566',
+    chat_archive_webhook_configured: true,
+    chat_archive_webhook_masked: 'https://discord.com/api/webhooks/1349…9z2a',
+    chat_archive_include_presence: true,
+    fast_backup_min: 5,
+    hourly_backup_min: 60,
   };
 
   const snapshots: SnapshotInfo[] = [
-    { name: 'world_2026-12-13_21-15-00.tar.gz', time: '2026-12-13 21:15', size_mb: 36.4 },
-    { name: 'world_2026-12-13_20-45-00.tar.gz', time: '2026-12-13 20:45', size_mb: 36.2 },
-    { name: 'world_2026-12-13_20-15-00.tar.gz', time: '2026-12-13 20:15', size_mb: 36.5 },
-    { name: 'world_2026-12-13_19-45-00.tar.gz', time: '2026-12-13 19:45', size_mb: 36.1 },
+    {
+      name: 'fast_world_2026-12-13_21-15-00.tar.gz',
+      time: '2026-12-13 21:15',
+      size_mb: 36.4,
+      tier: 'fast',
+      tier_label: 'Fast (5m)',
+    },
+    {
+      name: 'hourly_world_2026-12-13_21-00-00.tar.gz',
+      time: '2026-12-13 21:00',
+      size_mb: 36.2,
+      tier: 'hourly',
+      tier_label: 'Hourly (1h)',
+    },
   ];
 
   const uptimeSeconds = 2 * 3600 + 14 * 60 + 9;
@@ -573,12 +590,18 @@ export function createInitialDemoStore(): DemoStore {
     uptime: formatUptime(uptimeSeconds),
     ssd_free: 106.2,
     world_mb: 98.4,
-    snap_cnt: 4,
-    snap_mb: 145.2,
-    max_snaps: 4,
+    snap_cnt: 2,
+    snap_mb: 72.6,
+    max_snaps: 2,
     snap_latest: '21:15',
     last_sync: '2026-12-13 21:15:02',
-    next_bk: '12m',
+    next_bk: '3m',
+    fast_backup_min: 5,
+    hourly_backup_min: 60,
+    next_fast_bk: '3m',
+    next_hourly_bk: '42m',
+    fast_bk_latest: '21:15',
+    hourly_bk_latest: '21:00',
     rem_stop: '8.7h',
     idle_label: 'Pause (60s)',
     playit_state: 'Connected',
@@ -828,22 +851,41 @@ export function applyDemoAction(
       response = { msg: 'Server stopped', col: '#fbbf24' };
       break;
     }
-    case 'backup': {
-      const snapName = `world_${new Date().toISOString().slice(0, 10)}_${ts.replace(/:/g, '-')}.tar.gz`;
+    case 'backup':
+    case 'backup_hourly': {
+      const isHourly = action === 'backup_hourly';
+      const prefix = isHourly ? 'hourly' : 'fast';
+      const tierLabel = isHourly ? 'Hourly (1h)' : 'Fast (5m)';
+      const snapName = `${prefix}_world_${new Date().toISOString().slice(0, 10)}_${ts.replace(/:/g, '-')}.tar.gz`;
       const size = Number((36.1 + (nextSnapshots.length % 5) * 0.2).toFixed(1));
+      const keptOther = nextSnapshots.filter((s) => (isHourly ? s.tier !== 'hourly' && !s.name.startsWith('hourly_') : s.tier !== 'fast' && !s.name.startsWith('fast_')));
       nextSnapshots = [
-        { name: snapName, time: `${new Date().toISOString().slice(0, 10)} ${ts.slice(0, 5)}`, size_mb: size },
-        ...nextSnapshots.slice(0, store.state.max_snaps - 1),
+        {
+          name: snapName,
+          time: `${new Date().toISOString().slice(0, 10)} ${ts.slice(0, 5)}`,
+          size_mb: size,
+          tier: isHourly ? 'hourly' : 'fast',
+          tier_label: tierLabel,
+        },
+        ...keptOther.slice(0, 1),
       ];
       nextState.snap_cnt = nextSnapshots.length;
       nextState.snap_mb = Number(nextSnapshots.reduce((s, x) => s + x.size_mb, 0).toFixed(1));
       nextState.snap_latest = ts.slice(0, 5);
+      if (isHourly) {
+        nextState.hourly_bk_latest = ts.slice(0, 5);
+        nextState.next_hourly_bk = '60m';
+      } else {
+        nextState.fast_bk_latest = ts.slice(0, 5);
+        nextState.next_fast_bk = '5m';
+        nextState.next_bk = '5m';
+      }
       nextState.last_sync = `${new Date().toISOString().slice(0, 10)} ${ts}`;
-      nextState.status_msg = 'World saved & synced to Google Drive';
+      nextState.status_msg = `${tierLabel} snapshot synced to Google Drive`;
       nextState.status_col = '#34d399';
       appendLog(`[${ts}] [Server thread/INFO]: Saved the game`);
-      appendLog(`[${ts}] [DriveSync/INFO]: Snapshot ${snapName} (${size} MB) uploaded to Drive`);
-      response = { msg: `Backup synced (${snapName})`, col: '#34d399' };
+      appendLog(`[${ts}] [DriveSync/INFO]: Snapshot ${snapName} (${size} MB · ${tierLabel}) synced to Google Drive`);
+      response = { msg: `${tierLabel} snapshot synced (${snapName})`, col: '#34d399' };
       break;
     }
     case 'stop_sync': {
@@ -897,6 +939,11 @@ export function applyDemoAction(
     case 'discord_test': {
       appendLog(`[${ts}] [DiscordWebhook/INFO]: Test webhook embed delivered (Demo Mode)`);
       response = { msg: 'Discord test webhook sent (Demo)!', col: '#34d399' };
+      break;
+    }
+    case 'chat_archive_test': {
+      appendLog(`[${ts}] [ChatArchive/INFO]: Test archive message posted to Discord #${store.settings.chat_archive_channel_id || 'archive'} (Demo Mode)`);
+      response = { msg: 'Chat archive test message sent (Demo)!', col: '#34d399' };
       break;
     }
     case 'save_flush': {
@@ -1076,14 +1123,26 @@ export function applyDemoSettings(
     logs: computeLogCounts(nextLines),
   };
 
+  const masked =
+    nextSettings.chat_archive_webhook_url && !nextSettings.chat_archive_webhook_url.includes('…')
+      ? `${nextSettings.chat_archive_webhook_url.slice(0, 36)}…${nextSettings.chat_archive_webhook_url.slice(-4)}`
+      : store.settings.chat_archive_webhook_masked;
+
   return {
     store: {
       ...store,
-      settings: nextSettings,
+      settings: {
+        ...nextSettings,
+        chat_archive_webhook_configured: Boolean(
+          nextSettings.chat_archive_webhook_url || store.settings.chat_archive_webhook_configured,
+        ),
+        chat_archive_webhook_masked: masked,
+        chat_archive_webhook_url: undefined,
+      },
       state: nextState,
     },
     response: {
-      msg: restart ? 'Settings saved & synced to Drive (server restarted)' : 'Game rules applied live',
+      msg: restart ? 'Settings saved & synced to Drive (server restarted)' : 'Alert & archive preferences saved live',
       col: '#34d399',
     },
   };

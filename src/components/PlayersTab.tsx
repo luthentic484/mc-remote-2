@@ -21,6 +21,7 @@ import type {
   ServerState,
 } from '../types/server';
 import { formatPlaytime, getPlayerHeadUrl } from '../utils/playerFormat';
+import type { MapFocusTarget } from '../utils/ledgerTools';
 import { formatIstDateTime } from '../utils/istTime';
 import { loadFavorites, saveFavorites, toggleFavoriteId } from '../utils/motionPhysics';
 import { ConfirmModal } from './ConfirmModal';
@@ -48,6 +49,7 @@ interface PlayersTabProps {
   ledger?: LedgerResponse | null;
   loadingLedger?: boolean;
   onQueryLedger?: (player: string, action: string, playersOnly: boolean) => void;
+  onFocusMapCoords?: (target: Omit<MapFocusTarget, 'nonce'>) => void;
   currentUserIgn?: string;
 }
 
@@ -72,6 +74,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
   ledger = null,
   loadingLedger = false,
   onQueryLedger,
+  onFocusMapCoords,
   currentUserIgn,
 }) => {
   const [section, setSection] = useState<'roster' | 'audit'>('roster');
@@ -278,6 +281,7 @@ export const PlayersTab: React.FC<PlayersTabProps> = ({
             isViewer={isViewer}
             onQuery={(pl, act, po) => onQueryLedger?.(pl, act, po)}
             onAction={onAction}
+            onFocusMapCoords={onFocusMapCoords}
           />
         </div>
       ) : (

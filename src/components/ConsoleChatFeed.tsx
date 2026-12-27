@@ -1,11 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Check, CheckCheck, MessageCircle } from 'lucide-react';
+import { Bell, BellOff, Check, CheckCheck, MessageCircle } from 'lucide-react';
 import { isBedrockPlayer, type ParsedChatMessage } from '../utils/consoleFormat';
+import type { ParsedPresenceEvent } from '../utils/alertEngine';
 import { formatIstTimeFromUtcHms } from '../utils/istTime';
 import { getPlayerHeadUrl } from '../utils/playerFormat';
 
 interface ConsoleChatFeedProps {
   messages: ParsedChatMessage[];
+  presenceEvents?: ParsedPresenceEvent[];
   onlinePlayers: string[];
   searchQuery?: string;
   scrollRef: React.RefObject<HTMLDivElement | null>;
@@ -16,6 +18,9 @@ interface ConsoleChatFeedProps {
   onMentionPlayer?: (name: string) => void;
   /** Hide the sticky presence header if the parent sheet already renders one */
   hideHeader?: boolean;
+  /** Quick mute toggle for chat alerts */
+  chatMuted?: boolean;
+  onToggleChatMute?: () => void;
 }
 
 const SENDER_COLORS_DARK = [
@@ -45,8 +50,18 @@ function pickSenderColor(name: string, themeAware: boolean): string {
   return palette[Math.abs(hash) % palette.length];
 }
 
+type FeedEntry =
+  | { kind: 'chat'; order: number; msg: ParsedChatMessage }
+  | { kind: 'presence'; order: number; ev: ParsedPresenceEvent };
+
+function extractLogOrder(id: string, fallback: number): number {
+  const m = /^[a-z]+-(\d+)-/i.exec(id);
+  return m ? Number(m[1]) : fallback;
+}
+
 export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
   messages,
+  presenceEvents = [],
   onlinePlayers,
   searchQuery = '',
   scrollRef,
@@ -54,16 +69,32 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
   themeAware = false,
   onMentionPlayer,
   hideHeader = false,
+  chatMuted = false,
+  onToggleChatMute,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const filtered = useMemo(() => {
+  const feedEntries = useMemo<FeedEntry[]>(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return messages;
-    return messages.filter(
-      (m) => m.text.toLowerCase().includes(q) || m.sender.toLowerCase().includes(q),
-    );
-  }, [messages, searchQuery]);
+    const out: FeedEntry[] = [];
+    for (let i = 0; i < messages.length; i++) {
+      const m = messages[i];
+      if (q && !m.text.toLowerCase().includes(q) && !m.sender.toLowerCase().includes(q)) continue;
+      out.push({ kind: 'chat', order: extractLogOrder(m.id, i * 2), msg: m });
+    }
+    for (let i = 0; i < presenceEvents.length; i++) {
+      const ev = presenceEvents[i];
+      if (q && !ev.player.toLowerCase().includes(q) && !(ev.kind === 'join' ? 'joined' : 'left').includes(q)) continue;
+      out.push({ kind: 'presence', order: extractLogOrder(ev.id, i * 2 + 1), ev });
+    }
+    out.sort((a, b) => a.order - b.order);
+    return out;
+  }, [messages, presenceEvents, searchQuery]);
+
+  const filteredCount = useMemo(
+    () => feedEntries.filter((item) => item.kind === 'chat').length,
+    [feedEntries],
+  );
 
   const copyMessage = async (msg: ParsedChatMessage) => {
     try {
@@ -105,12 +136,29 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
               Server Chat
             </span>
             <span
-              className={`text-[10px] font-mono shrink-0 ${
+              className={`text-[10px] font-mono shrink-0 tabular-nums ${
                 themeAware ? 'text-[#525c57] dark:text-[#7a8d85]' : 'text-[#7a8d85]'
               }`}
             >
-              {filtered.length} msg{filtered.length === 1 ? '' : 's'} · IST
+              {filteredCount} msg{filteredCount === 1 ? '' : 's'} · IST
             </span>
+            {onToggleChatMute && (
+              <button
+                type="button"
+                onClick={onToggleChatMute}
+                aria-label={chatMuted ? 'Unmute chat alerts' : 'Mute chat alerts'}
+                title={chatMuted ? 'Chat alerts muted — click to unmute' : 'Mute chat alerts'}
+                className={`h-6 w-6 shrink-0 inline-flex items-center justify-center rounded-md border transition-colors ${
+                  chatMuted
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : themeAware
+                      ? 'border-[#d6dad2] dark:border-[#263632] bg-[#f1f3f0] dark:bg-[#172320] text-[#525c57] dark:text-[#8ea198] hover:text-teal-700 dark:hover:text-teal-300'
+                      : 'border-[#263632] bg-[#172320] text-[#8ea198] hover:text-teal-300'
+                }`}
+              >
+                {chatMuted ? <BellOff className="h-3 w-3" /> : <Bell className="h-3 w-3" />}
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-[60%]">
@@ -174,7 +222,7 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
 
       {/* Chat Bubbles Thread */}
       <div className="flex-1 p-3 sm:p-4 space-y-1.5">
-        {filtered.length === 0 ? (
+        {feedEntries.length === 0 ? (
           <div
             className={`h-full min-h-[180px] flex flex-col items-center justify-center text-center px-4 gap-2 ${
               themeAware ? 'text-[#525c57] dark:text-[#7f9189]' : 'text-[#7f9189]'
@@ -206,8 +254,56 @@ export const ConsoleChatFeed: React.FC<ConsoleChatFeedProps> = ({
             </p>
           </div>
         ) : (
-          filtered.map((msg, idx) => {
-            const prev = idx > 0 ? filtered[idx - 1] : null;
+          feedEntries.map((entry, idx) => {
+            if (entry.kind === 'presence') {
+              const ev = entry.ev;
+              const isJoin = ev.kind === 'join';
+              return (
+                <div
+                  key={ev.id}
+                  className="py-1.5 flex items-center justify-center gap-2 text-[10.5px] font-mono"
+                >
+                  <span
+                    className={`h-px flex-1 max-w-[44px] ${
+                      themeAware ? 'bg-[#dfe3dc] dark:bg-[#1f2d2a]' : 'bg-[#1f2d2a]'
+                    }`}
+                  />
+                  <span
+                    className={`inline-flex items-center gap-1.5 ${
+                      themeAware ? 'text-[#525c57] dark:text-[#7f9189]' : 'text-[#7f9189]'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isJoin ? 'bg-emerald-500' : 'bg-[#94a39c]'
+                      }`}
+                    />
+                    <span
+                      className={`font-semibold ${
+                        themeAware ? 'text-[#141816] dark:text-[#cbd5d0]' : 'text-[#cbd5d0]'
+                      }`}
+                    >
+                      {ev.player}
+                    </span>
+                    <span>{isJoin ? 'joined' : 'left'}</span>
+                    {ev.timestamp && (
+                      <span className="opacity-70 tabular-nums">
+                        {formatIstTimeFromUtcHms(ev.timestamp)}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`h-px flex-1 max-w-[44px] ${
+                      themeAware ? 'bg-[#dfe3dc] dark:bg-[#1f2d2a]' : 'bg-[#1f2d2a]'
+                    }`}
+                  />
+                </div>
+              );
+            }
+
+            const msg = entry.msg;
+            const prevEntry = idx > 0 ? feedEntries[idx - 1] : null;
+            const prev = prevEntry && prevEntry.kind === 'chat' ? prevEntry.msg : null;
             const grouped = Boolean(prev && prev.sender === msg.sender && prev.isSelf === msg.isSelf);
             const isCopied = copiedId === msg.id;
 

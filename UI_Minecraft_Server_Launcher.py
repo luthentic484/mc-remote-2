@@ -70,7 +70,7 @@ PLAYERS_SLEEPING_PERCENTAGE = 25  # @param {type:"slider", min:0, max:100, step:
 # @markdown ---
 # @markdown ### 6. Idle Behavior, Server List, Performance & Networking
 IDLE_POWER_MODE = "Pause When Empty (Save CPU - Default)"  # @param ["Pause When Empty (Save CPU - Default)", "Run Continuously (No Pause / AFK & Farms)", "Auto-Stop After 40m Empty (Ignores PlayitProbe)"]
-MOTD = "Fabric 26.3 Server"  # @param {type:"string"}
+MOTD = "Fabric 26.3 Server\nhttps://mc-remote-2.aminecraftserver.workers.dev/"  # @param {type:"string"}
 VIEW_DISTANCE = 12  # @param {type:"slider", min:3, max:32, step:1}
 SIMULATION_DISTANCE = 10  # @param {type:"slider", min:3, max:32, step:1}
 ENTITY_BROADCAST_RANGE_PCT = 100  # @param {type:"slider", min:10, max:500, step:5}
@@ -111,18 +111,23 @@ GITHUB_GIST_TOKEN = ""  # @param {type:"string"}
 APP_MASTER_PIN = ""  # @param {type:"string"}
 POPOUT_MODE = "Auto (Cloudflare Zen-Safe -> Colab Fallback)"  # @param ["Auto (Cloudflare Zen-Safe -> Colab Fallback)", "Cloudflare Window (Zen-Safe + Token Locked)", "Colab Private Proxy", "Off (Colab Only)"]
 AUTO_START_IF_OFFLINE = True  # @param {type:"boolean"}
-AUTO_BACKUP_MINUTES = 15  # @param {type:"slider", min:0, max:60, step:5}
-MAX_ROLLING_SNAPSHOTS = 2  # @param {type:"slider", min:1, max:8, step:1}
+FAST_BACKUP_MINUTES = 5  # @param {type:"slider", min:1, max:30, step:1}
+HOURLY_BACKUP_MINUTES = 60  # @param {type:"slider", min:15, max:180, step:15}
+AUTO_BACKUP_MINUTES = FAST_BACKUP_MINUTES
+MAX_ROLLING_SNAPSHOTS = 2  # @param {type:"slider", min:2, max:8, step:1}
 AUTO_STOP_BEFORE_HOURS = 11.0  # @param {type:"number"}
 UI_REFRESH_SECONDS = 5  # @param {type:"slider", min:2, max:30, step:1}
 CONSOLE_LINES = 300  # @param {type:"slider", min:50, max:1000, step:50}
 ALSO_STOP_PLAYIT_ON_SHUTDOWN = True  # @param {type:"boolean"}
 
 # @markdown ---
-# @markdown ### 10. Discord Webhook Alerts (loaded from Colab Secret `DISCORD_WEBHOOK_URL`)
+# @markdown ### 10. Discord Webhook Alerts & Permanent Chat Archive (loaded from Colab Secrets)
 DISCORD_WEBHOOK_URL = ""  # @param {type:"string"}
 DISCORD_NOTIFY_JOIN_LEAVE = True  # @param {type:"boolean"}
 DISCORD_NOTIFY_BACKUPS = False  # @param {type:"boolean"}
+DISCORD_CHAT_ARCHIVE_WEBHOOK_URL = ""  # @param {type:"string"}
+DISCORD_CHAT_ARCHIVE_CHANNEL_ID = ""  # @param {type:"string"}
+DISCORD_CHAT_ARCHIVE_INCLUDE_PRESENCE = True  # @param {type:"boolean"}
 
 # @markdown ---
 # @markdown ### 11. Discord Group Chat Bot (loaded from Colab Secret `DISCORD_BOT_TOKEN`)
@@ -211,6 +216,8 @@ _get_master_pin = lambda: _get_secret_or_param(APP_MASTER_PIN, "APP_MASTER_PIN")
 _get_bot_sync_secret = lambda: _get_secret_or_param("", "MC_BOT_SYNC_SECRET") or _get_secret_or_param("", "BOT_SYNC_SECRET")
 _get_site_url_secret = lambda: (_get_secret_or_param("", "MC_SITE_URL") or str(WEB_APP_URL or "").strip() or "https://mc-remote-2.aminecraftserver.workers.dev").rstrip("/")
 _get_discord_webhook = lambda: _get_secret_or_param(DISCORD_WEBHOOK_URL, "DISCORD_WEBHOOK_URL")
+_get_chat_archive_webhook = lambda: _get_secret_or_param(DISCORD_CHAT_ARCHIVE_WEBHOOK_URL, "DISCORD_CHAT_ARCHIVE_WEBHOOK_URL")
+_get_chat_archive_channel_id = lambda: _get_secret_or_param(DISCORD_CHAT_ARCHIVE_CHANNEL_ID, "DISCORD_CHAT_ARCHIVE_CHANNEL_ID")
 _get_discord_bot_token = lambda: _get_secret_or_param(DISCORD_BOT_TOKEN, "DISCORD_BOT_TOKEN")
 _get_discord_allowed_raw = lambda: _get_secret_or_param(DISCORD_ALLOWED_USER_IDS, "DISCORD_ALLOWED_USER_IDS")
 _EXPECTED_COLAB_SECRETS = (
@@ -642,14 +649,16 @@ else:
 action_lock, data_lock, tunnel_lock = threading.Lock(), threading.Lock(), threading.Lock()
 hist_tps, hist_cpu, hist_ram = collections.deque(maxlen=60), collections.deque(maxlen=60), collections.deque(maxlen=60)
 _cache = {"t_slow": 0.0, "world_mb": 0.0, "mods": [], "snap_cnt": 0, "snap_mb": 0.0, "snap_latest": "None",
+          "fast_bk_latest": "None", "hourly_bk_latest": "None",
           "t_playit": 0.0, "p_st": "Offline", "p_tun": "—", "t_hist": 0.0}
 
 state = {
     "exit_loop": False, "shutdown_at": None, "shutdown_expected": False, "was_up": is_up("mc"),
     "rules_applied": False, "start_t": time.monotonic(), "last_bk_t": time.monotonic(),
+    "last_fast_bk_t": time.monotonic(), "last_hourly_bk_t": time.monotonic(),
     "last_real_player_t": time.monotonic(), "last_boot_chk_t": 0.0, "last_cf_chk_t": time.monotonic(),
     "empty_autostop_min": 40 if IDLE_POWER_MODE.startswith("Auto-Stop") else 0,
-    "auto_backup": AUTO_BACKUP_MINUTES > 0, "newest_top": False,
+    "auto_backup": FAST_BACKUP_MINUTES > 0 or HOURLY_BACKUP_MINUTES > 0, "newest_top": False,
     "last_tps": None, "last_mspt": None, "discord_log_pos": 0, "last_discord_chk_t": 0.0,
     "status_msg": "Control Center active.", "status_col": "#2dd4bf",
     "popout_base": "", "popout_url": "", "popout_note": "",
@@ -663,6 +672,10 @@ _init_disc = (_read_json(LAUNCH_CFG, {}) or {}).get("discord") or {}
 state["discord_notify_join_leave"] = bool(_init_disc.get("join_leave", DISCORD_NOTIFY_JOIN_LEAVE))
 state["discord_notify_backups"] = bool(_init_disc.get("backups", DISCORD_NOTIFY_BACKUPS))
 state["discord_notify_lifecycle"] = bool(_init_disc.get("lifecycle", True))
+state["chat_archive_enabled"] = bool(_init_disc.get("chat_archive_enabled", True))
+state["chat_archive_channel_id"] = str(_init_disc.get("chat_archive_channel_id") or "").strip()
+state["chat_archive_webhook_url"] = str(_init_disc.get("chat_archive_webhook_url") or "").strip()
+state["chat_archive_include_presence"] = bool(_init_disc.get("chat_archive_include_presence", DISCORD_CHAT_ARCHIVE_INCLUDE_PRESENCE))
 if state["was_up"] and os.path.exists(LATEST_LOG):
     state["discord_log_pos"] = os.path.getsize(LATEST_LOG)
     with open(LATEST_LOG, "rb") as _lf:
@@ -765,21 +778,56 @@ def _create_temp_world_archive(lvl):
             except OSError: pass
     return tmp_arc
 
-def _commit_snapshot(tmp_arc, lvl, is_pre_restore=False):
-    if not tmp_arc or not os.path.exists(tmp_arc): return
+def _snapshot_tier_from_name(fn):
+    low = str(fn or "").lower()
+    if low.startswith("pre_restore_"): return "pre_restore"
+    if low.startswith("hourly_"): return "hourly"
+    if low.startswith("fast_"): return "fast"
+    return "legacy"
+
+def _snapshot_tier_label(tier):
+    if tier == "fast": return f"Fast ({int(FAST_BACKUP_MINUTES)}m)"
+    if tier == "hourly": return f"Hourly ({int(HOURLY_BACKUP_MINUTES)}m)"
+    if tier == "pre_restore": return "Pre-Restore"
+    return "Snapshot"
+
+def _commit_snapshot(tmp_arc, lvl, is_pre_restore=False, tier="fast"):
+    if not tmp_arc or not os.path.exists(tmp_arc): return None
     target_dir = PRE_RESTORE_DIR if is_pre_restore else SNAPSHOT_DIR
-    keep = 2 if is_pre_restore else max(1, int(MAX_ROLLING_SNAPSHOTS))
     os.makedirs(target_dir, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-    pfx = "pre_restore_" if is_pre_restore else ""
-    dest_tmp, dest_fin = f"{target_dir}/{pfx}{lvl}_{stamp}.tar.gz.tmp", f"{target_dir}/{pfx}{lvl}_{stamp}.tar.gz"
+    norm_tier = "pre_restore" if is_pre_restore else ("hourly" if tier == "hourly" else "fast")
+    pfx = "pre_restore_" if is_pre_restore else f"{norm_tier}_"
+    dest_tmp = f"{target_dir}/{pfx}{lvl}_{stamp}.tar.gz.tmp"
+    dest_fin = f"{target_dir}/{pfx}{lvl}_{stamp}.tar.gz"
     shutil.move(tmp_arc, dest_tmp); os.replace(dest_tmp, dest_fin)
-    snaps = sorted([f for f in os.listdir(target_dir) if f.endswith(".tar.gz")], key=lambda fn: os.path.getmtime(f"{target_dir}/{fn}"))
-    while len(snaps) > keep:
-        oldest = snaps.pop(0)
-        try: os.remove(f"{target_dir}/{oldest}")
-        except OSError: pass
+    if is_pre_restore:
+        snaps = sorted([f for f in os.listdir(target_dir) if f.endswith(".tar.gz")], key=lambda fn: os.path.getmtime(f"{target_dir}/{fn}"))
+        while len(snaps) > 2:
+            oldest = snaps.pop(0)
+            try: os.remove(f"{target_dir}/{oldest}")
+            except OSError: pass
+    else:
+        # Keep exactly 1 latest snapshot per tier (fast = 5m disconnect safety, hourly = 1h grief catch)
+        same_tier = sorted(
+            [f for f in os.listdir(target_dir) if f.endswith(".tar.gz") and _snapshot_tier_from_name(f) == norm_tier],
+            key=lambda fn: os.path.getmtime(f"{target_dir}/{fn}"),
+        )
+        while len(same_tier) > 1:
+            oldest = same_tier.pop(0)
+            try: os.remove(f"{target_dir}/{oldest}")
+            except OSError: pass
+        # Clean up extra legacy un-tiered files so Drive holds cleanly 2 active snapshots
+        extra_keep = max(2, int(MAX_ROLLING_SNAPSHOTS))
+        all_snaps = sorted([f for f in os.listdir(target_dir) if f.endswith(".tar.gz")], key=lambda fn: os.path.getmtime(f"{target_dir}/{fn}"))
+        while len(all_snaps) > extra_keep:
+            cand = next((f for f in all_snaps if _snapshot_tier_from_name(f) == "legacy"), None)
+            if not cand: break
+            all_snaps.remove(cand)
+            try: os.remove(f"{target_dir}/{cand}")
+            except OSError: pass
     _cache["t_slow"] = 0.0
+    return os.path.basename(dest_fin)
 
 def sync_configs_to_drive():
     if not os.path.ismount("/content/drive"): return
@@ -789,7 +837,7 @@ def sync_configs_to_drive():
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(fp, dst)
 
-def sync_drive(mode):
+def sync_drive(mode, update_fast=True, update_hourly=False):
     if not os.path.ismount("/content/drive") or not os.path.exists(FABRIC_JAR):
         raise RuntimeError("Safety block: Drive unmounted or fabric-server.jar missing.")
     _run_rsync(["rsync", "-a", "--delete", "--exclude=playit.toml", "--exclude=playit_secret.txt",
@@ -797,7 +845,10 @@ def sync_drive(mode):
                 f"{WORK_DIR}/", f"{DRIVE_DIR}/"])
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     for p in (SYNC_META, f"{DRIVE_DIR}/.last_sync_meta.json"): _write_json(p, {"timestamp": ts, "mode": mode})
-    state["last_bk_t"] = time.monotonic()
+    now_m = time.monotonic()
+    state["last_bk_t"] = now_m
+    if update_fast: state["last_fast_bk_t"] = now_m
+    if update_hourly: state["last_hourly_bk_t"] = now_m
     return ts
 
 def _flush_world_save_locked(wait_iters=12, step_sec=0.35):
@@ -811,22 +862,37 @@ def _flush_world_save_locked(wait_iters=12, step_sec=0.35):
                 if b"Saved the game" in lf.read(): return True
     return False
 
-def live_backup(mode="live_backup"):
+def live_backup(mode="live_backup", tier="fast"):
     with action_lock:
         lvl = read_props().get("level-name", "world") or "world"
         was_up, off, tmp_arc = is_up("mc"), False, None
+        eff_tier = "hourly" if tier == "hourly" else "fast"
         try:
             if was_up:
                 send_cmd("save-off"); off = True; time.sleep(1)
                 _flush_world_save_locked(16, 0.5)
             tmp_arc = _create_temp_world_archive(lvl)
-            ts = sync_drive(mode)
+            ts = sync_drive(mode, update_fast=True, update_hourly=(eff_tier == "hourly"))
         finally:
             if off and is_up("mc"): send_cmd("save-on")
-        _commit_snapshot(tmp_arc, lvl, is_pre_restore=False)
+        saved_fn = _commit_snapshot(tmp_arc, lvl, is_pre_restore=False, tier=eff_tier)
+        # Ensure an hourly anchor exists immediately on first manual/fast backup
+        has_hourly = os.path.isdir(SNAPSHOT_DIR) and any(_snapshot_tier_from_name(f) == "hourly" and f.endswith(".tar.gz") for f in os.listdir(SNAPSHOT_DIR))
+        if eff_tier == "fast" and not has_hourly and saved_fn:
+            src_fp = os.path.join(SNAPSHOT_DIR, saved_fn)
+            if os.path.isfile(src_fp):
+                stamp_h = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+                dst_h = os.path.join(SNAPSHOT_DIR, f"hourly_{lvl}_{stamp_h}.tar.gz")
+                try:
+                    shutil.copy2(src_fp, dst_h)
+                    state["last_hourly_bk_t"] = time.monotonic()
+                    _cache["t_slow"] = 0.0
+                except OSError:
+                    pass
         cnt = len([f for f in os.listdir(SNAPSHOT_DIR) if f.endswith(".tar.gz")]) if os.path.isdir(SNAPSHOT_DIR) else 0
-        send_discord("💾 World Backup Synced", f"Mode: `{mode}`\nSnapshots: **{cnt}/{MAX_ROLLING_SNAPSHOTS}** at `{ts}`", 0x10B981, category="backups")
-        return f"Backup + snapshot ({cnt}/{MAX_ROLLING_SNAPSHOTS}) synced at {ts}."
+        tier_lbl = _snapshot_tier_label(eff_tier)
+        send_discord(f"💾 {tier_lbl} Snapshot Synced", f"Mode: `{mode}`\nFile: `{saved_fn or 'saved'}`\nSlots: **{cnt}/2** (Fast {FAST_BACKUP_MINUTES}m + Hourly {HOURLY_BACKUP_MINUTES}m) at `{ts}`", 0x10B981, category="backups")
+        return f"{tier_lbl} backup synced ({cnt}/2 slots) at {ts}."
 
 def start_srv():
     with action_lock:
@@ -926,6 +992,10 @@ def collect_state(role="admin", log_limit=None):
             _cache["snap_cnt"] = len(snaps)
             _cache["snap_mb"] = round(sum(os.path.getsize(f"{SNAPSHOT_DIR}/{fn}") for fn in snaps) / 1048576, 1)
             _cache["snap_latest"] = datetime.datetime.fromtimestamp(os.path.getmtime(f"{SNAPSHOT_DIR}/{snaps[-1]}")).strftime("%H:%M") if snaps else "None"
+            fast_list = [f for f in snaps if _snapshot_tier_from_name(f) == "fast"]
+            hourly_list = [f for f in snaps if _snapshot_tier_from_name(f) == "hourly"]
+            _cache["fast_bk_latest"] = datetime.datetime.fromtimestamp(os.path.getmtime(f"{SNAPSHOT_DIR}/{fast_list[-1]}")).strftime("%H:%M") if fast_list else "None"
+            _cache["hourly_bk_latest"] = datetime.datetime.fromtimestamp(os.path.getmtime(f"{SNAPSHOT_DIR}/{hourly_list[-1]}")).strftime("%H:%M") if hourly_list else "None"
 
         if now - _cache["t_playit"] > 10.0:
             _cache["t_playit"] = now
@@ -1007,7 +1077,9 @@ def collect_state(role="admin", log_limit=None):
         else:
             log_lines, err_c, warn_c, info_c, tot_c = ["(Server offline — click ▶ Start to boot)"], 0, 0, 0, 0
 
-        next_bk = f"{max(0, int(AUTO_BACKUP_MINUTES - (now - state['last_bk_t'])/60))}m" if (state["auto_backup"] and AUTO_BACKUP_MINUTES > 0 and mc_up) else ("Paused" if not state["auto_backup"] else "Off")
+        next_fast_bk = f"{max(0, int(FAST_BACKUP_MINUTES - (now - state.get('last_fast_bk_t', state['last_bk_t']))/60))}m" if (state["auto_backup"] and FAST_BACKUP_MINUTES > 0 and mc_up) else ("Paused" if not state["auto_backup"] else "Off")
+        next_hourly_bk = f"{max(0, int(HOURLY_BACKUP_MINUTES - (now - state.get('last_hourly_bk_t', state['last_bk_t']))/60))}m" if (state["auto_backup"] and HOURLY_BACKUP_MINUTES > 0 and mc_up) else ("Paused" if not state["auto_backup"] else "Off")
+        next_bk = next_fast_bk
         rem_stop = f"{max(0.0, float(AUTO_STOP_BEFORE_HOURS) - (now - state['start_t'])/3600):.1f}h" if AUTO_STOP_BEFORE_HOURS > 0 else "Off"
         pause_cfg = props.get("pause-when-empty-seconds", "60")
         if state["empty_autostop_min"] > 0:
@@ -1032,13 +1104,16 @@ def collect_state(role="admin", log_limit=None):
             "heap": j_heap, "uptime": j_up, "ssd_free": ssd_free,
             "world_mb": _cache["world_mb"], "snap_cnt": _cache["snap_cnt"], "snap_mb": _cache["snap_mb"],
             "max_snaps": int(MAX_ROLLING_SNAPSHOTS), "snap_latest": _cache["snap_latest"], "last_sync": last_sync,
+            "fast_backup_min": int(FAST_BACKUP_MINUTES), "hourly_backup_min": int(HOURLY_BACKUP_MINUTES),
+            "next_fast_bk": next_fast_bk, "next_hourly_bk": next_hourly_bk,
+            "fast_bk_latest": _cache.get("fast_bk_latest", "None"), "hourly_bk_latest": _cache.get("hourly_bk_latest", "None"),
             "next_bk": next_bk, "rem_stop": rem_stop, "idle_label": idle_lbl,
             "playit_state": _cache["p_st"], "tunnels": _cache["p_tun"],
             "bedrock_state": b_state, "transport": tr_st, "mods_cnt": len(_cache["mods"]), "mods": _cache["mods"],
             "hist": {"tps": list(hist_tps), "cpu": list(hist_cpu), "ram": list(hist_ram)},
             "auto_backup": state["auto_backup"], "newest_top": state["newest_top"],
             "status_msg": state["status_msg"], "status_col": state["status_col"],
-            "api_version": 10,
+            "api_version": 11,
             "role": role,
             "viewer_url": (f"{state['popout_base']}/?k={urllib.parse.quote(viewer_token)}" if (role == "admin" and state.get("popout_base")) else ""),
             "logs": {"lines": log_lines, "total": tot_c, "err": err_c, "warn": warn_c, "info": info_c},
@@ -1064,18 +1139,24 @@ def run_action_name(act, cmd=""):
                 if _flush_world_save_locked(12, 0.35):
                     return "World flushed to SSD (save-all flush complete).", "#34d399"
             return "Sent save-all flush to server console.", "#34d399"
-        elif act == "backup": return live_backup("manual_backup"), "#34d399"
+        elif act == "backup": return live_backup("manual_backup", tier="fast"), "#34d399"
+        elif act == "backup_hourly": return live_backup("manual_hourly_backup", tier="hourly"), "#34d399"
         elif act == "stop_sync": return stop_srv(True, "manual_stop_sync"), "#34d399"
         elif act == "playit": start_playit("Reconnect Tunnel (Reset Connection / IP)"); time.sleep(4); _cache["t_playit"] = 0.0; return "Playit reconnected.", "#60a5fa"
         elif act == "toggle_ab":
             state["auto_backup"] = not state["auto_backup"]
-            return f"15m Auto-Backup {'enabled' if state['auto_backup'] else 'paused'}.", "#34d399" if state["auto_backup"] else "#fbbf24"
+            return f"5m + 1h Auto-Backup {'enabled' if state['auto_backup'] else 'paused'}.", "#34d399" if state["auto_backup"] else "#fbbf24"
         elif act == "toggle_rev":
             state["newest_top"] = not state["newest_top"]
             return f"Log order: {'Newest on Top' if state['newest_top'] else 'Chronological'}.", "#8b7eff"
         elif act == "discord_test":
             send_discord("🔔 Test Alert", "MC 26.3 Server Panel webhook connection verified!", 0x0F766E, wait=True, category=None)
             return "Discord test alert delivered! Check your Discord channel.", "#34d399"
+        elif act == "chat_archive_test":
+            ok = send_chat_archive("Server", "Chat archive channel connected! Every in-game message will be saved here.", kind="system", wait=True)
+            if not ok:
+                raise RuntimeError("No chat archive channel ID or webhook URL is configured yet.")
+            return "Chat archive test message delivered!", "#34d399"
         elif act == "spark_report":
             rep = api_spark_report(trigger_live=True)
             tps_v = rep.get("tps_1m") or rep.get("tps_5s") or "--"
@@ -3520,10 +3601,13 @@ def start_discord_bot():
             if self.selected not in [s["name"] for s in self.snaps]:
                 self.selected = self.snaps[0]["name"] if self.snaps else ""
             lines = [
-                f"{'▶ ' if s['name'] == self.selected else '• '} `{s['name']}` — **{s['size_mb']} MB** ({s['time']})"
+                f"{'▶ ' if s['name'] == self.selected else '• '} **[{s.get('tier_label') or 'Snapshot'}]** `{s['name']}` — **{s['size_mb']} MB** ({s['time']})"
                 for s in self.snaps[:10]
             ] or ["*No rolling snapshots saved yet.*"]
-            desc = f"**Rolling Slots:** `{len(self.snaps)}/{MAX_ROLLING_SNAPSHOTS}`\n\n" + "\n".join(lines)
+            desc = (
+                f"**Dual-Tier Slots:** `{len(self.snaps)}/2` (⚡ Fast `{FAST_BACKUP_MINUTES}m` disconnect safety · 🕐 Hourly `{HOURLY_BACKUP_MINUTES}m` grief catch)\n\n"
+                + "\n".join(lines)
+            )
             desc += "\n\n*Downloads `<= 9.5 MB` upload directly to Discord; larger archives send a private Cloudflare link.*"
             if self.pending_restore:
                 desc += f"\n\n⚠️ **Confirm Restore:** stops MC, saves an emergency backup, and restores `{self.pending_restore}`."
@@ -3609,11 +3693,15 @@ def start_discord_bot():
             pairs = [(lbl.split(":")[0], bool(cfg.get(k))) for k, lbl, _ in DISCORD_SETTING_TOGGLES]
             rules_txt = " · ".join(f"{'✅' if v else '❌'} {n}" for n, v in pairs[:8])
             alerts_txt = " · ".join(f"{'✅' if v else '❌'} {n}" for n, v in pairs[8:])
+            ca_cfg = _get_chat_archive_cfg()
+            ca_target = f"<#{ca_cfg['channel_id']}>" if ca_cfg["channel_id"] else ("Dedicated Webhook" if ca_cfg["webhook_url"] else "Not set (`/chatarchive`)")
+            ca_status = f"{'✅ ON' if ca_cfg['enabled'] else '❌ OFF'} · Target: {ca_target} · Presence: {'ON' if ca_cfg['include_presence'] else 'OFF'}"
             fields = [
                 {"name": "Server Core", "value": f"Mode: `{cfg.get('gamemode')}` (`{cfg.get('difficulty')}`) · Max: `{cfg.get('max_players')}` · View/Sim: `{cfg.get('view_distance')}/{cfg.get('sim_distance')}`\nMOTD: `{cfg.get('motd')}`", "inline": False},
                 {"name": "Gamerules & Flags", "value": rules_txt[:1024], "inline": False},
                 {"name": f"Discord Webhook ({cfg.get('discord_source', 'none')})", "value": alerts_txt[:1024], "inline": False},
-                {"name": "Schedules", "value": f"Restart: `{sched.get('auto_restart_hours', 0)}h` · Warning: `{sched.get('stop_warning_min', 5)}m` · Weather Clear: `{sched.get('weather_clear_min', 0)}m` · Broadcast: `{sched.get('announce_min', 0)}m`", "inline": False},
+                {"name": "Permanent Chat Archive", "value": ca_status[:1024], "inline": False},
+                {"name": "Schedules & Snapshots", "value": f"Fast Snap: `{FAST_BACKUP_MINUTES}m` · Hourly Anchor: `{HOURLY_BACKUP_MINUTES}m` · Restart: `{sched.get('auto_restart_hours', 0)}h` · Warning: `{sched.get('stop_warning_min', 5)}m`", "inline": False},
             ]
             emb = _make_embed(title="Config & Schedules", description=note or None, fields=fields, color=0x0D9488)
             self._rebuild()
@@ -4238,6 +4326,7 @@ def start_discord_bot():
                     "`/ledger` — Audit log, CSV download & rollback\n"
                     "`/backups` — Snapshots, direct download & restore\n"
                     "`/config` — Gamerules, alerts, MOTD/difficulty & schedules\n"
+                    "`/chatarchive [channel]` — Set permanent in-game chat archive channel\n"
                     "`/mods [query]` — Toggle, search/install & remove mods"
                 ), "inline": False},
             ]
@@ -4245,6 +4334,57 @@ def start_discord_bot():
                 embed=_make_embed(title=f"MC 26.3 Bot Commands ({role_lbl})", color=0x0D9488, fields=fields),
                 ephemeral=True,
             )
+
+        # 17. /chatarchive [channel] [enabled] [include_presence] [test]
+        @_everywhere
+        @bot.tree.command(name="chatarchive", description="Set or toggle the permanent Discord chat archive channel (admin)")
+        @app_commands.describe(
+            channel="Discord channel where every in-game chat message is permanently archived",
+            enabled="Enable or pause chat archiving",
+            include_presence="Also archive player join & leave lines",
+            test="Send a test archive message right now",
+        )
+        async def _cmd_chatarchive(
+            interaction: discord.Interaction,
+            channel: discord.TextChannel = None,
+            enabled: bool = None,
+            include_presence: bool = None,
+            test: bool = False,
+        ):
+            if not _is_admin(interaction.user.id):
+                await _deny_admin(interaction, "configure chat archive channel")
+                return
+            await _safe_defer(interaction, ephemeral=True)
+            patch = {}
+            if channel is not None:
+                patch["chat_archive_channel_id"] = str(channel.id)
+                patch["chat_archive_enabled"] = True if enabled is None else bool(enabled)
+            elif enabled is not None:
+                patch["chat_archive_enabled"] = bool(enabled)
+            if include_presence is not None:
+                patch["chat_archive_include_presence"] = bool(include_presence)
+            if patch:
+                _write_json(LAUNCH_CFG, _save_discord_alerts_to_launch_cfg(patch), indent=2)
+                try: sync_configs_to_drive()
+                except Exception: pass
+            cfg_now = _get_chat_archive_cfg()
+            note = ""
+            if test:
+                ok = await asyncio.to_thread(send_chat_archive, "Server", "Chat archive test message — every in-game chat will be saved here.", "system", True)
+                note = "\n\n✅ Test message sent!" if ok else "\n\n⚠️ Could not deliver test message — pick a channel or configure a webhook URL."
+            target_txt = f"<#{cfg_now['channel_id']}>" if cfg_now["channel_id"] else ("Dedicated Webhook URL" if cfg_now["webhook_url"] else "Not configured yet")
+            emb = _make_embed(
+                title="Permanent Chat Archive",
+                description=(
+                    f"**Status:** {'✅ Enabled' if cfg_now['enabled'] else '⏸ Paused'}\n"
+                    f"**Archive Channel:** {target_txt}\n"
+                    f"**Include Joins/Leaves:** {'Yes' if cfg_now['include_presence'] else 'No'}\n\n"
+                    "*Every in-game chat message & `/say` broadcast is archived in chronological order.*"
+                    + note
+                ),
+                color=0x0EA5E9 if cfg_now["enabled"] else 0xF59E0B,
+            )
+            await interaction.followup.send(embed=emb, ephemeral=True)
 
         try:
             loop.run_until_complete(bot.start(tok))
@@ -4268,6 +4408,22 @@ def _get_discord_alerts():
         "lifecycle": bool(state.get("discord_notify_lifecycle", True)),
     }
 
+def _get_chat_archive_cfg():
+    ch_id = str(state.get("chat_archive_channel_id") or "").strip() or _get_chat_archive_channel_id()
+    wh_url = str(state.get("chat_archive_webhook_url") or "").strip() or _get_chat_archive_webhook()
+    return {
+        "enabled": bool(state.get("chat_archive_enabled", True)),
+        "channel_id": ch_id,
+        "webhook_url": wh_url,
+        "include_presence": bool(state.get("chat_archive_include_presence", DISCORD_CHAT_ARCHIVE_INCLUDE_PRESENCE)),
+    }
+
+def _mask_webhook_url(raw):
+    s = str(raw or "").strip()
+    if not s: return ""
+    if len(s) <= 28: return "configured"
+    return s[:36] + "…" + s[-6:]
+
 def _save_discord_alerts_to_launch_cfg(req, lc=None):
     cfg = lc if isinstance(lc, dict) else _read_json(LAUNCH_CFG, {})
     d = _get_discord_alerts()
@@ -4280,8 +4436,146 @@ def _save_discord_alerts_to_launch_cfg(req, lc=None):
             val = bool(req[req_key])
             d[key] = val
             state[st_key] = val
+    for cfg_key in ("chat_archive_enabled", "chat_archive_include_presence"):
+        if cfg_key in req:
+            val = bool(req[cfg_key])
+            d[cfg_key] = val
+            state[cfg_key] = val
+        else:
+            d[cfg_key] = bool(state.get(cfg_key, True))
+    if "chat_archive_channel_id" in req:
+        ch_clean = re.sub(r"[^0-9]", "", str(req.get("chat_archive_channel_id") or ""))[:24]
+        d["chat_archive_channel_id"] = ch_clean
+        state["chat_archive_channel_id"] = ch_clean
+    else:
+        d["chat_archive_channel_id"] = str(state.get("chat_archive_channel_id") or "")
+    if "chat_archive_webhook_url" in req:
+        raw_wh = str(req.get("chat_archive_webhook_url") or "").strip()
+        if raw_wh == "":
+            d["chat_archive_webhook_url"] = ""
+            state["chat_archive_webhook_url"] = ""
+        elif "…" not in raw_wh and raw_wh.startswith("http"):
+            valid_wh = _validate_discord_url(raw_wh)
+            d["chat_archive_webhook_url"] = valid_wh
+            state["chat_archive_webhook_url"] = valid_wh
+    else:
+        d["chat_archive_webhook_url"] = str(state.get("chat_archive_webhook_url") or "")
     cfg["discord"] = d
     return cfg
+
+_discord_chat_q = None
+_discord_chat_lock = threading.Lock()
+
+def _parse_chat_archive_line(cln):
+    s = str(cln or "").strip()
+    if not s or "Panel/INFO" in s: return None
+    ts_m = re.match(r"^\[(\d{2}:\d{2}:\d{2})\]", s)
+    ts_lbl = ts_m.group(1) if ts_m else datetime.datetime.now().strftime("%H:%M:%S")
+    body = re.sub(r"^\[\d{2}:\d{2}:\d{2}\]\s+\[[^\]]+\]:?\s*", "", s)
+    body = re.sub(r"^\[(?:CHAT|Not Secure)\]\s*", "", body, flags=re.I).strip()
+    m_pl = re.match(r"^<([A-Za-z0-9_.]{1,32})>\s+([\s\S]+)$", body)
+    if m_pl:
+        sender, txt = m_pl.group(1), m_pl.group(2).strip()
+        if txt and sender.lower() != "playitprobe":
+            return {"kind": "chat", "sender": sender, "text": txt, "ts": ts_lbl}
+    m_sv = re.match(r"^\[(?:Server|Rcon)\]\s+([\s\S]+)$", body, flags=re.I)
+    if m_sv:
+        txt = m_sv.group(1).strip()
+        if txt:
+            return {"kind": "server", "sender": "Server", "text": txt, "ts": ts_lbl}
+    return None
+
+def _send_via_bot_channel(channel_id_str, content, wait=False):
+    bot = _discord_bot_ref.get("bot")
+    loop = _discord_bot_ref.get("loop")
+    if not bot or not loop or not _discord_bot_ref.get("ready") or not str(channel_id_str).isdigit():
+        return False
+    cid = int(channel_id_str)
+    async def _post():
+        ch = bot.get_channel(cid) or await bot.fetch_channel(cid)
+        await ch.send(content=content[:1950])
+        return True
+    try:
+        fut = asyncio.run_coroutine_threadsafe(_post(), loop)
+        if wait:
+            return bool(fut.result(timeout=10))
+        return True
+    except Exception:
+        return False
+
+def _deliver_chat_archive_item(item):
+    cfg = _get_chat_archive_cfg()
+    sender = str(item.get("sender") or "Server")[:80]
+    text = str(item.get("text") or "").strip()[:1800]
+    kind = item.get("kind", "chat")
+    ts_lbl = item.get("ts") or datetime.datetime.now().strftime("%H:%M:%S")
+    if not text: return False
+    if kind == "presence":
+        bot_line = f"`[{ts_lbl}]` *{text}*"
+        wh_payload = {"username": "MC 26.3 Archive", "content": bot_line[:1950]}
+    elif kind == "server":
+        bot_line = f"`[{ts_lbl}]` **[Server]** {text}"
+        wh_payload = {"username": "Server Broadcast", "content": f"`[{ts_lbl}]` {text}"[:1950]}
+    elif kind == "system":
+        bot_line = f"`[{ts_lbl}]` ℹ️ {text}"
+        wh_payload = {"username": "MC 26.3 Archive", "content": bot_line[:1950]}
+    else:
+        bedrock = sender.startswith(".")
+        badge = " `PE`" if bedrock else ""
+        bot_line = f"`[{ts_lbl}]` **{sender}**{badge}: {text}"
+        wh_payload = {
+            "username": f"{sender}{' (PE)' if bedrock else ''}"[:80],
+            "content": f"`[{ts_lbl}]` {text}"[:1950],
+        }
+        if not bedrock and re.match(r"^[A-Za-z0-9_]{3,16}$", sender):
+            wh_payload["avatar_url"] = f"https://mc-heads.net/avatar/{urllib.parse.quote(sender)}/64"
+    wh_url = cfg["webhook_url"]
+    if wh_url:
+        clean_wh = _validate_discord_url(wh_url)
+        res = _post_discord_webhook_with_retry(clean_wh, wh_payload, timeout=8)
+        return res.status_code < 400
+    ch_id = cfg["channel_id"]
+    if ch_id:
+        return _send_via_bot_channel(ch_id, bot_line, wait=True)
+    return False
+
+def _ensure_discord_chat_worker():
+    global _discord_chat_q
+    with _discord_chat_lock:
+        if _discord_chat_q is not None:
+            return _discord_chat_q
+        import queue
+        q = queue.Queue(maxsize=512)
+        _discord_chat_q = q
+        def _worker():
+            while True:
+                item = q.get()
+                try:
+                    _deliver_chat_archive_item(item)
+                    time.sleep(0.35)
+                except Exception:
+                    pass
+                finally:
+                    q.task_done()
+        threading.Thread(target=_worker, daemon=True, name="discord-chat-archive").start()
+        return q
+
+def send_chat_archive(sender, text, kind="chat", ts=None, wait=False):
+    cfg = _get_chat_archive_cfg()
+    if not wait and not cfg["enabled"]:
+        return False
+    if not (cfg["webhook_url"] or cfg["channel_id"]):
+        return False
+    item = {"sender": sender, "text": text, "kind": kind, "ts": ts}
+    if wait:
+        try: return bool(_deliver_chat_archive_item(item))
+        except Exception: return False
+    try:
+        q = _ensure_discord_chat_worker()
+        q.put_nowait(item)
+        return True
+    except Exception:
+        return False
 
 def _post_discord_webhook_with_retry(clean_url, payload, timeout=8):
     for attempt in range(2):
@@ -4754,6 +5048,13 @@ def api_get_settings():
         "discord_notify_join_leave": _get_discord_alerts()["join_leave"],
         "discord_notify_backups": _get_discord_alerts()["backups"],
         "discord_notify_lifecycle": _get_discord_alerts()["lifecycle"],
+        "chat_archive_enabled": _get_chat_archive_cfg()["enabled"],
+        "chat_archive_channel_id": _get_chat_archive_cfg()["channel_id"],
+        "chat_archive_webhook_configured": bool(_get_chat_archive_cfg()["webhook_url"]),
+        "chat_archive_webhook_masked": _mask_webhook_url(_get_chat_archive_cfg()["webhook_url"]),
+        "chat_archive_include_presence": _get_chat_archive_cfg()["include_presence"],
+        "fast_backup_min": int(FAST_BACKUP_MINUTES),
+        "hourly_backup_min": int(HOURLY_BACKUP_MINUTES),
     }
 
 def api_save_settings(req):
@@ -7624,7 +7925,14 @@ def api_get_snapshots():
     if os.path.isdir(SNAPSHOT_DIR):
         for fn in sorted([f for f in os.listdir(SNAPSHOT_DIR) if f.endswith(".tar.gz")], key=lambda x: os.path.getmtime(f"{SNAPSHOT_DIR}/{x}"), reverse=True):
             fp = f"{SNAPSHOT_DIR}/{fn}"
-            snaps.append({"name": fn, "time": datetime.datetime.fromtimestamp(os.path.getmtime(fp)).strftime("%Y-%m-%d %H:%M"), "size_mb": round(os.path.getsize(fp)/1048576, 1)})
+            tier = _snapshot_tier_from_name(fn)
+            snaps.append({
+                "name": fn,
+                "time": datetime.datetime.fromtimestamp(os.path.getmtime(fp)).strftime("%Y-%m-%d %H:%M"),
+                "size_mb": round(os.path.getsize(fp)/1048576, 1),
+                "tier": tier,
+                "tier_label": _snapshot_tier_label(tier),
+            })
     return {"snapshots": snaps}
 
 def api_get_snapshot_path(name):
@@ -8509,25 +8817,38 @@ try:
                             trigger_site_sync(force=False, announce=True)
                     threading.Thread(target=_bg_tunnel, daemon=True).start()
 
-            if mc_now and state["rules_applied"] and (now - state["last_discord_chk_t"]) >= 3.0:
+            if mc_now and state["rules_applied"] and (now - state["last_discord_chk_t"]) >= 2.0:
                 state["last_discord_chk_t"] = now
                 if os.path.exists(LATEST_LOG):
                     try:
                         sz_l = os.path.getsize(LATEST_LOG)
                         if state["discord_log_pos"] > sz_l: state["discord_log_pos"] = 0
                         if sz_l > state["discord_log_pos"]:
-                            if _get_discord_alerts()["join_leave"]:
-                                with open(LATEST_LOG, "rb") as _dlf:
-                                    _dlf.seek(state["discord_log_pos"])
-                                    chunk = _dlf.read(256 * 1024).decode("utf-8", "replace")
-                                for raw_cln in chunk.splitlines():
-                                    cln = _strip_mc_codes(raw_cln)
-                                    mj = re.search(r":\s+(?:System chat:\s+)?(\S+) joined the game", cln)
-                                    ml = re.search(r":\s+(?:System chat:\s+)?(\S+) left the game", cln)
-                                    if mj and mj.group(1).lower() != "playitprobe":
-                                        send_discord("👋 Player Joined", f"**{mj.group(1)}** joined the server.", 0x38BDF8, category="join_leave")
-                                    elif ml and ml.group(1).lower() != "playitprobe":
-                                        send_discord("🚪 Player Left", f"**{ml.group(1)}** left the server.", 0x94A3B8, category="join_leave")
+                            with open(LATEST_LOG, "rb") as _dlf:
+                                _dlf.seek(state["discord_log_pos"])
+                                chunk = _dlf.read(256 * 1024).decode("utf-8", "replace")
+                            _alerts_jl = _get_discord_alerts()["join_leave"]
+                            _ca_cfg = _get_chat_archive_cfg()
+                            for raw_cln in chunk.splitlines():
+                                cln = _strip_mc_codes(raw_cln)
+                                mj = re.search(r":\s+(?:System chat:\s+)?(\S+) joined the game", cln)
+                                ml = re.search(r":\s+(?:System chat:\s+)?(\S+) left the game", cln)
+                                if mj and mj.group(1).lower() != "playitprobe":
+                                    pname = mj.group(1)
+                                    if _alerts_jl:
+                                        send_discord("👋 Player Joined", f"**{pname}** joined the server.", 0x38BDF8, category="join_leave")
+                                    if _ca_cfg["enabled"] and _ca_cfg["include_presence"]:
+                                        send_chat_archive("Server", f"**{pname}** joined the game", kind="presence")
+                                elif ml and ml.group(1).lower() != "playitprobe":
+                                    pname = ml.group(1)
+                                    if _alerts_jl:
+                                        send_discord("🚪 Player Left", f"**{pname}** left the server.", 0x94A3B8, category="join_leave")
+                                    if _ca_cfg["enabled"] and _ca_cfg["include_presence"]:
+                                        send_chat_archive("Server", f"**{pname}** left the game", kind="presence")
+                                else:
+                                    chat_ev = _parse_chat_archive_line(cln)
+                                    if chat_ev and _ca_cfg["enabled"]:
+                                        send_chat_archive(chat_ev["sender"], chat_ev["text"], kind=chat_ev["kind"], ts=chat_ev["ts"])
                             state["discord_log_pos"] = sz_l
                     except Exception: pass
 
@@ -8550,10 +8871,18 @@ try:
                         if _tr_rows: _record_trail_points(_tr_rows, force_save=False)
                 except Exception: pass
 
-            if state["auto_backup"] and AUTO_BACKUP_MINUTES > 0 and mc_now and not state["shutdown_at"] and (now - state["last_bk_t"]) >= AUTO_BACKUP_MINUTES * 60:
-                refresh_ui("Running scheduled auto-backup + snapshot...", "#fbbf24")
-                try: refresh_ui(f"[Auto] {live_backup('auto_watchdog')}", "#34d399")
-                except Exception as e: refresh_ui(f"Auto-backup error: {e}", "#f87171")
+            # Dual-Tier Auto-Backup: 1h Hourly Anchor (grief catch) + 5m Fast Snapshot (Colab disconnect safety)
+            if state["auto_backup"] and mc_now and not state["shutdown_at"]:
+                last_h = float(state.get("last_hourly_bk_t", state["last_bk_t"]))
+                last_f = float(state.get("last_fast_bk_t", state["last_bk_t"]))
+                if HOURLY_BACKUP_MINUTES > 0 and (now - last_h) >= HOURLY_BACKUP_MINUTES * 60:
+                    refresh_ui(f"Running {HOURLY_BACKUP_MINUTES}m hourly anchor snapshot...", "#fbbf24")
+                    try: refresh_ui(f"[Hourly] {live_backup('auto_hourly_1h', tier='hourly')}", "#34d399")
+                    except Exception as e: refresh_ui(f"Hourly backup error: {e}", "#f87171")
+                elif FAST_BACKUP_MINUTES > 0 and (now - last_f) >= FAST_BACKUP_MINUTES * 60:
+                    refresh_ui(f"Running {FAST_BACKUP_MINUTES}m fast disconnect-safety snapshot...", "#fbbf24")
+                    try: refresh_ui(f"[Fast] {live_backup('auto_fast_5m', tier='fast')}", "#34d399")
+                    except Exception as e: refresh_ui(f"Fast backup error: {e}", "#f87171")
 
             _sched = _get_schedules()
             if mc_now and state["rules_applied"] and not state["shutdown_at"]:

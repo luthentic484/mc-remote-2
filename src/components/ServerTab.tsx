@@ -201,6 +201,7 @@ export const ServerTab: React.FC<ServerTabProps> = ({
             onReload={onReloadSettings}
             onSave={onSaveSettings}
             onTestDiscord={() => onAction('discord_test')}
+            onTestChatArchive={() => onAction('chat_archive_test')}
             isViewer={false}
           />
         )}

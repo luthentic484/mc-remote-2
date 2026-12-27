@@ -161,10 +161,25 @@ import { BackupInspectorModal } from './components/BackupInspectorModal';
 import { AuthPortalModal } from './components/AuthPortalModal';
 import { ServerLandingPage } from './components/ServerLandingPage';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { NotificationCenterModal } from './components/NotificationCenterModal';
 import { UserProfileMenu } from './components/UserProfileMenu';
 import { LinkIgnBanner } from './components/LinkIgnBanner';
 import { PasskeyUnlockModal, type PasskeyPromptTarget } from './components/PasskeyUnlockModal';
 import { buildPaletteCommands, type PaletteCommand } from './utils/commandPalette';
+import {
+  createAlertBaseline,
+  detectNewAlertEvents,
+  fireBrowserNotification,
+  loadAlertHistory,
+  loadAlertPreferences,
+  playAlertTone,
+  saveAlertHistory,
+  saveAlertPreferences,
+  triggerAlertHaptic,
+  type AlertEvent,
+  type AlertPreferences,
+} from './utils/alertEngine';
+import type { MapFocusTarget } from './utils/ledgerTools';
 import { parseChatLogLine } from './utils/consoleFormat';
 import { getVisibleNavItems } from './utils/navConfig';
 import { clearPasskeyRecord, resolveConsoleEntryRoute } from './utils/passkeyGate';
@@ -277,6 +292,11 @@ export default function App() {
   const [backupInspectorBundle, setBackupInspectorBundle] = useState<BackupInspectionBundle | null>(null);
   const [backupInspectorLoading, setBackupInspectorLoading] = useState(false);
   const [backupInspectorError, setBackupInspectorError] = useState<string | null>(null);
+  const [notifCenterOpen, setNotifCenterOpen] = useState(false);
+  const [alertPrefs, setAlertPrefs] = useState<AlertPreferences>(() => loadAlertPreferences());
+  const [alertEvents, setAlertEvents] = useState<AlertEvent[]>(() => loadAlertHistory());
+  const alertBaselineRef = useRef(createAlertBaseline());
+  const [mapFocusTarget, setMapFocusTarget] = useState<MapFocusTarget | null>(null);
   const lastSummarySyncRef = useRef<number>(0);
   const lastSummarySigRef = useRef<string>('');
 
@@ -1595,6 +1615,93 @@ export default function App() {
 
   const unreadChatCount = mobileChatOpen ? 0 : Math.max(0, totalChatCount - seenChatCount);
 
+  // Unified live event detection (chat, presence, health thresholds, backups, errors)
+  useEffect(() => {
+    if (!activeState) {
+      alertBaselineRef.current = createAlertBaseline();
+      return;
+    }
+    const { nextBaseline, events } = detectNewAlertEvents(alertBaselineRef.current, activeState);
+    alertBaselineRef.current = nextBaseline;
+    if (!events.length) return;
+
+    const audible = events.filter((ev) => alertPrefs.categories[ev.category]);
+    setAlertEvents((prev) => {
+      const merged = [...events.reverse(), ...prev].slice(0, 60);
+      saveAlertHistory(merged);
+      return merged;
+    });
+
+    if (!audible.length) return;
+    const top = audible[audible.length - 1];
+    if (alertPrefs.soundEnabled) {
+      playAlertTone(top.category, top.severity, alertPrefs.volume);
+    }
+    if (alertPrefs.hapticsEnabled) {
+      triggerAlertHaptic(top.severity);
+    }
+    if (alertPrefs.browserAlertsEnabled && typeof document !== 'undefined' && document.hidden) {
+      fireBrowserNotification(top, (tab) => selectTab(tab));
+    }
+  }, [activeState, alertPrefs, selectTab]);
+
+  const unreadAlertEventsCount = alertEvents.filter((e) => !e.read).length;
+  const totalUnreadAlerts =
+    unreadAlertEventsCount +
+    (authUser?.role === 'admin' ? pendingNameRequests.filter((r) => r.status === 'pending').length : 0);
+
+  // Keep browser tab title synced with unread alerts
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const baseTitle = 'MC 26.3 Server Panel';
+    document.title = totalUnreadAlerts > 0 ? `(${totalUnreadAlerts}) ${baseTitle}` : baseTitle;
+  }, [totalUnreadAlerts]);
+
+  const handleUpdateAlertPrefs = useCallback((next: AlertPreferences) => {
+    setAlertPrefs(next);
+    saveAlertPreferences(next);
+  }, []);
+
+  const handleToggleChatMute = useCallback(() => {
+    setAlertPrefs((prev) => {
+      const next: AlertPreferences = {
+        ...prev,
+        categories: { ...prev.categories, chat: !prev.categories.chat },
+      };
+      saveAlertPreferences(next);
+      return next;
+    });
+  }, []);
+
+  const handleMarkAlertRead = useCallback((id: string) => {
+    setAlertEvents((prev) => {
+      const next = prev.map((e) => (e.id === id ? { ...e, read: true } : e));
+      saveAlertHistory(next);
+      return next;
+    });
+  }, []);
+
+  const handleMarkAllAlertsRead = useCallback(() => {
+    setAlertEvents((prev) => {
+      const next = prev.map((e) => ({ ...e, read: true }));
+      saveAlertHistory(next);
+      return next;
+    });
+  }, []);
+
+  const handleClearAllAlerts = useCallback(() => {
+    setAlertEvents([]);
+    saveAlertHistory([]);
+  }, []);
+
+  const handleFocusMapCoords = useCallback(
+    (target: Omit<MapFocusTarget, 'nonce'>) => {
+      setMapFocusTarget({ ...target, nonce: Date.now() });
+      selectTab('map');
+    },
+    [selectTab],
+  );
+
   const activeOverview =
     connection?.mode === 'demo' ? getDemoPlayersOverview(demoStore) : realPlayersOverview;
 
@@ -2300,6 +2407,8 @@ export default function App() {
             }}
             onOpenPowerHub={() => setMobilePowerOpen(true)}
             onOpenChat={() => setMobileChatOpen(true)}
+            onOpenNotifications={() => setNotifCenterOpen(true)}
+            unreadAlertCount={totalUnreadAlerts}
           />
         )}
 
@@ -2750,6 +2859,8 @@ export default function App() {
                       showNotice(`Console tail depth set to ${n} lines`, '#0284c7');
                     }
                   }}
+                  chatMuted={!alertPrefs.categories.chat}
+                  onToggleChatMute={handleToggleChatMute}
                 />
               )}
 
@@ -2818,6 +2929,7 @@ export default function App() {
                       loadLedger(player, action, playersOnly);
                     }
                   }}
+                  onFocusMapCoords={handleFocusMapCoords}
                 />
               )}
 
@@ -2885,6 +2997,8 @@ export default function App() {
                     selectTab('players');
                   }}
                   onAction={handleAction}
+                  focusTarget={mapFocusTarget}
+                  onConsumeFocusTarget={() => setMapFocusTarget(null)}
                 />
               )}
 
@@ -2933,6 +3047,9 @@ export default function App() {
                   onInspectSnapshot={handleInspectSnapshot}
                   onDownload={handleDownloadSnapshot}
                   onRestore={handleRestoreSnapshot}
+                  onSaveFast={() => void handleAction('backup')}
+                  onSaveHourly={() => void handleAction('backup_hourly')}
+                  busySave={busyAction === 'backup' || busyAction === 'backup_hourly'}
                 />
               )}
               </ErrorBoundary>
@@ -2983,6 +3100,8 @@ export default function App() {
             void handleInspectPlayer({ name, sync: activeState.status === 'ONLINE' });
             selectTab('players');
           }}
+          chatMuted={!alertPrefs.categories.chat}
+          onToggleChatMute={handleToggleChatMute}
         />
       )}
 
@@ -3003,6 +3122,8 @@ export default function App() {
             setMobileChatOpen(true);
             setSeenChatCount(totalChatCount);
           }}
+          onOpenNotifications={() => setNotifCenterOpen(true)}
+          unreadAlertCount={totalUnreadAlerts}
           onOpenPalette={() => setPaletteOpen(true)}
           hasGist={Boolean(connection.gistId || savedMeta?.gistId)}
           relinking={relinking}
@@ -3012,6 +3133,25 @@ export default function App() {
             setShowBridgeModal(true);
           }}
           onLockConsole={handleLockToPortal}
+        />
+      )}
+
+      {/* Unified Notification & Alert Center Modal / Mobile Sheet */}
+      {activeState && (
+        <NotificationCenterModal
+          open={notifCenterOpen}
+          onClose={() => setNotifCenterOpen(false)}
+          events={alertEvents}
+          prefs={alertPrefs}
+          onUpdatePrefs={handleUpdateAlertPrefs}
+          onMarkAllRead={handleMarkAllAlertsRead}
+          onMarkRead={handleMarkAlertRead}
+          onClearAll={handleClearAllAlerts}
+          onNavigateTab={(tab) => selectTab(tab)}
+          nameRequests={pendingNameRequests}
+          isAdmin={authUser?.role === 'admin' || activeState.role === 'admin'}
+          onApproveRequest={(id) => void handleDecideNameRequest(id, 'approve')}
+          onRejectRequest={(id) => void handleDecideNameRequest(id, 'reject')}
         />
       )}
 

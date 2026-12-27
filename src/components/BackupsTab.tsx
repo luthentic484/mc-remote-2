@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { ArchiveRestore, Cloud, Download, Eye, RefreshCw, RotateCcw } from 'lucide-react';
+import {
+  ArchiveRestore,
+  Clock,
+  Cloud,
+  Download,
+  Eye,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ShieldCheck,
+} from 'lucide-react';
 import type { ServerState, SnapshotInfo } from '../types/server';
 import { formatIstDateTime } from '../utils/istTime';
 import { loadFavorites, saveFavorites, toggleFavoriteId } from '../utils/motionPhysics';
@@ -22,6 +32,9 @@ interface BackupsTabProps {
   onInspectSnapshot: (snap: SnapshotInfo) => void;
   onDownload: (name: string) => Promise<void>;
   onRestore: (name: string) => Promise<void>;
+  onSaveFast?: () => void;
+  onSaveHourly?: () => void;
+  busySave?: boolean;
 }
 
 export const BackupsTab: React.FC<BackupsTabProps> = ({
@@ -34,6 +47,9 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
   onInspectSnapshot,
   onDownload,
   onRestore,
+  onSaveFast,
+  onSaveHourly,
+  busySave = false,
 }) => {
   const [pendingRestore, setPendingRestore] = useState<SnapshotInfo | null>(null);
   const [favSnaps, setFavSnaps] = useState<string[]>(() => loadFavorites().backups);
@@ -97,6 +113,77 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
         />
       </VelocityTiltCard>
 
+      {/* Dual-Tier Rolling Snapshot Policy (5m Fast + 1h Hourly Anchor) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="h-9 w-9 shrink-0 rounded-xl bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 flex items-center justify-center">
+                <Clock className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#141816] dark:text-[#eef2f0]">
+                  Fast Snapshot ({state.fast_backup_min ?? 5}m)
+                </h3>
+                <p className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5">
+                  Disconnect safety net — protects against sudden Colab drops.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e2e5df] dark:border-[#232c28]">
+            <div className="text-[11.5px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
+              Last: <strong className="text-[#141816] dark:text-[#eef2f0]">{state.fast_bk_latest || state.snap_latest || '—'}</strong> · Next: <strong className="text-sky-700 dark:text-sky-300">{state.next_fast_bk || state.next_bk}</strong>
+            </div>
+            {onSaveFast && (
+              <button
+                type="button"
+                disabled={restoring || busySave}
+                onClick={onSaveFast}
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-sky-500/35 bg-sky-50 dark:bg-sky-500/15 px-3 py-1 text-xs font-bold text-sky-800 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/25 disabled:opacity-45 whitespace-nowrap"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>Save Fast Now</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="rounded-2xl bg-white dark:bg-[#151b19] border border-[#e2e5df] dark:border-[#232c28] p-4 flex flex-col justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <div className="h-9 w-9 shrink-0 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                <ShieldCheck className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-[#141816] dark:text-[#eef2f0]">
+                  Hourly Anchor ({state.hourly_backup_min ?? 60}m)
+                </h3>
+                <p className="text-xs text-[#525c57] dark:text-[#94a39c] mt-0.5">
+                  1-hour grief catch window — untouched by 5m rolling saves.
+                </p>
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#e2e5df] dark:border-[#232c28]">
+            <div className="text-[11.5px] font-mono tabular-nums text-[#525c57] dark:text-[#94a39c]">
+              Last: <strong className="text-[#141816] dark:text-[#eef2f0]">{state.hourly_bk_latest || '—'}</strong> · Next: <strong className="text-amber-700 dark:text-amber-300">{state.next_hourly_bk || '—'}</strong>
+            </div>
+            {onSaveHourly && (
+              <button
+                type="button"
+                disabled={restoring || busySave}
+                onClick={onSaveHourly}
+                className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-50 dark:bg-amber-500/15 px-3 py-1 text-xs font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-500/25 disabled:opacity-45 whitespace-nowrap"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Save Hourly Now</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
       {/* Snapshot List */}
       <section
         aria-label="Available Drive snapshots"
@@ -124,6 +211,15 @@ export const BackupsTab: React.FC<BackupsTabProps> = ({
                           <span className="text-sm sm:text-base font-mono font-bold text-[#141816] dark:text-white break-all">
                             {snap.name}
                           </span>
+                          {(snap.tier === 'hourly' || snap.name.startsWith('hourly_')) ? (
+                            <span className="rounded-md border border-amber-600/30 dark:border-amber-400/35 bg-amber-50 dark:bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">
+                              Hourly (1h)
+                            </span>
+                          ) : (snap.tier === 'fast' || snap.name.startsWith('fast_')) ? (
+                            <span className="rounded-md border border-sky-600/30 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-sky-800 dark:text-sky-300">
+                              Fast (5m)
+                            </span>
+                          ) : null}
                           {idx === 0 && (
                             <span className="rounded-md border border-emerald-700/25 dark:border-emerald-400/35 bg-emerald-50 dark:bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
                               Latest
