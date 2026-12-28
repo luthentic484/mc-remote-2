@@ -1,4 +1,8 @@
-import { isDiscordOAuthConfigured, jsonResponse } from '../../_lib/auth';
+import {
+  getConfiguredAdminDiscordIds,
+  isDiscordOAuthConfigured,
+  jsonResponse,
+} from '../../_lib/auth';
 import {
   getSessionUser,
   readBridgeConnection,
@@ -44,6 +48,8 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
       bridgeConfigured: staticBridgeConfigured || Boolean(dynamicBridge),
       botSyncConfigured:
         userRow?.role === 'admin' ? Boolean((env.BOT_SYNC_SECRET || '').trim()) : undefined,
+      adminIdsCount:
+        userRow?.role === 'admin' ? getConfiguredAdminDiscordIds(env).size : undefined,
       authenticated: Boolean(userRow),
       user: userRow ? toPublicAccount(userRow) : null,
       pendingDiscord,

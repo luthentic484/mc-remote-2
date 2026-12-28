@@ -266,8 +266,9 @@ def _secrets_health(force=False):
     return res
 def _parse_allowed_discord_ids(raw=None):
     txt = _get_discord_allowed_raw() if raw is None else str(raw or "")
+    txt = re.sub(r"[\u200B-\u200F\u202A-\u202E\uFEFF]", "", txt)
     out = set()
-    for part in re.split(r"[\s,;]+", txt.strip()):
+    for part in re.split(r"[\s,;|/\\\"'\[\]()<>@]+", txt.strip()):
         if part.isdigit() and 15 <= len(part) <= 22: out.add(int(part))
     return out
 def _is_discord_admin(user_id, configured_ids, bot_owner_ids):

@@ -104,7 +104,10 @@ export async function createSession(db: D1Database, accountId: string): Promise<
 export async function getSessionUser(
   request: Request,
   db: D1Database,
-  env?: Pick<CloudflareEnv, 'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS'>,
+  env?: Pick<
+    CloudflareEnv,
+    'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS' | 'DISCORD_ALLOWED_USER_IDS'
+  >,
 ): Promise<AccountRow | null> {
   const cookies = parseCookies(request.headers.get('Cookie'));
   const rawToken = cookies[SESSION_COOKIE];

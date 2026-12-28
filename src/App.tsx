@@ -49,6 +49,7 @@ import {
   fetchCloudBridgeConnection,
   fetchCloudPublicServerInfo,
   fetchNameChangeRequests,
+  invalidateCloudClientCache,
   isCloudRateLimited,
   logoutCloudSession,
   markAdminNotificationsRead,
@@ -1904,6 +1905,7 @@ export default function App() {
 
   const enterWorkspaceForUser = useCallback(
     (user: AuthUserProfile) => {
+      invalidateCloudClientCache();
       setAuthUser(user);
       setAuthModalOpen(false);
       setIgnBannerDismissed(false);

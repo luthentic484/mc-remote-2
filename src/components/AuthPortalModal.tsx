@@ -153,7 +153,7 @@ export const AuthPortalModal: React.FC<AuthPortalModalProps> = ({
     stopPopupPoll();
     try {
       if (isCloud) {
-        const status = await fetchCloudAuthStatus();
+        const status = await fetchCloudAuthStatus({ force: true });
         if (status?.authenticated && status.user) {
           setDiscordLoading(false);
           setError(null);

@@ -143,13 +143,24 @@ export function isValidBridgeTunnelUrl(rawUrl: string): boolean {
 }
 
 const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/;
+const INVISIBLE_FORMAT_RE = /[\u200B-\u200F\u202A-\u202E\uFEFF]/g;
 
-/** Parse one or more comma/semicolon/whitespace-separated numeric Discord user IDs. */
+type AdminEnv = Pick<
+  CloudflareEnv,
+  'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS' | 'DISCORD_ALLOWED_USER_IDS'
+>;
+
+/**
+ * Parse one or more numeric Discord user IDs separated by commas, semicolons,
+ * whitespace, pipes, or wrapped in quotes/brackets/mentions (e.g. `"id1, id2"`).
+ */
 export function parseAdminDiscordIds(...rawValues: Array<string | null | undefined>): Set<string> {
   const out = new Set<string>();
   for (const raw of rawValues) {
     if (typeof raw !== 'string') continue;
-    for (const part of raw.trim().split(/[\s,;]+/)) {
+    const cleaned = raw.replace(INVISIBLE_FORMAT_RE, '').trim();
+    if (!cleaned) continue;
+    for (const part of cleaned.split(/[\s,;|/\\"'\[\]()<>@]+/)) {
       if (DISCORD_SNOWFLAKE_RE.test(part)) {
         out.add(part);
       }
@@ -158,17 +169,19 @@ export function parseAdminDiscordIds(...rawValues: Array<string | null | undefin
   return out;
 }
 
-export function getConfiguredAdminDiscordIds(
-  env: Pick<CloudflareEnv, 'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS'>,
-): Set<string> {
-  return parseAdminDiscordIds(env.ADMIN_DISCORD_ID, env.ADMIN_DISCORD_IDS);
+export function getConfiguredAdminDiscordIds(env: AdminEnv): Set<string> {
+  return parseAdminDiscordIds(
+    env.ADMIN_DISCORD_ID,
+    env.ADMIN_DISCORD_IDS,
+    env.DISCORD_ALLOWED_USER_IDS,
+  );
 }
 
 export function isAdminDiscordId(
   discordId: string | null | undefined,
-  env: Pick<CloudflareEnv, 'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS'>,
+  env: AdminEnv,
 ): boolean {
-  const clean = typeof discordId === 'string' ? discordId.trim() : '';
+  const clean = typeof discordId === 'string' ? discordId.replace(INVISIBLE_FORMAT_RE, '').trim() : '';
   if (!DISCORD_SNOWFLAKE_RE.test(clean)) return false;
   return getConfiguredAdminDiscordIds(env).has(clean);
 }

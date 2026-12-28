@@ -31,6 +31,7 @@ export interface CloudflareEnv {
   DISCORD_CLIENT_SECRET?: string;
   ADMIN_DISCORD_ID?: string;
   ADMIN_DISCORD_IDS?: string;
+  DISCORD_ALLOWED_USER_IDS?: string;
   APP_URL?: string;
   BRIDGE_GIST_ID?: string;
   BRIDGE_MASTER_PIN?: string;

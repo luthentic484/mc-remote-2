@@ -19,6 +19,7 @@ export interface CloudAuthStatus {
   discordConfigured: boolean;
   bridgeConfigured: boolean;
   botSyncConfigured?: boolean;
+  adminIdsCount?: number;
   authenticated: boolean;
   user: AuthUserProfile | null;
   pendingDiscord: PendingDiscordProfile | null;
