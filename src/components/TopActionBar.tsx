@@ -198,8 +198,8 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
       {/* Permanent Sticky Top Header (Phone compact symbol menu + Desktop toolbar) */}
       <header className="sticky top-0 z-30 shrink-0 bg-white/95 dark:bg-[#111614]/95 backdrop-blur-md border-b border-[#e2e5df] dark:border-[#232c28]">
         {/* Mobile Permanent Header (<841px): Clean 50px single-row, zero overlap */}
-        <div className="min-[841px]:hidden px-2.5 h-[50px] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="min-[841px]:hidden px-2.5 h-[50px] flex items-center justify-between gap-2 overflow-hidden">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -213,7 +213,7 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
             <button
               type="button"
               onClick={() => (onOpenPowerHub ? onOpenPowerHub() : setMobileMenuOpen(true))}
-              className="flex items-center gap-2 min-w-0 flex-1 text-left py-1 rounded-xl"
+              className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden text-left py-1 rounded-xl"
               title="Tap for quick server controls & telemetry"
             >
               <span className="relative flex h-2.5 w-2.5 shrink-0">
@@ -224,12 +224,12 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
                 )}
                 <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${statusDot}`} />
               </span>
-              <div className="min-w-0 leading-tight">
-                <div className="flex items-center gap-1.5 min-w-0">
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
                   <span className={`text-[11.5px] font-extrabold tracking-wide shrink-0 ${statusText}`}>
                     {state.status}
                   </span>
-                  <span className="text-[11.5px] font-mono font-bold text-[#141816] dark:text-[#eef2f0] shrink-0">
+                  <span className="text-[11.5px] font-mono font-bold tabular-nums text-[#141816] dark:text-[#eef2f0] truncate">
                     {state.online}/{state.max}
                   </span>
                 </div>
@@ -270,32 +270,11 @@ export const TopActionBar: React.FC<TopActionBarProps> = ({
               </button>
             )}
 
-            {isViewer ? (
+            {isViewer && (
               <div className="inline-flex items-center gap-1 rounded-xl border border-sky-700/25 dark:border-sky-400/35 bg-sky-50 dark:bg-sky-500/15 px-2 py-1.5 text-[11px] font-bold text-sky-800 dark:text-sky-300 shrink-0">
                 <Eye className="h-3.5 w-3.5" />
                 <span>View</span>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => (onOpenPowerHub ? onOpenPowerHub() : setMobileMenuOpen(true))}
-                aria-label="Open quick server power controls"
-                title="Start, restart, stop, backup & server IPs"
-                className={`flex h-9 px-2.5 shrink-0 items-center justify-center gap-1 rounded-xl border text-[11px] font-bold active:scale-95 transition-all ${
-                  busyAction !== null
-                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                    : javaOnline
-                      ? 'border-emerald-500/35 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                      : 'border-teal-600/40 bg-teal-600 text-white dark:bg-teal-500 dark:text-[#081512]'
-                }`}
-              >
-                {busyAction !== null ? (
-                  <RotateCw className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Zap className="h-3.5 w-3.5" />
-                )}
-                <span>Power</span>
-              </button>
             )}
             {profileMenu}
           </div>

@@ -1625,15 +1625,16 @@ export default function App() {
     alertBaselineRef.current = nextBaseline;
     if (!events.length) return;
 
-    const audible = events.filter((ev) => alertPrefs.categories[ev.category]);
+    const enabledEvents = events.filter((ev) => alertPrefs.categories[ev.category]);
+    if (!enabledEvents.length) return;
+
     setAlertEvents((prev) => {
-      const merged = [...events.reverse(), ...prev].slice(0, 60);
+      const merged = [...enabledEvents.slice().reverse(), ...prev].slice(0, 60);
       saveAlertHistory(merged);
       return merged;
     });
 
-    if (!audible.length) return;
-    const top = audible[audible.length - 1];
+    const top = enabledEvents[enabledEvents.length - 1];
     if (alertPrefs.soundEnabled) {
       playAlertTone(top.category, top.severity, alertPrefs.volume);
     }
@@ -1645,7 +1646,9 @@ export default function App() {
     }
   }, [activeState, alertPrefs, selectTab]);
 
-  const unreadAlertEventsCount = alertEvents.filter((e) => !e.read).length;
+  const unreadAlertEventsCount = alertEvents.filter(
+    (e) => !e.read && alertPrefs.categories[e.category],
+  ).length;
   const totalUnreadAlerts =
     unreadAlertEventsCount +
     (authUser?.role === 'admin' ? pendingNameRequests.filter((r) => r.status === 'pending').length : 0);
@@ -1660,6 +1663,16 @@ export default function App() {
   const handleUpdateAlertPrefs = useCallback((next: AlertPreferences) => {
     setAlertPrefs(next);
     saveAlertPreferences(next);
+    // Drop unread badges immediately for any category the user just muted.
+    setAlertEvents((prev) => {
+      const changed = prev.some((e) => !e.read && !next.categories[e.category]);
+      if (!changed) return prev;
+      const updated = prev.map((e) =>
+        !next.categories[e.category] && !e.read ? { ...e, read: true } : e,
+      );
+      saveAlertHistory(updated);
+      return updated;
+    });
   }, []);
 
   const handleToggleChatMute = useCallback(() => {

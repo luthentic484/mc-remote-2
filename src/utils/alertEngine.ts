@@ -43,7 +43,7 @@ export interface AlertDetectionBaseline {
 export const ALERT_PREFS_KEY = 'mc263_alert_prefs_v1';
 export const ALERT_HISTORY_KEY = 'mc263_alert_history_v1';
 const MAX_HISTORY = 60;
-const MAX_SEEN_KEYS = 400;
+const MAX_SEEN_KEYS = 1000;
 
 export const DEFAULT_ALERT_PREFERENCES: AlertPreferences = {
   browserAlertsEnabled: false,
