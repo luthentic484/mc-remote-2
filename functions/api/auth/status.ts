@@ -31,7 +31,7 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
   try {
     const db = requireDb(env);
     const [userRow, pendingDiscord, accRow, dynamicBridge] = await Promise.all([
-      getSessionUser(request, db),
+      getSessionUser(request, db, env),
       readDiscordProof(request, db, false),
       db.prepare('SELECT COUNT(*) AS cnt FROM accounts').first<{ cnt: number }>(),
       readBridgeConnection(db),

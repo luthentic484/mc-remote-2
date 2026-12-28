@@ -6,13 +6,16 @@ import {
   buildCookie,
   clearCookie,
   constantTimeEqual,
+  getConfiguredAdminDiscordIds,
   getDiscordCallbackUrl,
   hashPassword,
+  isAdminDiscordId,
   isDiscordOAuthConfigured,
   isDiscordOnlyAccount,
   isValidBridgeTunnelUrl,
   isValidDiscordWebhookUrl,
   oauthPopupHtmlResponse,
+  parseAdminDiscordIds,
   parseCookies,
   resolveNameChangePolicy,
   verifyPassword,
@@ -289,6 +292,27 @@ test('buildServerSummarySignature ignores player order and detects meaningful ch
   assert.equal(sigA, sigB);
   assert.notEqual(sigA, sigC);
 });
+
+test('supports multiple full-permission admin Discord IDs with strict snowflake validation', () => {
+  const idA = '111111111111111111';
+  const idB = '222222222222222222';
+  const idC = '333333333333333333';
+  const outsider = '444444444444444444';
+
+  const parsed = parseAdminDiscordIds(` ${idA},  ${idB};not-a-snowflake  12345  `, idC);
+  assert.deepEqual([...parsed].sort(), [idA, idB, idC]);
+
+  const env = { ADMIN_DISCORD_ID: `${idA}, ${idB}`, ADMIN_DISCORD_IDS: idC };
+  assert.equal(getConfiguredAdminDiscordIds(env).size, 3);
+  assert.equal(isAdminDiscordId(idA, env), true);
+  assert.equal(isAdminDiscordId(idB, env), true);
+  assert.equal(isAdminDiscordId(` ${idC} `, env), true);
+  assert.equal(isAdminDiscordId(outsider, env), false);
+  assert.equal(isAdminDiscordId('', env), false);
+  assert.equal(isAdminDiscordId(undefined, {}), false);
+  assert.equal(isAdminDiscordId('12345', { ADMIN_DISCORD_ID: '12345' }), false);
+});
+
 
 
 

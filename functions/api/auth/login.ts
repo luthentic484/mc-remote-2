@@ -9,6 +9,7 @@ import {
   SESSION_TTL_SEC,
   buildCookie,
   clearCookie,
+  isAdminDiscordId,
   jsonResponse,
   verifyPassword,
   verifySameOriginMutation,
@@ -69,11 +70,9 @@ export const onRequestPost: PagesHandler = async ({ request, env }) => {
       }
 
       const nowIso = new Date().toISOString();
-      const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
-      const effectiveRole: 'admin' | 'member' =
-        configuredAdminId && account.discord_id === configuredAdminId
-          ? 'admin'
-          : account.role;
+      const effectiveRole: 'admin' | 'member' = isAdminDiscordId(account.discord_id, env)
+        ? 'admin'
+        : account.role;
       await db
         .prepare('UPDATE accounts SET last_login_at = ?, role = ? WHERE id = ?')
         .bind(nowIso, effectiveRole, account.id)
@@ -130,11 +129,9 @@ export const onRequestPost: PagesHandler = async ({ request, env }) => {
     }
 
     const nowIso = new Date().toISOString();
-    const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
-    const effectiveRole: 'admin' | 'member' =
-      configuredAdminId && account.discord_id === configuredAdminId
-        ? 'admin'
-        : account.role;
+    const effectiveRole: 'admin' | 'member' = isAdminDiscordId(account.discord_id, env)
+      ? 'admin'
+      : account.role;
     await db
       .prepare('UPDATE accounts SET last_login_at = ?, role = ? WHERE id = ?')
       .bind(nowIso, effectiveRole, account.id)

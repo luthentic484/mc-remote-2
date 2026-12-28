@@ -10,7 +10,7 @@ import type { PagesHandler } from '../../_lib/types';
 export const onRequestGet: PagesHandler = async ({ request, env }) => {
   try {
     const db = requireDb(env);
-    const user = await getSessionUser(request, db);
+    const user = await getSessionUser(request, db, env);
     if (!user) {
       return jsonResponse({ error: 'Authentication required.' }, 401);
     }

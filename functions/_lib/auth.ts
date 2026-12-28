@@ -142,6 +142,37 @@ export function isValidBridgeTunnelUrl(rawUrl: string): boolean {
   }
 }
 
+const DISCORD_SNOWFLAKE_RE = /^\d{15,22}$/;
+
+/** Parse one or more comma/semicolon/whitespace-separated numeric Discord user IDs. */
+export function parseAdminDiscordIds(...rawValues: Array<string | null | undefined>): Set<string> {
+  const out = new Set<string>();
+  for (const raw of rawValues) {
+    if (typeof raw !== 'string') continue;
+    for (const part of raw.trim().split(/[\s,;]+/)) {
+      if (DISCORD_SNOWFLAKE_RE.test(part)) {
+        out.add(part);
+      }
+    }
+  }
+  return out;
+}
+
+export function getConfiguredAdminDiscordIds(
+  env: Pick<CloudflareEnv, 'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS'>,
+): Set<string> {
+  return parseAdminDiscordIds(env.ADMIN_DISCORD_ID, env.ADMIN_DISCORD_IDS);
+}
+
+export function isAdminDiscordId(
+  discordId: string | null | undefined,
+  env: Pick<CloudflareEnv, 'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS'>,
+): boolean {
+  const clean = typeof discordId === 'string' ? discordId.trim() : '';
+  if (!DISCORD_SNOWFLAKE_RE.test(clean)) return false;
+  return getConfiguredAdminDiscordIds(env).has(clean);
+}
+
 export type NameChangePolicy = 'direct_link' | 'direct_admin' | 'require_approval';
 
 /**

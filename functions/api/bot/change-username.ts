@@ -8,6 +8,7 @@ import {
   DISCORD_ONLY_HASH,
   DISCORD_ONLY_SALT,
   constantTimeEqual,
+  isAdminDiscordId,
   jsonResponse,
   resolveNameChangePolicy,
 } from '../../_lib/auth';
@@ -83,10 +84,8 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
       );
     }
 
-    const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
-    const isAdmin = existing
-      ? existing.role === 'admin' || (Boolean(configuredAdminId) && idCheck.id === configuredAdminId)
-      : Boolean(configuredAdminId && idCheck.id === configuredAdminId);
+    const isConfiguredAdmin = isAdminDiscordId(idCheck.id, env);
+    const isAdmin = existing ? existing.role === 'admin' || isConfiguredAdmin : isConfiguredAdmin;
 
     const matchedServerName = knownPlayers.length
       ? matchKnownServerPlayer(norm.value, knownPlayers)

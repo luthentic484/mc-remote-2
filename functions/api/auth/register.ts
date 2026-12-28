@@ -10,6 +10,7 @@ import {
   SESSION_TTL_SEC,
   buildCookie,
   clearCookie,
+  getConfiguredAdminDiscordIds,
   hashPassword,
   isDiscordOAuthConfigured,
   jsonResponse,
@@ -93,10 +94,11 @@ export const onRequestPost: PagesHandler = async ({ request, env }) => {
       );
     }
 
-    const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
-    const isAdmin = configuredAdminId
-      ? verified.discordId === configuredAdminId
-      : Number(countRow?.cnt ?? 0) === 0;
+    const configuredAdminIds = getConfiguredAdminDiscordIds(env);
+    const isAdmin =
+      configuredAdminIds.size > 0
+        ? configuredAdminIds.has(verified.discordId)
+        : Number(countRow?.cnt ?? 0) === 0;
 
     const matchedServerName = knownPlayers.length
       ? matchKnownServerPlayer(norm.value, knownPlayers)

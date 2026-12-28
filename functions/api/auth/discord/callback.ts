@@ -11,6 +11,7 @@ import {
   SESSION_TTL_SEC,
   buildCookie,
   clearCookie,
+  getConfiguredAdminDiscordIds,
   getDiscordCallbackUrl,
   isDiscordOAuthConfigured,
   oauthPopupHtmlResponse,
@@ -132,7 +133,7 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
       ? `https://cdn.discordapp.com/avatars/${me.id}/${me.avatar}.png?size=128`
       : null;
     const nowIso = new Date().toISOString();
-    const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
+    const configuredAdminIds = getConfiguredAdminDiscordIds(env);
 
     // Check if this Discord user already has an account -> log them straight in!
     const existing = await db
@@ -142,10 +143,9 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
 
     let accountId: string;
     if (existing) {
-      const effectiveRole: 'admin' | 'member' =
-        configuredAdminId && existing.discord_id === configuredAdminId
-          ? 'admin'
-          : existing.role;
+      const effectiveRole: 'admin' | 'member' = configuredAdminIds.has(existing.discord_id)
+        ? 'admin'
+        : existing.role;
       await db
         .prepare(
           'UPDATE accounts SET discord_username = ?, discord_avatar = ?, role = ?, last_login_at = ? WHERE id = ?',
@@ -158,9 +158,10 @@ export const onRequestGet: PagesHandler = async ({ request, env }) => {
         db.prepare('SELECT COUNT(*) AS cnt FROM accounts').first<{ cnt: number }>(),
         listKnownPlayerNames(db),
       ]);
-      const isAdmin = configuredAdminId
-        ? me.id === configuredAdminId
-        : Number(countRow?.cnt ?? 0) === 0;
+      const isAdmin =
+        configuredAdminIds.size > 0
+          ? configuredAdminIds.has(me.id)
+          : Number(countRow?.cnt ?? 0) === 0;
 
       // Try to link the Minecraft username they entered before clicking Authorize
       let edition: 'java' | 'bedrock' = 'java';

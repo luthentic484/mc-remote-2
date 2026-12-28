@@ -1,5 +1,5 @@
 import { validateDiscordId } from '../../../src/utils/authValidation';
-import { constantTimeEqual, jsonResponse } from '../../_lib/auth';
+import { constantTimeEqual, isAdminDiscordId, jsonResponse } from '../../_lib/auth';
 import {
   decideNameChangeRequest,
   listPendingNameRequests,
@@ -48,15 +48,12 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
 
   try {
     const db = requireDb(env);
-    const configuredAdminId = (env.ADMIN_DISCORD_ID || '').trim();
     const caller = await db
       .prepare('SELECT id, role, discord_username FROM accounts WHERE discord_id = ? LIMIT 1')
       .bind(idCheck.id)
       .first<Pick<AccountRow, 'id' | 'role' | 'discord_username'>>();
 
-    const isAdmin =
-      (Boolean(configuredAdminId) && idCheck.id === configuredAdminId) ||
-      caller?.role === 'admin';
+    const isAdmin = isAdminDiscordId(idCheck.id, env) || caller?.role === 'admin';
     if (!isAdmin) {
       return jsonResponse({ error: 'Only an admin can review username change requests.' }, 403);
     }

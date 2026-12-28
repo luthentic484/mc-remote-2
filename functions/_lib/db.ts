@@ -11,6 +11,7 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_SEC,
   constantTimeEqual,
+  isAdminDiscordId,
   isValidBridgeTunnelUrl,
   isValidDiscordWebhookUrl,
   parseCookies,
@@ -100,7 +101,11 @@ export async function createSession(db: D1Database, accountId: string): Promise<
   return rawToken;
 }
 
-export async function getSessionUser(request: Request, db: D1Database): Promise<AccountRow | null> {
+export async function getSessionUser(
+  request: Request,
+  db: D1Database,
+  env?: Pick<CloudflareEnv, 'ADMIN_DISCORD_ID' | 'ADMIN_DISCORD_IDS'>,
+): Promise<AccountRow | null> {
   const cookies = parseCookies(request.headers.get('Cookie'));
   const rawToken = cookies[SESSION_COOKIE];
   if (!rawToken || rawToken.length < 32) return null;
@@ -116,7 +121,15 @@ export async function getSessionUser(request: Request, db: D1Database): Promise<
     )
     .bind(tokenHash, nowSec)
     .first<AccountRow>();
-  return row ?? null;
+  if (!row) return null;
+  if (env && row.role !== 'admin' && isAdminDiscordId(row.discord_id, env)) {
+    await db
+      .prepare('UPDATE accounts SET role = ? WHERE id = ?')
+      .bind('admin', row.id)
+      .run();
+    return { ...row, role: 'admin' };
+  }
+  return row;
 }
 
 export async function deleteSessionFromRequest(request: Request, db: D1Database): Promise<void> {

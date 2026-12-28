@@ -40,7 +40,7 @@ export const onRequestPost: PagesHandler = async ({ request, env, waitUntil }) =
 
   try {
     const db = requireDb(env);
-    const user = await getSessionUser(request, db);
+    const user = await getSessionUser(request, db, env);
     if (!user) {
       return jsonResponse({ error: 'Please sign in first.' }, 401);
     }

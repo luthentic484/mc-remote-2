@@ -219,7 +219,17 @@ _get_discord_webhook = lambda: _get_secret_or_param(DISCORD_WEBHOOK_URL, "DISCOR
 _get_chat_archive_webhook = lambda: _get_secret_or_param(DISCORD_CHAT_ARCHIVE_WEBHOOK_URL, "DISCORD_CHAT_ARCHIVE_WEBHOOK_URL")
 _get_chat_archive_channel_id = lambda: _get_secret_or_param(DISCORD_CHAT_ARCHIVE_CHANNEL_ID, "DISCORD_CHAT_ARCHIVE_CHANNEL_ID")
 _get_discord_bot_token = lambda: _get_secret_or_param(DISCORD_BOT_TOKEN, "DISCORD_BOT_TOKEN")
-_get_discord_allowed_raw = lambda: _get_secret_or_param(DISCORD_ALLOWED_USER_IDS, "DISCORD_ALLOWED_USER_IDS")
+def _get_colab_secret(secret_name):
+    try:
+        from google.colab import userdata
+        return str(userdata.get(secret_name) or "").strip()
+    except Exception: return ""
+_get_discord_allowed_raw = lambda: " ".join(x for x in (
+    str(DISCORD_ALLOWED_USER_IDS or "").strip(),
+    _get_colab_secret("DISCORD_ALLOWED_USER_IDS"),
+    _get_colab_secret("ADMIN_DISCORD_ID"),
+    _get_colab_secret("ADMIN_DISCORD_IDS"),
+) if x)
 _EXPECTED_COLAB_SECRETS = (
     "BOT_SYNC_SECRET",
     "MC_BOT_SYNC_SECRET",
@@ -258,10 +268,10 @@ def _parse_allowed_discord_ids(raw=None):
     txt = _get_discord_allowed_raw() if raw is None else str(raw or "")
     out = set()
     for part in re.split(r"[\s,;]+", txt.strip()):
-        if part.isdigit() and int(part) > 0: out.add(int(part))
+        if part.isdigit() and 15 <= len(part) <= 22: out.add(int(part))
     return out
 def _is_discord_admin(user_id, configured_ids, bot_owner_ids):
-    if not isinstance(user_id, int) or user_id <= 0: return False
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0: return False
     effective = configured_ids if configured_ids else bot_owner_ids
     return user_id in effective
 def _discord_source():
