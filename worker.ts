@@ -164,6 +164,24 @@ export default {
 
     if (env.ASSETS) {
       const assetRes = await env.ASSETS.fetch(request);
+      if (normalizedPath.startsWith('/assets/')) {
+        const contentType = (assetRes.headers.get('content-type') || '').toLowerCase();
+        // Guard against SPA fallback returning index.html (200 text/html) for missing hashed CSS/JS bundles.
+        if (assetRes.status === 404 || contentType.includes('text/html')) {
+          return new Response('Asset not found', {
+            status: 404,
+            headers: {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Cache-Control': 'no-store, no-cache, must-revalidate',
+              'X-Content-Type-Options': 'nosniff',
+            },
+          });
+        }
+        const hashedRes = new Response(assetRes.body, assetRes);
+        hashedRes.headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+        hashedRes.headers.set('X-Content-Type-Options', 'nosniff');
+        return hashedRes;
+      }
       if (
         normalizedPath === '/' ||
         normalizedPath === '/index.html' ||
