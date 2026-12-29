@@ -41,24 +41,47 @@ import {
   type MapDimension,
 } from '../utils/playerFormat';
 import {
+  ATLAS_COLS,
+  ATLAS_ROWS,
+  MC_DYE_COLORS,
   buildFallbackVoxelAtlasCanvas,
   getVoxelMaterial,
   parseVoxelPatchBuffer,
   type DecodedVoxelPatch,
 } from '../utils/voxelMaterials';
 import {
+  RENDER_RADIUS_PRESETS,
+  buildBannerParts,
+  buildBedParts,
+  buildButtonBox,
+  buildCampfireParts,
+  buildChestParts,
   buildDoorBox,
   buildFenceBoxes,
+  buildFenceGateBoxes,
+  buildFloorClusterParts,
+  buildLanternParts,
+  buildLeverParts,
+  buildRailParts,
+  buildShelfBoxes,
   buildStairBoxes,
+  buildTorchParts,
   buildTrapdoorBox,
   clampFlyPositionToRegion,
+  computeBoxFaceUvs,
   computeFenceConnections,
   computeStairShape,
   decodeVoxelStateByte,
+  getNextFlySpeed,
+  getNextRenderRadiusId,
   inferDoorFacing,
   inferStairFacing,
+  resolveFaceSlot,
+  type BoxFaceKey,
   type CardinalFacing,
   type NeighborVoxelInfo,
+  type RenderRadiusPreset,
+  type StyledBoxPart,
 } from '../utils/voxelGeometry';
 
 export interface WorldMap3DPlayer extends RadarPlayer {
@@ -102,6 +125,8 @@ interface WorldMap3DCanvasProps {
   onSelectWaypoint: (wp: WorldMap3DWaypoint) => void;
   onInspectBlock: (x: number, z: number, y?: number) => void;
   onHoverWorld: (pt: { x: number; y?: number; z: number } | null) => void;
+  renderRadius?: RenderRadiusPreset['id'];
+  onRenderRadiusChange?: (id: RenderRadiusPreset['id']) => void;
 }
 
 interface RegionPixelBundle {
@@ -121,9 +146,7 @@ type PatchState =
   | { status: 'error'; msg: string }
   | { status: 'ready'; data: DecodedVoxelPatch };
 
-const HALF_WINDOW = 96; // 192x192 1:1 3D hollow voxel window around focus center
-const REBUILD_MOVE_THRESHOLD = 44;
-const ATLAS_INSET = 0.0012;
+const ATLAS_INSET = 0.0006;
 
 const DIM_ATMOSPHERE: Record<
   MapDimension,
@@ -132,27 +155,27 @@ const DIM_ATMOSPHERE: Record<
   overworld: {
     sky: 0x0f1e24,
     fog: 0x0f1e24,
-    ambient: 0xe6f8ff,
+    ambient: 0xeaf9ff,
     sun: 0xfff6e3,
-    ground: 0x101c17,
+    ground: 0x3b4d47, // lifted bounce color so cave undersides & overhangs stay legible!
   },
   the_nether: {
     sky: 0x240d0d,
     fog: 0x240d0d,
     ambient: 0xffc4ad,
     sun: 0xff9160,
-    ground: 0x180909,
+    ground: 0x3d1c19,
   },
   the_end: {
     sky: 0x110c20,
     fog: 0x110c20,
     ambient: 0xe9ddff,
     sun: 0xd9b8ff,
-    ground: 0x0c0816,
+    ground: 0x2a2142,
   },
 };
 
-const FACE_SHADE = [1.0, 0.62, 0.86, 0.80, 0.75, 0.78] as const; // +Y, -Y, +X, -X, +Z, -Z
+const FACE_SHADE = [1.0, 0.78, 0.88, 0.82, 0.78, 0.81] as const; // +Y, -Y (cave-readable!), +X, -X, +Z, -Z
 
 class MeshBufferBuilder {
   maxVerts: number;
@@ -242,86 +265,166 @@ class MeshBufferBuilder {
     mask: number,
     topSlot: number, sideSlot: number, botSlot: number,
     lr: number, lg: number, lb: number,
+    atlasRows = ATLAS_ROWS,
+    localBounds?: { lx0: number; ly0: number; lz0: number; lx1: number; ly1: number; lz1: number },
+    facing: CardinalFacing = 'south',
+    frontSlot?: number,
   ) {
+    const lb0 = localBounds ?? { lx0: 0, ly0: 0, lz0: 0, lx1: 1, ly1: 1, lz1: 1 };
+    const safeSlot = (s: number) => (atlasRows === 16 && s >= 256 ? 11 : s);
+
+    const emitFace = (
+      face: BoxFaceKey,
+      shadeIdx: number,
+      ax0: number, ay0: number, az0: number,
+      ax1: number, ay1: number, az1: number,
+      ax2: number, ay2: number, az2: number,
+      ax3: number, ay3: number, az3: number,
+    ) => {
+      const slot = safeSlot(resolveFaceSlot(face, facing, topSlot, sideSlot, botSlot, frontSlot));
+      const uv = computeBoxFaceUvs(
+        slot,
+        face,
+        lb0.lx0, lb0.ly0, lb0.lz0,
+        lb0.lx1, lb0.ly1, lb0.lz1,
+        ATLAS_COLS,
+        atlasRows,
+        ATLAS_INSET,
+      );
+      const s = FACE_SHADE[shadeIdx];
+      this.pushQuad(
+        ax0, ay0, az0, ax1, ay1, az1, ax2, ay2, az2, ax3, ay3, az3,
+        uv.u0, uv.v0, uv.u1, uv.v1,
+        Math.min(255, Math.round(lr * s)),
+        Math.min(255, Math.round(lg * s)),
+        Math.min(255, Math.round(lb * s)),
+      );
+    };
+
     // +Y Top (bit 0)
-    if (mask & 0x01) {
-      const col = topSlot & 15;
-      const row = topSlot >> 4;
-      const u0 = col / 16 + ATLAS_INSET;
-      const u1 = (col + 1) / 16 - ATLAS_INSET;
-      const v1 = 1 - row / 16 - ATLAS_INSET;
-      const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+    if (mask & 0x01) emitFace('py', 0, x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0);
+    // -Y Bottom (bit 1) — cave ceilings, overhangs, roof undersides
+    if (mask & 0x02) emitFace('ny', 1, x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1);
+    // +X East (bit 2)
+    if (mask & 0x04) emitFace('px', 2, x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1);
+    // -X West (bit 3)
+    if (mask & 0x08) emitFace('nx', 3, x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0);
+    // +Z South (bit 4)
+    if (mask & 0x10) emitFace('pz', 4, x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1);
+    // -Z North (bit 5)
+    if (mask & 0x20) emitFace('nz', 5, x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0);
+  }
+
+  /** Emit a rotated 3D sub-box around a voxel-local pivot (for slanted wall torches & angled levers!). */
+  pushRotatedBox(
+    wx: number, wy: number, wz: number,
+    part: StyledBoxPart,
+    defaultSlot: number,
+    lr: number, lg: number, lb: number,
+    atlasRows = ATLAS_ROWS,
+  ) {
+    const b = part.box;
+    const rot = part.rotate;
+    const useSolid = part.useSolidColor && part.rgb;
+    const rawSlot = useSolid ? 275 : (part.slotOverride ?? defaultSlot);
+    const slot = atlasRows === 16 && rawSlot >= 256 ? 0 : rawSlot;
+    const tr = useSolid ? Math.min(255, Math.round((part.rgb![0] * lr) / 255)) : lr;
+    const tg = useSolid ? Math.min(255, Math.round((part.rgb![1] * lg) / 255)) : lg;
+    const tb = useSolid ? Math.min(255, Math.round((part.rgb![2] * lb) / 255)) : lb;
+
+    const px = rot?.pivotX ?? 0.5;
+    const py = rot?.pivotY ?? 0.5;
+    const pz = rot?.pivotZ ?? 0.5;
+    const rx = rot?.rx ?? 0;
+    const ry = rot?.ry ?? 0;
+    const rz = rot?.rz ?? 0;
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+
+    const xform = (lx: number, ly: number, lz: number): [number, number, number] => {
+      let x = lx - px, y = ly - py, z = lz - pz;
+      if (rx !== 0) {
+        const ny = y * cx - z * sx;
+        const nz = y * sx + z * cx;
+        y = ny; z = nz;
+      }
+      if (rz !== 0) {
+        const nx = x * cz - y * sz;
+        const ny = x * sz + y * cz;
+        x = nx; y = ny;
+      }
+      if (ry !== 0) {
+        const nx = x * cy + z * sy;
+        const nz = -x * sy + z * cy;
+        x = nx; z = nz;
+      }
+      return [wx + px + x, wy + py + y, wz + pz + z];
+    };
+
+    const faces: { key: BoxFaceKey; shadeIdx: number; pts: [number, number, number][] }[] = [
+      { key: 'py', shadeIdx: 0, pts: [[b.x0, b.y1, b.z1], [b.x1, b.y1, b.z1], [b.x1, b.y1, b.z0], [b.x0, b.y1, b.z0]] },
+      { key: 'ny', shadeIdx: 1, pts: [[b.x0, b.y0, b.z0], [b.x1, b.y0, b.z0], [b.x1, b.y0, b.z1], [b.x0, b.y0, b.z1]] },
+      { key: 'px', shadeIdx: 2, pts: [[b.x1, b.y0, b.z1], [b.x1, b.y0, b.z0], [b.x1, b.y1, b.z0], [b.x1, b.y1, b.z1]] },
+      { key: 'nx', shadeIdx: 3, pts: [[b.x0, b.y0, b.z0], [b.x0, b.y0, b.z1], [b.x0, b.y1, b.z1], [b.x0, b.y1, b.z0]] },
+      { key: 'pz', shadeIdx: 4, pts: [[b.x0, b.y0, b.z1], [b.x1, b.y0, b.z1], [b.x1, b.y1, b.z1], [b.x0, b.y1, b.z1]] },
+      { key: 'nz', shadeIdx: 5, pts: [[b.x1, b.y0, b.z0], [b.x0, b.y0, b.z0], [b.x0, b.y1, b.z0], [b.x1, b.y1, b.z0]] },
+    ];
+
+    for (const f of faces) {
+      const uv = computeBoxFaceUvs(
+        slot, f.key, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, ATLAS_COLS, atlasRows, ATLAS_INSET,
+      );
+      const p0 = xform(...f.pts[0]);
+      const p1 = xform(...f.pts[1]);
+      const p2 = xform(...f.pts[2]);
+      const p3 = xform(...f.pts[3]);
+      const s = FACE_SHADE[f.shadeIdx];
       this.pushQuad(
-        x0, y1, z1, x1, y1, z1, x1, y1, z0, x0, y1, z0,
-        u0, v0, u1, v1,
-        Math.min(255, Math.round(lr * FACE_SHADE[0])),
-        Math.min(255, Math.round(lg * FACE_SHADE[0])),
-        Math.min(255, Math.round(lb * FACE_SHADE[0])),
+        p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], p3[0], p3[1], p3[2],
+        uv.u0, uv.v0, uv.u1, uv.v1,
+        Math.min(255, Math.round(tr * s)),
+        Math.min(255, Math.round(tg * s)),
+        Math.min(255, Math.round(tb * s)),
       );
     }
-    // -Y Bottom (bit 1) — cave ceilings, floating roof undersides, leaf canopies
-    if (mask & 0x02) {
-      const col = botSlot & 15;
-      const row = botSlot >> 4;
-      const u0 = col / 16 + ATLAS_INSET;
-      const u1 = (col + 1) / 16 - ATLAS_INSET;
-      const v1 = 1 - row / 16 - ATLAS_INSET;
-      const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
-      this.pushQuad(
-        x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1,
-        u0, v0, u1, v1,
-        Math.min(255, Math.round(lr * FACE_SHADE[1])),
-        Math.min(255, Math.round(lg * FACE_SHADE[1])),
-        Math.min(255, Math.round(lb * FACE_SHADE[1])),
+  }
+
+  /** Emit a styled box list (solid color tint, optional slot override, optional rotation, proportional UVs). */
+  pushStyledParts(
+    wx: number, wy: number, wz: number,
+    parts: StyledBoxPart[],
+    topSlot: number, sideSlot: number, botSlot: number,
+    lr: number, lg: number, lb: number,
+    atlasRows = ATLAS_ROWS,
+    facing: CardinalFacing = 'south',
+    frontSlot?: number,
+  ) {
+    for (const part of parts) {
+      if (part.rotate) {
+        this.pushRotatedBox(wx, wy, wz, part, sideSlot, lr, lg, lb, atlasRows);
+        continue;
+      }
+      const b = part.box;
+      const useSolid = Boolean(part.useSolidColor && part.rgb);
+      const sTop = useSolid ? 275 : (part.slotOverride ?? topSlot);
+      const sSide = useSolid ? 275 : (part.slotOverride ?? sideSlot);
+      const sBot = useSolid ? 275 : (part.slotOverride ?? botSlot);
+      const sFront = useSolid ? undefined : (part.slotOverride ?? frontSlot);
+      const tr = useSolid ? Math.min(255, Math.round((part.rgb![0] * lr) / 255)) : lr;
+      const tg = useSolid ? Math.min(255, Math.round((part.rgb![1] * lg) / 255)) : lg;
+      const tb = useSolid ? Math.min(255, Math.round((part.rgb![2] * lb) / 255)) : lb;
+      this.pushBox(
+        wx + b.x0, wy + b.y0, wz + b.z0,
+        wx + b.x1, wy + b.y1, wz + b.z1,
+        part.mask ?? 0x3f,
+        sTop, sSide, sBot,
+        tr, tg, tb,
+        atlasRows,
+        { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
+        facing,
+        sFront,
       );
-    }
-    if (mask & 0x3c) {
-      const col = sideSlot & 15;
-      const row = sideSlot >> 4;
-      const u0 = col / 16 + ATLAS_INSET;
-      const u1 = (col + 1) / 16 - ATLAS_INSET;
-      const v1 = 1 - row / 16 - ATLAS_INSET;
-      const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
-      // +X East (bit 2)
-      if (mask & 0x04) {
-        this.pushQuad(
-          x1, y0, z1, x1, y0, z0, x1, y1, z0, x1, y1, z1,
-          u0, v0, u1, v1,
-          Math.min(255, Math.round(lr * FACE_SHADE[2])),
-          Math.min(255, Math.round(lg * FACE_SHADE[2])),
-          Math.min(255, Math.round(lb * FACE_SHADE[2])),
-        );
-      }
-      // -X West (bit 3)
-      if (mask & 0x08) {
-        this.pushQuad(
-          x0, y0, z0, x0, y0, z1, x0, y1, z1, x0, y1, z0,
-          u0, v0, u1, v1,
-          Math.min(255, Math.round(lr * FACE_SHADE[3])),
-          Math.min(255, Math.round(lg * FACE_SHADE[3])),
-          Math.min(255, Math.round(lb * FACE_SHADE[3])),
-        );
-      }
-      // +Z South (bit 4)
-      if (mask & 0x10) {
-        this.pushQuad(
-          x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1,
-          u0, v0, u1, v1,
-          Math.min(255, Math.round(lr * FACE_SHADE[4])),
-          Math.min(255, Math.round(lg * FACE_SHADE[4])),
-          Math.min(255, Math.round(lb * FACE_SHADE[4])),
-        );
-      }
-      // -Z North (bit 5)
-      if (mask & 0x20) {
-        this.pushQuad(
-          x1, y0, z0, x0, y0, z0, x0, y1, z0, x1, y1, z0,
-          u0, v0, u1, v1,
-          Math.min(255, Math.round(lr * FACE_SHADE[5])),
-          Math.min(255, Math.round(lg * FACE_SHADE[5])),
-          Math.min(255, Math.round(lb * FACE_SHADE[5])),
-        );
-      }
     }
   }
 
@@ -488,11 +591,32 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   onSelectWaypoint,
   onInspectBlock,
   onHoverWorld,
+  renderRadius: renderRadiusProp,
+  onRenderRadiusChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [touchMode, setTouchMode] = useState<'orbit' | 'pan'>('orbit');
-  const [flySpeed, setFlySpeed] = useState(28);
+  const [flySpeed, setFlySpeed] = useState<number>(24);
+  const [localRadiusId, setLocalRadiusId] = useState<RenderRadiusPreset['id']>('near');
+  const radiusId = renderRadiusProp ?? localRadiusId;
+  const radiusPreset = useMemo(
+    () => RENDER_RADIUS_PRESETS.find((p) => p.id === radiusId) ?? RENDER_RADIUS_PRESETS[0],
+    [radiusId],
+  );
+  const halfWindow = radiusPreset.halfWindow;
+  const maxCachePatches = radiusPreset.maxCache;
+  const rebuildThreshold = radiusPreset.rebuildThreshold;
+  const halfWindowRef = useRef(halfWindow);
+  halfWindowRef.current = halfWindow;
+  const rebuildThresholdRef = useRef(rebuildThreshold);
+  rebuildThresholdRef.current = rebuildThreshold;
+
+  const setRadiusId = (next: RenderRadiusPreset['id']) => {
+    if (onRenderRadiusChange) onRenderRadiusChange(next);
+    else setLocalRadiusId(next);
+  };
+
   const [buildOrigin, setBuildOrigin] = useState<{ x: number; z: number }>(() => {
     const first = allPlayers.find((p) => p.normDim === dimension && p.online) ?? allPlayers[0];
     return first ? { x: Math.round(first.x), z: Math.round(first.z) } : { x: 0, z: 0 };
@@ -509,6 +633,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
   const bundleCacheRef = useRef<Map<string, BundleState>>(new Map());
   const headTexCacheRef = useRef<Map<string, THREE.Texture>>(new Map());
   const atlasTexRef = useRef<THREE.Texture | null>(null);
+  const atlasRowsRef = useRef<number>(ATLAS_ROWS);
   const hasMojangAtlasRef = useRef(false);
   const legacyBackendRef = useRef(false);
 
@@ -584,6 +709,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         c.height = bmp.height;
         const ctx = c.getContext('2d')!;
         ctx.drawImage(bmp, 0, 0);
+        // Adapt dynamically if a pre-v12 Colab serves a 16x16 (256x256) atlas vs v12 16x32 (256x512)
+        atlasRowsRef.current = bmp.height >= bmp.width * 2 ? 32 : 16;
         bmp.close();
 
         const nextTex = new THREE.CanvasTexture(c);
@@ -600,7 +727,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         setMeshVer((v) => v + 1);
       })
       .catch(() => {
-        // Silently keep crisp procedural pixel-art fallback
+        // Silently keep crisp procedural 16x32 pixel-art fallback
+        atlasRowsRef.current = ATLAS_ROWS;
       });
 
     return () => {
@@ -627,10 +755,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     let synth = false;
 
     if (!legacyBackendRef.current) {
-      const minPx = Math.floor((buildOrigin.x - HALF_WINDOW) / 64);
-      const maxPx = Math.floor((buildOrigin.x + HALF_WINDOW - 1) / 64);
-      const minPz = Math.floor((buildOrigin.z - HALF_WINDOW) / 64);
-      const maxPz = Math.floor((buildOrigin.z + HALF_WINDOW - 1) / 64);
+      const minPx = Math.floor((buildOrigin.x - halfWindow) / 64);
+      const maxPx = Math.floor((buildOrigin.x + halfWindow - 1) / 64);
+      const minPz = Math.floor((buildOrigin.z - halfWindow) / 64);
+      const maxPz = Math.floor((buildOrigin.z + halfWindow - 1) / 64);
 
       for (let pz = minPz; pz <= maxPz; pz += 1) {
         for (let px = minPx; px <= maxPx; px += 1) {
@@ -649,10 +777,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         }
       }
     } else {
-      const minRx = Math.floor((buildOrigin.x - HALF_WINDOW) / 512);
-      const maxRx = Math.floor((buildOrigin.x + HALF_WINDOW - 1) / 512);
-      const minRz = Math.floor((buildOrigin.z - HALF_WINDOW) / 512);
-      const maxRz = Math.floor((buildOrigin.z + HALF_WINDOW - 1) / 512);
+      const minRx = Math.floor((buildOrigin.x - halfWindow) / 512);
+      const maxRx = Math.floor((buildOrigin.x + halfWindow - 1) / 512);
+      const minRz = Math.floor((buildOrigin.z - halfWindow) / 512);
+      const maxRz = Math.floor((buildOrigin.z + halfWindow - 1) / 512);
       for (let rz = minRz; rz <= maxRz; rz += 1) {
         for (let rx = minRx; rx <= maxRx; rx += 1) {
           const rev = regionSet.get(`${rx},${rz}`);
@@ -673,7 +801,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       synthRelief: synth,
       hasMojangTex: hasMojangAtlasRef.current,
     });
-  }, [buildOrigin, regionSet, mode, source, backup, dimension]);
+  }, [buildOrigin, halfWindow, regionSet, mode, source, backup, dimension]);
 
   const ensureVoxelPatch = useCallback(
     (px: number, pz: number, rev: number): PatchState | null => {
@@ -684,9 +812,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       const existing = meshCacheRef.current.get(key);
       if (existing) return existing;
 
-      if (meshCacheRef.current.size > 48) {
+      while (meshCacheRef.current.size > maxCachePatches) {
         const fk = meshCacheRef.current.keys().next().value;
         if (fk) meshCacheRef.current.delete(fk);
+        else break;
       }
 
       if (mode === 'demo') {
@@ -740,7 +869,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
       return meshCacheRef.current.get(key) ?? null;
     },
-    [mode, source, backup, dimension, apiUrl, token, recomputeStatus],
+    [mode, source, backup, dimension, apiUrl, token, maxCachePatches, recomputeStatus],
   );
 
   // Legacy 2D-heightmap fallback only for old pre-v9 Colab sessions
@@ -829,18 +958,22 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
     const w = container.clientWidth || 640;
     const h = container.clientHeight || 480;
-    const camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 0.35, 1400);
+    const camera = new THREE.PerspectiveCamera(46, w / Math.max(1, h), 0.15, 2400);
     camera.position.set(buildOrigin.x - 68, 128, buildOrigin.z + 74);
     cameraRef.current = camera;
 
-    const hemi = new THREE.HemisphereLight(atm.ambient, atm.ground, 1.12);
+    const hemi = new THREE.HemisphereLight(atm.ambient, atm.ground, 1.18);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight(atm.sun, 1.15);
+    const sun = new THREE.DirectionalLight(atm.sun, 1.12);
     sun.position.set(150, 240, 105);
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0x9be2cc, 0.42);
+    const fill = new THREE.DirectionalLight(0x9be2cc, 0.45);
     fill.position.set(-140, 110, -110);
     scene.add(fill);
+    // Soft upward cave-bounce light so block undersides (-Y), cave ceilings & overhangs are crystal clear!
+    const bounce = new THREE.DirectionalLight(0xbcd8e6, 0.58);
+    bounce.position.set(0, -180, 0);
+    scene.add(bounce);
 
     const worldGroup = new THREE.Group();
     const overlayGroup = new THREE.Group();
@@ -855,10 +988,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.minDistance = 3; // Zoom cleanly inside cave mouths, under trees & up to hut doors!
-    controls.maxDistance = 380;
-    controls.maxPolarAngle = Math.PI * 0.485;
-    controls.minPolarAngle = 0.12;
+    controls.minDistance = 1.6; // Zoom cleanly inside tight caves, under overhangs & right up to chests/furnaces!
+    controls.maxDistance = 640;
+    controls.maxPolarAngle = Math.PI * 0.96; // Unlocked so users can look UP at block undersides & cave ceilings!
+    controls.minPolarAngle = 0.06;
     controls.screenSpacePanning = false;
     controls.target.set(buildOrigin.x, 65, buildOrigin.z);
     controls.update();
@@ -873,7 +1006,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         const tx = Math.round(controls.target.x);
         const tz = Math.round(controls.target.z);
         setBuildOrigin((prev) =>
-          Math.hypot(tx - prev.x, tz - prev.z) >= REBUILD_MOVE_THRESHOLD ? { x: tx, z: tz } : prev,
+          Math.hypot(tx - prev.x, tz - prev.z) >= rebuildThresholdRef.current ? { x: tx, z: tz } : prev,
         );
       }, 220);
     });
@@ -937,7 +1070,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
             camera.position.z,
             flyRegionRef.current.originX,
             flyRegionRef.current.originZ,
-            256,
+            Math.max(256, halfWindowRef.current),
             -64,
             320,
           );
@@ -945,7 +1078,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
           const lx = flyLastBuildRef.current.x;
           const lz = flyLastBuildRef.current.z;
-          if (Math.hypot(clamped.x - lx, clamped.z - lz) >= REBUILD_MOVE_THRESHOLD) {
+          if (Math.hypot(clamped.x - lx, clamped.z - lz) >= rebuildThresholdRef.current) {
             const nx = Math.round(clamped.x);
             const nz = Math.round(clamped.z);
             flyLastBuildRef.current = { x: nx, z: nz };
@@ -1117,8 +1250,9 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     if (!scene) return;
     const atm = DIM_ATMOSPHERE[dimension];
     scene.background = new THREE.Color(atm.sky);
-    scene.fog = new THREE.FogExp2(atm.fog, 0.0036);
-  }, [dimension]);
+    const fogDensity = Math.max(0.0011, 0.0034 * (96 / Math.max(96, halfWindow)));
+    scene.fog = new THREE.FogExp2(atm.fog, fogDensity);
+  }, [dimension, halfWindow]);
 
   useEffect(() => {
     if (!cameraGoal || !cameraRef.current || !controlsRef.current) return;
@@ -1153,21 +1287,22 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     camera.position.add(delta);
     controls.update();
     setBuildOrigin((prev) =>
-      Math.hypot(targetPlayer.x - prev.x, targetPlayer.z - prev.z) >= REBUILD_MOVE_THRESHOLD
+      Math.hypot(targetPlayer.x - prev.x, targetPlayer.z - prev.z) >= rebuildThreshold
         ? { x: Math.round(targetPlayer.x), z: Math.round(targetPlayer.z) }
         : prev,
     );
-  }, [followPlayerName, dimPlayers]);
+  }, [followPlayerName, dimPlayers, rebuildThreshold]);
 
   // Build Hollow Exposed-Voxel 3D World Mesh (ZERO air pillars, textured slabs/stairs/trees/caves/huts!)
   useEffect(() => {
     const worldGroup = worldGroupRef.current;
     if (!worldGroup) return;
 
-    const minWx = buildOrigin.x - HALF_WINDOW;
-    const maxWx = buildOrigin.x + HALF_WINDOW;
-    const minWz = buildOrigin.z - HALF_WINDOW;
-    const maxWz = buildOrigin.z + HALF_WINDOW;
+    const minWx = buildOrigin.x - halfWindow;
+    const maxWx = buildOrigin.x + halfWindow;
+    const minWz = buildOrigin.z - halfWindow;
+    const maxWz = buildOrigin.z + halfWindow;
+    const atlasRows = atlasRowsRef.current;
 
     if (!legacyBackendRef.current) {
       const minPx = Math.floor(minWx / 64);
@@ -1258,20 +1393,31 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
             const blk = lightB & 0x0f;
 
             // Update surface estimator cleanly for ground/camera defaults
-            if (mat.shape !== 'plant' && mat.shape !== 'floor_mat') {
+            if (
+              mat.shape !== 'plant' &&
+              mat.shape !== 'crop' &&
+              mat.shape !== 'floor_mat' &&
+              mat.shape !== 'flower_cluster' &&
+              mat.shape !== 'leaf_litter' &&
+              mat.shape !== 'torch' &&
+              mat.shape !== 'wall_torch'
+            ) {
               const key = ((wx - minWx) << 10) | (wz - minWz);
               const curTop = colTopMap.get(key);
               if (curTop === undefined || wy + 1 > curTop) colTopMap.set(key, wy + 1);
             }
 
-            // Smooth Sky + Torch illumination modulation
+            // Smooth Sky + Torch illumination modulation (lifted minimum floor so cave ceilings stay inspectable!)
             const bri = mat.emissive
               ? 1.0
-              : Math.min(1.0, 0.34 + Math.max(sky / 15, (blk / 15) * 0.94) * 0.66);
+              : Math.min(1.0, 0.48 + Math.max(sky / 15, (blk / 15) * 0.96) * 0.52);
             const warm = !mat.emissive && blk >= 4 && blk > sky * 0.65 ? (blk - 3) / 12 : 0;
             const lr = Math.min(255, Math.round(255 * bri * (1 + warm * 0.14)));
             const lg = Math.min(255, Math.round(255 * bri * (1 + warm * 0.03)));
             const lb = Math.max(0, Math.round(255 * bri * (1 - warm * 0.16)));
+
+            const facing: CardinalFacing = decoded?.facing ?? 'south';
+            const extraByte = p.extra ? p.extra[i] : 0;
 
             if (mat.shape === 'water') {
               waterB.pushBox(
@@ -1279,77 +1425,186 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                 fmask & 0x3f,
                 mat.topSlot, mat.sideSlot, mat.botSlot,
                 lr, lg, lb,
+                atlasRows,
+                { lx0: 0, ly0: 0, lz0: 0, lx1: 1, ly1: 0.875, lz1: 1 },
               );
               continue;
             }
 
+            if (mat.shape === 'leaf_litter' || mat.shape === 'flower_cluster') {
+              // Authentic 1–2 pixel height variation (multi-level 3D micro-clusters, NOT a flat single sticker!)
+              const kind =
+                mat.shape === 'leaf_litter'
+                  ? 'leaf_litter'
+                  : mat.variant === 'pink_petals'
+                    ? 'pink_petals'
+                    : 'wildflowers';
+              const parts = buildFloorClusterParts(kind, wx, wz, decoded?.variant ?? 3);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
             if (mat.shape === 'floor_mat') {
-              // Flat 2D wildflower / pink petal mat lying flush on top of the ground block
-              const col = mat.topSlot & 15;
-              const row = mat.topSlot >> 4;
-              const u0 = col / 16 + ATLAS_INSET;
-              const u1 = (col + 1) / 16 - ATLAS_INSET;
-              const v1 = 1 - row / 16 - ATLAS_INSET;
-              const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+              const uv = computeBoxFaceUvs(mat.topSlot, 'py', 0, 0, 0, 1, 1, 1, ATLAS_COLS, atlasRows, ATLAS_INSET);
               const my = wy + 0.035;
               cutoutB.pushQuad(
                 wx + 0.02, my, wz + 0.98,
                 wx + 0.98, my, wz + 0.98,
                 wx + 0.98, my, wz + 0.02,
                 wx + 0.02, my, wz + 0.02,
-                u0, v0, u1, v1, lr, lg, lb,
+                uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb,
               );
+              continue;
+            }
+
+            if (mat.shape === 'crop') {
+              // Minecraft's authentic 4-quad '#' hash grid (NOT an X-cross!)
+              const uv = computeBoxFaceUvs(mat.topSlot, 'pz', 0, 0, 0, 1, 1, 1, ATLAS_COLS, atlasRows, ATLAS_INSET);
+              const ch = 0.88;
+              cutoutB.pushQuad(wx + 0.25, wy, wz + 0.04, wx + 0.25, wy, wz + 0.96, wx + 0.25, wy + ch, wz + 0.96, wx + 0.25, wy + ch, wz + 0.04, uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb);
+              cutoutB.pushQuad(wx + 0.75, wy, wz + 0.04, wx + 0.75, wy, wz + 0.96, wx + 0.75, wy + ch, wz + 0.96, wx + 0.75, wy + ch, wz + 0.04, uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb);
+              cutoutB.pushQuad(wx + 0.04, wy, wz + 0.25, wx + 0.96, wy, wz + 0.25, wx + 0.96, wy + ch, wz + 0.25, wx + 0.04, wy + ch, wz + 0.25, uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb);
+              cutoutB.pushQuad(wx + 0.04, wy, wz + 0.75, wx + 0.96, wy, wz + 0.75, wx + 0.96, wy + ch, wz + 0.75, wx + 0.04, wy + ch, wz + 0.75, uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb);
               continue;
             }
 
             if (mat.shape === 'plant') {
-              const col = mat.topSlot & 15;
-              const row = mat.topSlot >> 4;
-              const u0 = col / 16 + ATLAS_INSET;
-              const u1 = (col + 1) / 16 - ATLAS_INSET;
-              const v1 = 1 - row / 16 - ATLAS_INSET;
-              const v0 = 1 - (row + 1) / 16 + ATLAS_INSET;
+              const uv = computeBoxFaceUvs(mat.topSlot, 'pz', 0, 0, 0, 1, 1, 1, ATLAS_COLS, atlasRows, ATLAS_INSET);
               cutoutB.pushQuad(
-                wx + 0.14, wy, wz + 0.14,
-                wx + 0.86, wy, wz + 0.86,
-                wx + 0.86, wy + 0.92, wz + 0.86,
-                wx + 0.14, wy + 0.92, wz + 0.14,
-                u0, v0, u1, v1, lr, lg, lb,
+                wx + 0.14, wy, wz + 0.14, wx + 0.86, wy, wz + 0.86,
+                wx + 0.86, wy + 0.92, wz + 0.86, wx + 0.14, wy + 0.92, wz + 0.14,
+                uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb,
               );
               cutoutB.pushQuad(
-                wx + 0.86, wy, wz + 0.14,
-                wx + 0.14, wy, wz + 0.86,
-                wx + 0.14, wy + 0.92, wz + 0.86,
-                wx + 0.86, wy + 0.92, wz + 0.14,
-                u0, v0, u1, v1, lr, lg, lb,
+                wx + 0.86, wy, wz + 0.14, wx + 0.14, wy, wz + 0.86,
+                wx + 0.14, wy + 0.92, wz + 0.86, wx + 0.86, wy + 0.92, wz + 0.14,
+                uv.u0, uv.v0, uv.u1, uv.v1, lr, lg, lb,
               );
               continue;
             }
 
-            const targetB = mat.shape === 'cutout_cube' || mat.shape === 'trapdoor' ? cutoutB : solidB;
+            if (mat.shape === 'torch' || mat.shape === 'wall_torch') {
+              const tv = mat.variant === 'soul' ? 'soul' : mat.variant === 'redstone' ? 'redstone' : 'normal';
+              const parts = buildTorchParts(facing, mat.shape === 'wall_torch', tv);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'lantern') {
+              const getN = makeNeighborGetter(wx, wy, wz);
+              const inferredHanging = !getN(0, -1, 0) && Boolean(getN(0, 1, 0));
+              const isHanging = decoded ? decoded.isSpecial || inferredHanging : inferredHanging;
+              const lv = mat.variant === 'soul' ? 'soul' : 'normal';
+              const parts = buildLanternParts(isHanging, lv);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'campfire') {
+              const cv = mat.variant === 'soul' ? 'soul' : 'normal';
+              const parts = buildCampfireParts(cv);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'chest') {
+              const parts = buildChestParts(facing, mat.altSlot ?? 277);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows, facing, mat.frontSlot);
+              continue;
+            }
+
+            if (mat.shape === 'bed') {
+              const isHead = decoded?.isSpecial ?? isTopHalf;
+              const parts = buildBedParts(facing, isHead, mat.rgb, mat.altSlot ?? 276);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'banner') {
+              const isWall = decoded?.isSpecial ?? false;
+              const patId = decoded?.style ?? 0;
+              const patDye = MC_DYE_COLORS[extraByte & 0x0f] ?? MC_DYE_COLORS[0];
+              const parts = buildBannerParts(facing, isWall, mat.rgb, patDye.rgb, patId);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'rail') {
+              const rv =
+                mat.variant === 'powered'
+                  ? 'powered'
+                  : mat.variant === 'detector'
+                    ? 'detector'
+                    : mat.variant === 'activator'
+                      ? 'activator'
+                      : 'normal';
+              const parts = buildRailParts(decoded?.axis ?? 'z', rv);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'button') {
+              const b = buildButtonBox(facing, decoded?.attachment ?? 'wall');
+              solidB.pushBox(
+                wx + b.x0, wy + b.y0, wz + b.z0,
+                wx + b.x1, wy + b.y1, wz + b.z1,
+                0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
+              );
+              continue;
+            }
+
+            if (mat.shape === 'lever') {
+              const parts = buildLeverParts(facing, decoded?.attachment ?? 'floor', isOpen);
+              solidB.pushStyledParts(wx, wy, wz, parts, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows);
+              continue;
+            }
+
+            if (mat.shape === 'shelf') {
+              const boxes = buildShelfBoxes(facing);
+              for (const b of boxes) {
+                solidB.pushBox(
+                  wx + b.x0, wy + b.y0, wz + b.z0,
+                  wx + b.x1, wy + b.y1, wz + b.z1,
+                  0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                  { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
+                );
+              }
+              continue;
+            }
+
+            const targetB =
+              mat.shape === 'cutout_cube' || mat.shape === 'trapdoor' || mat.shape === 'door'
+                ? cutoutB
+                : solidB;
 
             if (mat.shape === 'slab') {
               const y0 = isTopHalf ? wy + 0.5 : wy;
               const y1 = isTopHalf ? wy + 1.0 : wy + 0.5;
+              const ly0 = isTopHalf ? 0.5 : 0;
+              const ly1 = isTopHalf ? 1.0 : 0.5;
               targetB.pushBox(
                 wx, y0, wz, wx + 1, y1, wz + 1,
                 (fmask & 0x3f) | 0x03,
                 mat.topSlot, mat.sideSlot, mat.botSlot,
                 lr, lg, lb,
+                atlasRows,
+                { lx0: 0, ly0, lz0: 0, lx1: 1, ly1, lz1: 1 },
+                facing,
+                mat.frontSlot,
               );
             } else if (mat.shape === 'stair') {
               const getN = makeNeighborGetter(wx, wy, wz);
-              const facing: CardinalFacing =
+              const sf: CardinalFacing =
                 decoded?.facing ?? neighborMap.get(`${wx},${wy},${wz}`)?.facing ?? inferStairFacing(getN);
-              const cornerShape = computeStairShape(facing, isTopHalf, getN);
-              const boxes = buildStairBoxes(facing, isTopHalf, cornerShape);
+              const cornerShape = computeStairShape(sf, isTopHalf, getN);
+              const boxes = buildStairBoxes(sf, isTopHalf, cornerShape);
               for (const b of boxes) {
                 targetB.pushBox(
                   wx + b.x0, wy + b.y0, wz + b.z0,
                   wx + b.x1, wy + b.y1, wz + b.z1,
-                  0x3f,
-                  mat.topSlot, mat.sideSlot, mat.botSlot,
-                  lr, lg, lb,
+                  0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                  { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
                 );
               }
             } else if (mat.shape === 'fence' || mat.shape === 'wall') {
@@ -1360,45 +1615,54 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                 targetB.pushBox(
                   wx + b.x0, wy + b.y0, wz + b.z0,
                   wx + b.x1, wy + b.y1, wz + b.z1,
-                  0x3f,
-                  mat.topSlot, mat.sideSlot, mat.botSlot,
-                  lr, lg, lb,
+                  0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                  { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
+                );
+              }
+            } else if (mat.shape === 'fence_gate') {
+              const boxes = buildFenceGateBoxes(facing, isOpen);
+              for (const b of boxes) {
+                targetB.pushBox(
+                  wx + b.x0, wy + b.y0, wz + b.z0,
+                  wx + b.x1, wy + b.y1, wz + b.z1,
+                  0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                  { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
                 );
               }
             } else if (mat.shape === 'trapdoor') {
-              const facing: CardinalFacing = decoded?.facing ?? 'south';
               const b = buildTrapdoorBox(isTopHalf, isOpen, facing);
               targetB.pushBox(
                 wx + b.x0, wy + b.y0, wz + b.z0,
                 wx + b.x1, wy + b.y1, wz + b.z1,
-                0x3f,
-                mat.topSlot, mat.sideSlot, mat.botSlot,
-                lr, lg, lb,
+                0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
               );
             } else if (mat.shape === 'door') {
               const getN = makeNeighborGetter(wx, wy, wz);
-              const facing: CardinalFacing = decoded?.facing ?? inferDoorFacing(getN);
-              const b = buildDoorBox(facing, isOpen);
+              const df: CardinalFacing = decoded?.facing ?? inferDoorFacing(getN);
+              const b = buildDoorBox(df, isOpen);
+              // Use distinct top/bottom door half textures!
+              const isUpperHalf = Boolean(decoded?.isTopHalf || getN(0, -1, 0)?.shape === 'door');
+              const doorSlot = isUpperHalf ? mat.topSlot : (mat.altSlot ?? mat.topSlot);
               targetB.pushBox(
                 wx + b.x0, wy + b.y0, wz + b.z0,
                 wx + b.x1, wy + b.y1, wz + b.z1,
-                0x3f,
-                mat.topSlot, mat.sideSlot, mat.botSlot,
-                lr, lg, lb,
+                0x3f, doorSlot, doorSlot, doorSlot, lr, lg, lb, atlasRows,
+                { lx0: b.x0, ly0: b.y0, lz0: b.z0, lx1: b.x1, ly1: b.y1, lz1: b.z1 },
               );
             } else if (mat.shape === 'carpet') {
+              const ch = mat.variant === 'snow' ? 0.125 : 0.0625;
               targetB.pushBox(
-                wx, wy, wz, wx + 1, wy + 0.08, wz + 1,
-                0x3f,
-                mat.topSlot, mat.sideSlot, mat.botSlot,
-                lr, lg, lb,
+                wx, wy, wz, wx + 1, wy + ch, wz + 1,
+                0x3f, mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                { lx0: 0, ly0: 0, lz0: 0, lx1: 1, ly1: ch, lz1: 1 },
               );
             } else if (mat.shape === 'farmland') {
               targetB.pushBox(
                 wx, wy, wz, wx + 1, wy + 0.9375, wz + 1,
                 (fmask & 0x3f) | 0x01,
-                mat.topSlot, mat.sideSlot, mat.botSlot,
-                lr, lg, lb,
+                mat.topSlot, mat.sideSlot, mat.botSlot, lr, lg, lb, atlasRows,
+                { lx0: 0, ly0: 0, lz0: 0, lx1: 1, ly1: 0.9375, lz1: 1 },
               );
             } else {
               targetB.pushBox(
@@ -1406,6 +1670,10 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
                 fmask & 0x3f,
                 mat.topSlot, mat.sideSlot, mat.botSlot,
                 lr, lg, lb,
+                atlasRows,
+                { lx0: 0, ly0: 0, lz0: 0, lx1: 1, ly1: 1, lz1: 1 },
+                facing,
+                mat.frontSlot,
               );
             }
           }
@@ -1414,7 +1682,8 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         sampleTerrainYRef.current = (wx: number, wz: number) => {
           const gx = Math.floor(wx) - minWx;
           const gz = Math.floor(wz) - minWz;
-          if (gx >= 0 && gx < HALF_WINDOW * 2 && gz >= 0 && gz < HALF_WINDOW * 2) {
+          const span = halfWindow * 2;
+          if (gx >= 0 && gx < span && gz >= 0 && gz < span) {
             const top = colTopMap.get((gx << 10) | gz);
             if (top !== undefined) return top;
           }
@@ -1465,7 +1734,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         }
 
         if (showGrid) {
-          const span = HALF_WINDOW * 2;
+          const span = halfWindow * 2;
           const gridHelper = new THREE.GridHelper(span, Math.floor(span / 16), 0x2dd4bf, 0x1e3a34);
           gridHelper.position.set(
             Math.floor(buildOrigin.x / 16) * 16,
@@ -1482,7 +1751,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     }
 
     // Backwards-compatible legacy 2.5D heightmap fallback (pre-v9 Colab session)
-    const span = HALF_WINDOW * 2;
+    const span = halfWindow * 2;
     const minRx = Math.floor(minWx / 512);
     const maxRx = Math.floor((maxWx - 1) / 512);
     const minRz = Math.floor(minWz / 512);
@@ -1555,6 +1824,7 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
     }
   }, [
     buildOrigin,
+    halfWindow,
     dimension,
     source,
     mode,
@@ -1853,9 +2123,11 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
       onWheel={(e) => {
         if (!flyMode) return;
         e.stopPropagation();
-        const delta = e.deltaY < 0 ? 4 : -4;
         setFlySpeed((prev) => {
-          const next = Math.max(8, Math.min(90, prev + delta));
+          const next =
+            e.deltaY < 0
+              ? getNextFlySpeed(prev)
+              : Math.max(5, prev === 48 ? 32 : prev === 32 ? 24 : prev === 24 ? 16 : prev === 16 ? 8 : 5);
           flySpeedRef.current = next;
           return next;
         });
@@ -2039,6 +2311,16 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
 
         <button
           type="button"
+          onClick={() => setRadiusId(getNextRenderRadiusId(radiusId))}
+          title={`Render distance: ${radiusPreset.label} (${radiusPreset.halfWindow * 2}×${radiusPreset.halfWindow * 2} blocks) — tap to expand`}
+          aria-label="Toggle chunk render distance"
+          className="h-9 px-2.5 inline-flex items-center justify-center rounded-xl border border-white/15 bg-[#0b110f]/88 backdrop-blur-md text-[11px] font-mono font-bold text-teal-300 hover:bg-[#172320] active:scale-95 shadow-lg"
+        >
+          {radiusPreset.label}
+        </button>
+
+        <button
+          type="button"
           onClick={() => {
             onStopFollow();
             if (flyMode) onFlyModeChange(false);
@@ -2059,13 +2341,13 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
         </button>
       </div>
 
-      {/* Spectator Fly-Around HUD (compact single-row frosted bar + touch controls on small screens) */}
+      {/* Spectator Fly-Around HUD (compact single-row frosted bar + clickable speed toggle 5/8/16/24/32/48) */}
       {flyMode && (
         <div
           className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[calc(100%-24px)]"
           onClick={(e) => e.stopPropagation()}
         >
-          <div className="w-fit flex items-center gap-2 rounded-2xl border border-amber-400/35 bg-[#090f0d]/90 backdrop-blur-md px-3 py-1.5 text-[11px] text-[#eef2f0] shadow-[0_12px_32px_rgba(0,0,0,0.5)] whitespace-nowrap">
+          <div className="w-fit flex items-center gap-2 rounded-2xl border border-amber-400/35 bg-[#090f0d]/92 px-3 py-1.5 text-[11px] text-[#eef2f0] shadow-[0_12px_32px_rgba(0,0,0,0.5)] whitespace-nowrap">
             <span className="inline-flex items-center gap-1.5 font-bold text-amber-300">
               <Eye className="h-3.5 w-3.5 shrink-0" />
               <span>Spectator Fly</span>
@@ -2080,9 +2362,21 @@ export const WorldMap3DCanvas: React.FC<WorldMap3DCanvasProps> = ({
             <span className="hidden lg:inline font-mono text-[10px] text-[#b4c4bc]">
               <kbd className="rounded bg-white/10 px-1 py-0.5 text-white">Space</kbd>/<kbd className="rounded bg-white/10 px-1 py-0.5 text-white">Shift</kbd> Alt
             </span>
-            <span className="font-mono text-[10px] text-teal-300 tabular-nums">
+            <button
+              type="button"
+              onClick={() => {
+                setFlySpeed((prev) => {
+                  const next = getNextFlySpeed(prev);
+                  flySpeedRef.current = next;
+                  return next;
+                });
+              }}
+              title="Tap to cycle flying speed (5 → 8 → 16 → 24 → 32 → 48 b/s)"
+              aria-label={`Flying speed ${flySpeed} blocks per second. Click to change.`}
+              className="rounded-lg border border-teal-400/40 bg-teal-500/15 hover:bg-teal-500/25 active:scale-95 px-2 py-0.5 font-mono text-[10.5px] font-bold text-teal-200 tabular-nums transition-all cursor-pointer"
+            >
               {flySpeed} b/s
-            </span>
+            </button>
             <button
               type="button"
               onClick={() => onFlyModeChange(false)}

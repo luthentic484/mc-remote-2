@@ -60,6 +60,7 @@ import {
   pickPlayerTrailColor,
   type MapDimension,
 } from '../utils/playerFormat';
+import { RENDER_RADIUS_PRESETS, type RenderRadiusPreset } from '../utils/voxelGeometry';
 
 interface WorldMapTabProps {
   radar: RadarResponse | null;
@@ -163,6 +164,7 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
   const [showLedgerPins, setShowLedgerPins] = useState(false);
   const [showPlayerLabels, setShowPlayerLabels] = useState(true);
   const [flyMode, setFlyMode] = useState(false);
+  const [renderRadius, setRenderRadius] = useState<RenderRadiusPreset['id']>('near');
   const [hiddenTrailPlayers, setHiddenTrailPlayers] = useState<Record<string, boolean>>({});
   const [highlightedPlayer, setHighlightedPlayer] = useState<string | null>(null);
   const [followPlayerName, setFollowPlayerName] = useState<string | null>(null);
@@ -1504,6 +1506,8 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
                   void triggerInspectCoord(bx, bz, by);
                 }}
                 onHoverWorld={setHoverWorld}
+                renderRadius={renderRadius}
+                onRenderRadiusChange={setRenderRadius}
               />
             </Suspense>
           ) : (
@@ -2019,6 +2023,32 @@ export const WorldMapTab: React.FC<WorldMapTabProps> = ({
               <h3 className="text-xs font-bold uppercase tracking-wider text-[#525c57] dark:text-[#94a39c] mb-1">
                 Map Overlays
               </h3>
+              {viewMode === '3d' && (
+                <div className="rounded-xl border border-[#e2e5df] dark:border-[#232c28] bg-white dark:bg-[#151b19] p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold text-[#141816] dark:text-white">
+                    <span>3D Render Distance</span>
+                    <span className="font-mono text-[10.5px] text-teal-600 dark:text-teal-300">
+                      {(RENDER_RADIUS_PRESETS.find((p) => p.id === renderRadius) ?? RENDER_RADIUS_PRESETS[0]).halfWindow * 2} blocks
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {RENDER_RADIUS_PRESETS.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setRenderRadius(p.id)}
+                        className={`rounded-lg py-1 text-[11px] font-mono font-bold transition-colors ${
+                          renderRadius === p.id
+                            ? 'bg-teal-700 dark:bg-teal-500 text-white dark:text-[#0b0e0d]'
+                            : 'bg-[#eceee9] dark:bg-[#1b2320] text-[#525c57] dark:text-[#94a39c] hover:text-[#141816] dark:hover:text-white'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               {[
                 {
                   label: 'Player Labels',

@@ -1124,7 +1124,7 @@ def collect_state(role="admin", log_limit=None):
             "hist": {"tps": list(hist_tps), "cpu": list(hist_cpu), "ram": list(hist_ram)},
             "auto_backup": state["auto_backup"], "newest_top": state["newest_top"],
             "status_msg": state["status_msg"], "status_col": state["status_col"],
-            "api_version": 11,
+            "api_version": 12,
             "role": role,
             "viewer_url": (f"{state['popout_base']}/?k={urllib.parse.quote(viewer_token)}" if (role == "admin" and state.get("popout_base")) else ""),
             "logs": {"lines": log_lines, "total": tot_c, "err": err_c, "warn": warn_c, "info": info_c},
@@ -6552,7 +6552,7 @@ def _render_region_tile_png(lvl, dim_clean, rx, rz, world_base=None, cache_key="
 _ATLAS_LOCK = threading.Lock()
 _MESH_PATCH_LOCKS = collections.defaultdict(threading.Lock)
 
-# Canonical 256-slot (16x16 grid of 16x16 textures) Minecraft block atlas
+# Canonical 512-slot (16x32 grid of 16x16 textures = 256x512) Minecraft block atlas
 # Each entry: (slot_idx, candidate_png_names, tint_rgb_or_None, fallback_rgb)
 _ATLAS_SLOT_DEFS = (
     (0, ("white_concrete.png", "quartz_block_top.png"), None, (240, 240, 240)),
@@ -6596,23 +6596,23 @@ _ATLAS_SLOT_DEFS = (
     (38, ("oak_planks.png",), None, (162, 130, 78)),
     (39, ("birch_log.png",), None, (224, 222, 216)),
     (40, ("birch_log_top.png",), None, (208, 194, 146)),
-    (41, ("birch_planks.png",), None, (212, 200, 152)),
+    (41, ("birch_planks.png",), None, (192, 175, 121)),
     (42, ("spruce_log.png",), None, (68, 48, 28)),
     (43, ("spruce_log_top.png",), None, (118, 86, 52)),
-    (44, ("spruce_planks.png",), None, (106, 78, 46)),
+    (44, ("spruce_planks.png",), None, (114, 84, 48)),
     (45, ("dark_oak_log.png",), None, (54, 42, 26)),
-    (46, ("dark_oak_planks.png",), None, (66, 44, 22)),
+    (46, ("dark_oak_planks.png",), None, (66, 43, 20)),
     (47, ("jungle_log.png",), None, (94, 74, 38)),
-    (48, ("jungle_planks.png",), None, (162, 116, 82)),
+    (48, ("jungle_planks.png",), None, (160, 115, 80)),
     (49, ("acacia_log.png",), None, (104, 98, 92)),
-    (50, ("acacia_planks.png",), None, (168, 92, 50)),
+    (50, ("acacia_planks.png",), None, (168, 90, 50)),
     (51, ("cherry_log.png",), None, (54, 36, 42)),
     (52, ("cherry_planks.png",), None, (226, 178, 172)),
     (53, ("mangrove_log.png",), None, (86, 66, 52)),
-    (54, ("mangrove_planks.png",), None, (118, 54, 48)),
-    (55, ("bamboo_planks.png", "birch_planks.png"), None, (196, 174, 74)),
+    (54, ("mangrove_planks.png",), None, (117, 54, 48)),
+    (55, ("bamboo_planks.png", "birch_planks.png"), None, (193, 173, 80)),
     (56, ("pale_oak_log.png", "birch_log.png"), None, (86, 84, 82)),
-    (57, ("pale_oak_planks.png", "birch_planks.png"), None, (226, 218, 212)),
+    (57, ("pale_oak_planks.png", "birch_planks.png"), None, (227, 217, 212)),
     (58, ("oak_leaves.png",), (94, 162, 62), (74, 138, 52)),
     (59, ("birch_leaves.png",), (126, 170, 84), (108, 152, 76)),
     (60, ("spruce_leaves.png",), (88, 138, 88), (66, 108, 66)),
@@ -6687,16 +6687,16 @@ _ATLAS_SLOT_DEFS = (
     (129, ("end_stone_bricks.png",), None, (214, 211, 152)),
     (130, ("purpur_block.png",), None, (168, 121, 168)),
     (131, ("terracotta.png",), None, (152, 92, 67)),
-    (132, ("white_wool.png",), None, (242, 244, 246)),
-    (133, ("red_wool.png",), None, (164, 46, 42)),
-    (134, ("blue_wool.png",), None, (56, 76, 168)),
-    (135, ("yellow_wool.png",), None, (234, 206, 48)),
-    (136, ("brown_wool.png",), None, (114, 74, 44)),
-    (137, ("gray_wool.png",), None, (78, 82, 86)),
-    (138, ("black_wool.png",), None, (34, 34, 40)),
-    (139, ("green_wool.png",), None, (82, 118, 42)),
-    (140, ("cyan_wool.png",), None, (42, 138, 154)),
-    (141, ("orange_wool.png",), None, (224, 122, 34)),
+    (132, ("white_wool.png",), None, (233, 236, 236)),
+    (133, ("red_wool.png",), None, (161, 39, 34)),
+    (134, ("blue_wool.png",), None, (53, 57, 157)),
+    (135, ("yellow_wool.png",), None, (248, 198, 39)),
+    (136, ("brown_wool.png",), None, (114, 71, 40)),
+    (137, ("gray_wool.png",), None, (62, 68, 71)),
+    (138, ("black_wool.png",), None, (20, 21, 25)),
+    (139, ("green_wool.png",), None, (84, 109, 27)),
+    (140, ("cyan_wool.png",), None, (21, 137, 145)),
+    (141, ("orange_wool.png",), None, (240, 118, 19)),
     (142, ("mud_bricks.png",), None, (136, 103, 79)),
     (143, ("tuff_bricks.png",), None, (98, 102, 94)),
     (144, ("prismarine.png",), None, (98, 162, 146)),
@@ -6710,7 +6710,7 @@ _ATLAS_SLOT_DEFS = (
     (152, ("brown_terracotta.png",), None, (77, 50, 35)),
     (153, ("light_gray_terracotta.png",), None, (135, 107, 98)),
     (154, ("cyan_terracotta.png",), None, (86, 91, 91)),
-    (155, ("spruce_door_top.png", "oak_door_top.png"), None, (106, 78, 46)),
+    (155, ("spruce_door_top.png", "oak_door_top.png"), None, (114, 84, 48)),
     (156, ("bush.png", "tall_grass_bottom.png", "short_grass.png"), (108, 168, 76), (108, 168, 76)),
     (157, ("vine.png",), (94, 154, 62), (76, 136, 48)),
     (158, ("magma.png",), None, (162, 74, 34)),
@@ -6722,9 +6722,124 @@ _ATLAS_SLOT_DEFS = (
     (164, ("stripped_birch_log.png",), None, (204, 188, 132)),
     (165, ("stripped_spruce_log.png",), None, (118, 90, 56)),
     (166, ("barrel_side.png", "oak_planks.png"), None, (162, 118, 62)),
-    (167, ("spruce_trapdoor.png", "spruce_planks.png"), None, (106, 78, 46)),
-    (168, ("birch_trapdoor.png", "birch_planks.png"), None, (212, 200, 152)),
+    (167, ("spruce_trapdoor.png", "spruce_planks.png"), None, (114, 84, 48)),
+    (168, ("birch_trapdoor.png", "birch_planks.png"), None, (192, 175, 121)),
     (169, ("pink_petals.png",), None, (244, 178, 212)),
+    # === Expanded MCV3 Slots 170..286 ===
+    (170, ("deepslate_coal_ore.png", "coal_ore.png"), None, (66, 68, 74)),
+    (171, ("deepslate_iron_ore.png", "iron_ore.png"), None, (112, 98, 92)),
+    (172, ("deepslate_copper_ore.png", "copper_ore.png"), None, (116, 102, 84)),
+    (173, ("deepslate_gold_ore.png", "gold_ore.png"), None, (148, 128, 66)),
+    (174, ("deepslate_diamond_ore.png", "diamond_ore.png"), None, (72, 148, 158)),
+    (175, ("deepslate_redstone_ore.png", "redstone_ore.png"), None, (132, 62, 62)),
+    (176, ("deepslate_lapis_ore.png", "lapis_ore.png"), None, (66, 84, 142)),
+    (177, ("deepslate_emerald_ore.png", "emerald_ore.png"), None, (62, 138, 86)),
+    (178, ("furnace_side.png",), None, (118, 118, 120)),
+    (179, ("crafting_table_side.png",), None, (152, 108, 68)),
+    (180, ("smoker_front.png", "furnace_front.png"), None, (98, 94, 88)),
+    (181, ("smoker_side.png", "furnace_side.png"), None, (108, 102, 94)),
+    (182, ("smoker_top.png", "furnace_top.png"), None, (102, 98, 94)),
+    (183, ("blast_furnace_front.png", "furnace_front.png"), None, (86, 88, 92)),
+    (184, ("blast_furnace_side.png", "furnace_side.png"), None, (92, 94, 98)),
+    (185, ("blast_furnace_top.png", "smooth_stone.png"), None, (112, 114, 118)),
+    (186, ("oak_planks.png",), None, (162, 118, 62)),  # chest_top fallback (refined below)
+    (187, ("oak_planks.png",), None, (152, 108, 56)),  # chest_side
+    (188, ("oak_planks.png",), None, (156, 112, 58)),  # chest_front
+    (189, ("obsidian.png",), None, (28, 52, 56)),      # ender_chest_top
+    (190, ("obsidian.png",), None, (24, 48, 52)),      # ender_chest_side
+    (191, ("obsidian.png",), None, (26, 50, 54)),      # ender_chest_front
+    (192, ("oak_planks.png",), None, (156, 110, 58)),  # trapped_chest_front
+    (193, ("chiseled_bookshelf_empty.png", "bookshelf.png"), None, (152, 118, 72)),
+    (194, ("lectern_top.png", "oak_planks.png"), None, (162, 124, 72)),
+    (195, ("loom_front.png", "oak_planks.png"), None, (152, 120, 78)),
+    (196, ("smithing_table_top.png", "dark_oak_planks.png"), None, (62, 60, 72)),
+    (197, ("smithing_table_side.png", "dark_oak_planks.png"), None, (68, 62, 68)),
+    (198, ("cartography_table_top.png", "dark_oak_planks.png"), None, (148, 128, 92)),
+    (199, ("fletching_table_top.png", "birch_planks.png"), None, (196, 178, 126)),
+    # All wood + iron trapdoors (200..207)
+    (200, ("dark_oak_trapdoor.png", "dark_oak_planks.png"), None, (66, 43, 20)),
+    (201, ("jungle_trapdoor.png", "jungle_planks.png"), None, (160, 115, 80)),
+    (202, ("acacia_trapdoor.png", "acacia_planks.png"), None, (168, 90, 50)),
+    (203, ("cherry_trapdoor.png", "cherry_planks.png"), None, (226, 178, 172)),
+    (204, ("mangrove_trapdoor.png", "mangrove_planks.png"), None, (117, 54, 48)),
+    (205, ("bamboo_trapdoor.png", "bamboo_planks.png"), None, (193, 173, 80)),
+    (206, ("pale_oak_trapdoor.png", "pale_oak_planks.png"), None, (227, 217, 212)),
+    (207, ("iron_trapdoor.png", "iron_block.png"), None, (212, 214, 218)),
+    # All wood + iron door halves (208..227)
+    (208, ("oak_door_bottom.png", "oak_planks.png"), None, (162, 130, 78)),
+    (209, ("spruce_door_bottom.png", "spruce_planks.png"), None, (114, 84, 48)),
+    (210, ("birch_door_top.png", "birch_planks.png"), None, (192, 175, 121)),
+    (211, ("birch_door_bottom.png", "birch_planks.png"), None, (192, 175, 121)),
+    (212, ("dark_oak_door_top.png", "dark_oak_planks.png"), None, (66, 43, 20)),
+    (213, ("dark_oak_door_bottom.png", "dark_oak_planks.png"), None, (66, 43, 20)),
+    (214, ("jungle_door_top.png", "jungle_planks.png"), None, (160, 115, 80)),
+    (215, ("jungle_door_bottom.png", "jungle_planks.png"), None, (160, 115, 80)),
+    (216, ("acacia_door_top.png", "acacia_planks.png"), None, (168, 90, 50)),
+    (217, ("acacia_door_bottom.png", "acacia_planks.png"), None, (168, 90, 50)),
+    (218, ("cherry_door_top.png", "cherry_planks.png"), None, (226, 178, 172)),
+    (219, ("cherry_door_bottom.png", "cherry_planks.png"), None, (226, 178, 172)),
+    (220, ("mangrove_door_top.png", "mangrove_planks.png"), None, (117, 54, 48)),
+    (221, ("mangrove_door_bottom.png", "mangrove_planks.png"), None, (117, 54, 48)),
+    (222, ("bamboo_door_top.png", "bamboo_planks.png"), None, (193, 173, 80)),
+    (223, ("bamboo_door_bottom.png", "bamboo_planks.png"), None, (193, 173, 80)),
+    (224, ("pale_oak_door_top.png", "pale_oak_planks.png"), None, (227, 217, 212)),
+    (225, ("pale_oak_door_bottom.png", "pale_oak_planks.png"), None, (227, 217, 212)),
+    (226, ("iron_door_top.png", "iron_block.png"), None, (216, 218, 222)),
+    (227, ("iron_door_bottom.png", "iron_block.png"), None, (216, 218, 222)),
+    # Canonical 16 wool/dye textures (232..247)
+    (232, ("white_wool.png",), None, (233, 236, 236)),
+    (233, ("orange_wool.png",), None, (240, 118, 19)),
+    (234, ("magenta_wool.png",), None, (189, 68, 179)),
+    (235, ("light_blue_wool.png",), None, (58, 175, 217)),
+    (236, ("yellow_wool.png",), None, (248, 198, 39)),
+    (237, ("lime_wool.png",), None, (112, 185, 25)),
+    (238, ("pink_wool.png",), None, (237, 141, 172)),
+    (239, ("gray_wool.png",), None, (62, 68, 71)),
+    (240, ("light_gray_wool.png",), None, (142, 142, 134)),
+    (241, ("cyan_wool.png",), None, (21, 137, 145)),
+    (242, ("purple_wool.png",), None, (121, 42, 172)),
+    (243, ("blue_wool.png",), None, (53, 57, 157)),
+    (244, ("brown_wool.png",), None, (114, 71, 40)),
+    (245, ("green_wool.png",), None, (84, 109, 27)),
+    (246, ("red_wool.png",), None, (161, 39, 34)),
+    (247, ("black_wool.png",), None, (20, 21, 25)),
+    # Rails, leaf litter & saplings (248..255)
+    (248, ("rail.png",), None, (138, 128, 112)),
+    (249, ("powered_rail.png",), None, (212, 174, 72)),
+    (250, ("detector_rail.png",), None, (176, 86, 72)),
+    (251, ("activator_rail.png",), None, (168, 72, 62)),
+    (252, ("leaf_litter.png", "dead_bush.png"), None, (148, 102, 58)),
+    (253, ("spruce_sapling.png",), None, (78, 118, 72)),
+    (254, ("cherry_sapling.png",), None, (238, 168, 198)),
+    (255, ("dark_oak_sapling.png",), None, (108, 134, 62)),
+    # Extra flowers, torches, lanterns, workstations, solid base, pillow, latches, metal blocks (256..286)
+    (256, ("oxeye_daisy.png",), None, (242, 240, 224)),
+    (257, ("cornflower.png",), None, (72, 112, 224)),
+    (258, ("lily_of_the_valley.png",), None, (238, 242, 240)),
+    (259, ("allium.png",), None, (188, 122, 226)),
+    (260, ("red_tulip.png",), None, (224, 58, 52)),
+    (261, ("orange_tulip.png",), None, (236, 124, 38)),
+    (262, ("white_tulip.png",), None, (242, 242, 244)),
+    (263, ("pink_tulip.png",), None, (238, 152, 186)),
+    (265, ("soul_torch.png",), None, (96, 232, 240)),
+    (266, ("redstone_torch.png",), None, (255, 72, 54)),
+    (268, ("soul_lantern.png",), None, (98, 224, 238)),
+    (270, ("stonecutter_top.png", "smooth_stone.png"), None, (134, 132, 130)),
+    (271, ("stonecutter_side.png", "smooth_stone.png"), None, (124, 122, 120)),
+    (272, ("composter_side.png", "spruce_planks.png"), None, (122, 92, 54)),
+    (273, ("composter_top.png", "spruce_planks.png"), None, (108, 82, 48)),
+    (274, ("grindstone_side.png", "stone.png"), None, (136, 136, 138)),
+    (275, (), None, (248, 248, 248)),  # pure solid base for 3D vertex-colored parts (torch/lantern/rail/bed/banner)
+    (276, (), None, (244, 246, 246)),  # bed pillow
+    (277, (), None, (192, 196, 204)),  # iron chest latch
+    (278, (), None, (116, 232, 224)),  # ender chest clasp
+    (279, ("cobblestone.png",), None, (112, 112, 116)),  # lever base
+    (280, ("oak_planks.png",), None, (132, 98, 56)),     # lever stick
+    (282, ("iron_block.png",), None, (220, 222, 226)),
+    (283, ("gold_block.png",), None, (246, 208, 62)),
+    (284, ("diamond_block.png",), None, (98, 236, 228)),
+    (285, ("emerald_block.png",), None, (42, 204, 88)),
+    (286, ("lapis_block.png",), None, (30, 68, 148)),
 )
 
 def _tint_tile_rgba(tile, rgb):
@@ -6741,8 +6856,11 @@ def _proc_fallback_tile(slot, base_rgb):
     br, bg, bb = base_rgb
     img = Image.new("RGBA", (16, 16))
     px = img.load()
+    if slot in (275, 276, 277, 278):
+        img = Image.new("RGBA", (16, 16), (br, bg, bb, 255))
+        return img
     is_foliage = slot in (58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 85)
-    is_plant = slot in (69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 82, 83, 92, 93, 156, 157, 161, 162, 169)
+    is_plant = slot in (69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 82, 83, 92, 93, 156, 157, 161, 162, 169, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 265, 266, 268)
     for yy in range(16):
         for xx in range(16):
             h = ((xx * 37 + yy * 73 + slot * 19) ^ (xx * yy)) & 31
@@ -6770,7 +6888,7 @@ def _proc_fallback_tile(slot, base_rgb):
 def _build_mc_texture_atlas():
     from PIL import Image
     os.makedirs(MAP_TEX_CACHE, exist_ok=True)
-    atlas_path = os.path.join(MAP_TEX_CACHE, "atlas_v1.png")
+    atlas_path = os.path.join(MAP_TEX_CACHE, "atlas_v2.png")
     if os.path.isfile(atlas_path) and os.path.getsize(atlas_path) >= 4096:
         with open(atlas_path, "rb") as f:
             return f.read()
@@ -6778,7 +6896,7 @@ def _build_mc_texture_atlas():
         if os.path.isfile(atlas_path) and os.path.getsize(atlas_path) >= 4096:
             with open(atlas_path, "rb") as f:
                 return f.read()
-        atlas = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+        atlas = Image.new("RGBA", (256, 512), (0, 0, 0, 0))
         jar_path = os.path.join(MAP_TEX_CACHE, f"client.{threading.get_ident()}.jar")
         zf = None
         jar_names = {}
@@ -6852,8 +6970,31 @@ def _build_mc_texture_atlas():
         os.replace(tmp_ap, atlas_path)
         return out_b
 
-# Canonical block -> (mat_id, opaque_occluder, is_liquid, is_plant_or_partial)
-# occ=1 ONLY for full opaque cubes so trees/caves/huts/roofs/water never extrude pillars
+_DYE_ORDER = (
+    "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+    "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black",
+)
+_DYE_IDX = {name: i for i, name in enumerate(_DYE_ORDER)}
+_BANNER_PAT_MAP = {
+    "stripe_bottom": 1, "bs": 1,
+    "stripe_top": 2, "ts": 2,
+    "stripe_left": 3, "ls": 3,
+    "stripe_right": 4, "rs": 4,
+    "stripe_center": 5, "cs": 5,
+    "stripe_middle": 6, "ms": 6,
+    "cross": 7, "cr": 7, "straight_cross": 7, "sc": 7,
+    "border": 8, "bo": 8,
+    "chevron": 9, "bt": 9, "tt": 9,
+    "rhombus": 10, "mr": 10, "diamond": 10,
+    "circle": 11, "mc": 11,
+    "saltire": 12, "x": 12,
+    "gradient": 13, "gra": 13, "gru": 13,
+    "creeper": 14, "cre": 14,
+    "half_vertical": 15, "vh": 15, "vhr": 15,
+}
+
+# Canonical block -> (mat_id, opaque_occluder, is_liquid)
+# occ=1 ONLY for full opaque cubes so trees/caves/huts/roofs/water/workstations never extrude pillars
 _EXACT_VOXEL_MAT = {
     "minecraft:grass_block": (1, 1, 0), "minecraft:dirt": (2, 1, 0), "minecraft:coarse_dirt": (3, 1, 0), "minecraft:rooted_dirt": (3, 1, 0),
     "minecraft:dirt_path": (4, 1, 0), "minecraft:farmland": (5, 1, 0), "minecraft:podzol": (6, 1, 0), "minecraft:mycelium": (7, 1, 0), "minecraft:mud": (8, 1, 0),
@@ -6877,50 +7018,110 @@ _EXACT_VOXEL_MAT = {
     "minecraft:acacia_leaves": (57, 0, 0), "minecraft:dark_oak_leaves": (58, 0, 0), "minecraft:mangrove_leaves": (59, 0, 0), "minecraft:cherry_leaves": (60, 0, 0),
     "minecraft:azalea_leaves": (61, 0, 0), "minecraft:flowering_azalea_leaves": (62, 0, 0), "minecraft:pale_oak_leaves": (63, 0, 0),
     "minecraft:short_grass": (64, 0, 0), "minecraft:tall_grass": (65, 0, 0), "minecraft:fern": (66, 0, 0), "minecraft:large_fern": (66, 0, 0),
-    "minecraft:dandelion": (67, 0, 0), "minecraft:poppy": (68, 0, 0), "minecraft:azure_bluet": (69, 0, 0), "minecraft:lily_of_the_valley": (69, 0, 0), "minecraft:oxeye_daisy": (69, 0, 0),
-    "minecraft:wildflowers": (70, 0, 0), "minecraft:pink_petals": (174, 0, 0), "minecraft:leaf_litter": (70, 0, 0),
-    "minecraft:sugar_cane": (71, 0, 0), "minecraft:wheat": (72, 0, 0), "minecraft:carrots": (73, 0, 0), "minecraft:potatoes": (74, 0, 0), "minecraft:beetroots": (73, 0, 0),
+    "minecraft:dandelion": (67, 0, 0), "minecraft:poppy": (68, 0, 0), "minecraft:azure_bluet": (69, 0, 0),
+    "minecraft:oxeye_daisy": (209, 0, 0), "minecraft:cornflower": (210, 0, 0), "minecraft:lily_of_the_valley": (211, 0, 0),
+    "minecraft:allium": (212, 0, 0), "minecraft:red_tulip": (213, 0, 0), "minecraft:orange_tulip": (214, 0, 0),
+    "minecraft:white_tulip": (215, 0, 0), "minecraft:pink_tulip": (216, 0, 0),
+    "minecraft:wildflowers": (70, 0, 0), "minecraft:pink_petals": (174, 0, 0), "minecraft:leaf_litter": (203, 0, 0),
+    "minecraft:sugar_cane": (71, 0, 0), "minecraft:wheat": (72, 0, 0), "minecraft:carrots": (73, 0, 0), "minecraft:potatoes": (74, 0, 0), "minecraft:beetroots": (208, 0, 0),
     "minecraft:moss_block": (75, 1, 0), "minecraft:pale_moss_block": (75, 1, 0), "minecraft:moss_carpet": (76, 0, 0), "minecraft:lily_pad": (77, 0, 0),
     "minecraft:seagrass": (78, 0, 0), "minecraft:tall_seagrass": (78, 0, 0), "minecraft:kelp": (79, 0, 0), "minecraft:kelp_plant": (79, 0, 0),
-    "minecraft:bricks": (80, 1, 0), "minecraft:glass": (81, 0, 0), "minecraft:glass_pane": (81, 0, 0), "minecraft:crafting_table": (82, 1, 0), "minecraft:furnace": (83, 1, 0), "minecraft:blast_furnace": (83, 1, 0), "minecraft:smoker": (83, 1, 0),
-    "minecraft:barrel": (84, 1, 0), "minecraft:torch": (85, 0, 0), "minecraft:wall_torch": (85, 0, 0), "minecraft:soul_torch": (85, 0, 0), "minecraft:lantern": (86, 0, 0), "minecraft:soul_lantern": (86, 0, 0),
-    "minecraft:campfire": (87, 0, 0), "minecraft:soul_campfire": (87, 0, 0), "minecraft:hay_block": (88, 1, 0), "minecraft:pumpkin": (89, 1, 0), "minecraft:carved_pumpkin": (89, 1, 0), "minecraft:jack_o_lantern": (89, 1, 0), "minecraft:melon": (90, 1, 0),
-    "minecraft:oak_slab": (91, 0, 0), "minecraft:spruce_slab": (92, 0, 0), "minecraft:birch_slab": (93, 0, 0), "minecraft:cobblestone_slab": (94, 0, 0), "minecraft:stone_brick_slab": (95, 0, 0),
-    "minecraft:oak_stairs": (96, 0, 0), "minecraft:spruce_stairs": (97, 0, 0), "minecraft:birch_stairs": (98, 0, 0), "minecraft:cobblestone_stairs": (99, 0, 0), "minecraft:stone_brick_stairs": (100, 0, 0),
-    "minecraft:oak_fence": (101, 0, 0), "minecraft:oak_fence_gate": (101, 0, 0), "minecraft:spruce_fence": (102, 0, 0), "minecraft:spruce_fence_gate": (102, 0, 0), "minecraft:cobblestone_wall": (103, 0, 0),
-    "minecraft:oak_door": (104, 0, 0), "minecraft:spruce_door": (105, 0, 0),
-    "minecraft:spruce_trapdoor": (162, 0, 0), "minecraft:oak_trapdoor": (163, 0, 0), "minecraft:birch_trapdoor": (164, 0, 0),
-    "minecraft:dark_oak_slab": (165, 0, 0), "minecraft:dark_oak_stairs": (166, 0, 0),
-    "minecraft:dark_oak_fence": (167, 0, 0), "minecraft:dark_oak_fence_gate": (167, 0, 0),
-    "minecraft:birch_fence": (168, 0, 0), "minecraft:birch_fence_gate": (168, 0, 0),
-    "minecraft:stone_brick_wall": (169, 0, 0),
-    "minecraft:deepslate_slab": (170, 0, 0), "minecraft:cobbled_deepslate_slab": (170, 0, 0), "minecraft:polished_deepslate_slab": (170, 0, 0), "minecraft:deepslate_brick_slab": (170, 0, 0),
-    "minecraft:deepslate_stairs": (171, 0, 0), "minecraft:cobbled_deepslate_stairs": (171, 0, 0), "minecraft:polished_deepslate_stairs": (171, 0, 0), "minecraft:deepslate_brick_stairs": (171, 0, 0),
+    "minecraft:bricks": (80, 1, 0), "minecraft:glass": (81, 0, 0), "minecraft:glass_pane": (81, 0, 0),
+    "minecraft:crafting_table": (82, 1, 0), "minecraft:furnace": (83, 1, 0), "minecraft:smoker": (183, 1, 0), "minecraft:blast_furnace": (184, 1, 0),
+    "minecraft:chiseled_bookshelf": (187, 1, 0), "minecraft:lectern": (188, 0, 0), "minecraft:loom": (189, 1, 0),
+    "minecraft:smithing_table": (190, 1, 0), "minecraft:cartography_table": (191, 1, 0), "minecraft:fletching_table": (192, 1, 0),
+    "minecraft:stonecutter": (193, 0, 0), "minecraft:composter": (194, 1, 0), "minecraft:grindstone": (195, 0, 0),
+    "minecraft:barrel": (84, 1, 0),
+    "minecraft:torch": (85, 0, 0), "minecraft:wall_torch": (196, 0, 0),
+    "minecraft:soul_torch": (197, 0, 0), "minecraft:soul_wall_torch": (198, 0, 0),
+    "minecraft:redstone_torch": (199, 0, 0), "minecraft:redstone_wall_torch": (200, 0, 0),
+    "minecraft:lantern": (86, 0, 0), "minecraft:soul_lantern": (201, 0, 0),
+    "minecraft:campfire": (87, 0, 0), "minecraft:soul_campfire": (220, 0, 0),
+    "minecraft:lever": (202, 0, 0),
+    "minecraft:rail": (204, 0, 0), "minecraft:powered_rail": (205, 0, 0), "minecraft:detector_rail": (206, 0, 0), "minecraft:activator_rail": (207, 0, 0),
+    "minecraft:hay_block": (88, 1, 0), "minecraft:pumpkin": (89, 1, 0), "minecraft:carved_pumpkin": (89, 1, 0), "minecraft:jack_o_lantern": (89, 1, 0), "minecraft:melon": (90, 1, 0),
+    # Slabs
+    "minecraft:oak_slab": (91, 0, 0), "minecraft:spruce_slab": (92, 0, 0), "minecraft:birch_slab": (93, 0, 0), "minecraft:dark_oak_slab": (165, 0, 0),
+    "minecraft:jungle_slab": (254, 0, 0), "minecraft:acacia_slab": (255, 0, 0), "minecraft:cherry_slab": (256, 0, 0),
+    "minecraft:mangrove_slab": (257, 0, 0), "minecraft:bamboo_slab": (258, 0, 0), "minecraft:pale_oak_slab": (259, 0, 0),
+    "minecraft:cobblestone_slab": (94, 0, 0), "minecraft:stone_brick_slab": (95, 0, 0),
+    "minecraft:deepslate_slab": (170, 0, 0), "minecraft:cobbled_deepslate_slab": (349, 0, 0), "minecraft:polished_deepslate_slab": (170, 0, 0), "minecraft:deepslate_brick_slab": (170, 0, 0),
     "minecraft:quartz_slab": (172, 0, 0), "minecraft:smooth_quartz_slab": (172, 0, 0),
+    # Stairs
+    "minecraft:oak_stairs": (96, 0, 0), "minecraft:spruce_stairs": (97, 0, 0), "minecraft:birch_stairs": (98, 0, 0), "minecraft:dark_oak_stairs": (166, 0, 0),
+    "minecraft:jungle_stairs": (260, 0, 0), "minecraft:acacia_stairs": (261, 0, 0), "minecraft:cherry_stairs": (262, 0, 0),
+    "minecraft:mangrove_stairs": (263, 0, 0), "minecraft:bamboo_stairs": (264, 0, 0), "minecraft:pale_oak_stairs": (265, 0, 0),
+    "minecraft:cobblestone_stairs": (99, 0, 0), "minecraft:stone_brick_stairs": (100, 0, 0),
+    "minecraft:deepslate_stairs": (171, 0, 0), "minecraft:cobbled_deepslate_stairs": (350, 0, 0), "minecraft:polished_deepslate_stairs": (171, 0, 0), "minecraft:deepslate_brick_stairs": (171, 0, 0),
     "minecraft:quartz_stairs": (173, 0, 0), "minecraft:smooth_quartz_stairs": (173, 0, 0),
+    # Fences & Fence Gates
+    "minecraft:oak_fence": (101, 0, 0), "minecraft:spruce_fence": (102, 0, 0), "minecraft:birch_fence": (168, 0, 0), "minecraft:dark_oak_fence": (167, 0, 0),
+    "minecraft:jungle_fence": (238, 0, 0), "minecraft:acacia_fence": (239, 0, 0), "minecraft:cherry_fence": (240, 0, 0),
+    "minecraft:mangrove_fence": (241, 0, 0), "minecraft:bamboo_fence": (242, 0, 0), "minecraft:pale_oak_fence": (243, 0, 0),
+    "minecraft:oak_fence_gate": (244, 0, 0), "minecraft:spruce_fence_gate": (245, 0, 0), "minecraft:birch_fence_gate": (246, 0, 0), "minecraft:dark_oak_fence_gate": (247, 0, 0),
+    "minecraft:jungle_fence_gate": (248, 0, 0), "minecraft:acacia_fence_gate": (249, 0, 0), "minecraft:cherry_fence_gate": (250, 0, 0),
+    "minecraft:mangrove_fence_gate": (251, 0, 0), "minecraft:bamboo_fence_gate": (252, 0, 0), "minecraft:pale_oak_fence_gate": (253, 0, 0),
+    # Walls
+    "minecraft:cobblestone_wall": (103, 0, 0), "minecraft:stone_brick_wall": (169, 0, 0), "minecraft:cobbled_deepslate_wall": (343, 0, 0),
+    # Doors (all 10 woods + iron)
+    "minecraft:oak_door": (104, 0, 0), "minecraft:spruce_door": (105, 0, 0), "minecraft:birch_door": (229, 0, 0), "minecraft:dark_oak_door": (230, 0, 0),
+    "minecraft:jungle_door": (231, 0, 0), "minecraft:acacia_door": (232, 0, 0), "minecraft:cherry_door": (233, 0, 0),
+    "minecraft:mangrove_door": (234, 0, 0), "minecraft:bamboo_door": (235, 0, 0), "minecraft:pale_oak_door": (236, 0, 0), "minecraft:iron_door": (237, 0, 0),
+    # Trapdoors (all 10 woods + iron)
+    "minecraft:spruce_trapdoor": (162, 0, 0), "minecraft:oak_trapdoor": (163, 0, 0), "minecraft:birch_trapdoor": (164, 0, 0),
+    "minecraft:dark_oak_trapdoor": (221, 0, 0), "minecraft:jungle_trapdoor": (222, 0, 0), "minecraft:acacia_trapdoor": (223, 0, 0),
+    "minecraft:cherry_trapdoor": (224, 0, 0), "minecraft:mangrove_trapdoor": (225, 0, 0), "minecraft:bamboo_trapdoor": (226, 0, 0),
+    "minecraft:pale_oak_trapdoor": (227, 0, 0), "minecraft:iron_trapdoor": (228, 0, 0),
+    # Buttons (all 10 woods + stone + polished_blackstone)
+    "minecraft:oak_button": (266, 0, 0), "minecraft:spruce_button": (267, 0, 0), "minecraft:birch_button": (268, 0, 0), "minecraft:dark_oak_button": (269, 0, 0),
+    "minecraft:jungle_button": (270, 0, 0), "minecraft:acacia_button": (271, 0, 0), "minecraft:cherry_button": (272, 0, 0),
+    "minecraft:mangrove_button": (273, 0, 0), "minecraft:bamboo_button": (274, 0, 0), "minecraft:pale_oak_button": (275, 0, 0),
+    "minecraft:stone_button": (276, 0, 0), "minecraft:polished_blackstone_button": (277, 0, 0),
+    # Shelves (all 10 woods)
+    "minecraft:oak_shelf": (278, 0, 0), "minecraft:spruce_shelf": (279, 0, 0), "minecraft:birch_shelf": (280, 0, 0), "minecraft:dark_oak_shelf": (281, 0, 0),
+    "minecraft:jungle_shelf": (282, 0, 0), "minecraft:acacia_shelf": (283, 0, 0), "minecraft:cherry_shelf": (284, 0, 0),
+    "minecraft:mangrove_shelf": (285, 0, 0), "minecraft:bamboo_shelf": (286, 0, 0), "minecraft:pale_oak_shelf": (287, 0, 0),
+    # Regular + all 8 Deepslate Ores
     "minecraft:bookshelf": (107, 1, 0), "minecraft:iron_bars": (108, 0, 0),
-    "minecraft:coal_ore": (109, 1, 0), "minecraft:deepslate_coal_ore": (109, 1, 0), "minecraft:iron_ore": (110, 1, 0), "minecraft:deepslate_iron_ore": (110, 1, 0),
-    "minecraft:copper_ore": (111, 1, 0), "minecraft:deepslate_copper_ore": (111, 1, 0), "minecraft:gold_ore": (112, 1, 0), "minecraft:deepslate_gold_ore": (112, 1, 0),
-    "minecraft:diamond_ore": (113, 1, 0), "minecraft:deepslate_diamond_ore": (113, 1, 0), "minecraft:redstone_ore": (114, 1, 0), "minecraft:deepslate_redstone_ore": (114, 1, 0),
-    "minecraft:lapis_ore": (115, 1, 0), "minecraft:deepslate_lapis_ore": (115, 1, 0), "minecraft:emerald_ore": (116, 1, 0), "minecraft:deepslate_emerald_ore": (116, 1, 0),
+    "minecraft:coal_ore": (109, 1, 0), "minecraft:iron_ore": (110, 1, 0), "minecraft:copper_ore": (111, 1, 0), "minecraft:gold_ore": (112, 1, 0),
+    "minecraft:diamond_ore": (113, 1, 0), "minecraft:redstone_ore": (114, 1, 0), "minecraft:lapis_ore": (115, 1, 0), "minecraft:emerald_ore": (116, 1, 0),
+    "minecraft:deepslate_coal_ore": (175, 1, 0), "minecraft:deepslate_iron_ore": (176, 1, 0), "minecraft:deepslate_copper_ore": (177, 1, 0), "minecraft:deepslate_gold_ore": (178, 1, 0),
+    "minecraft:deepslate_diamond_ore": (179, 1, 0), "minecraft:deepslate_redstone_ore": (180, 1, 0), "minecraft:deepslate_lapis_ore": (181, 1, 0), "minecraft:deepslate_emerald_ore": (182, 1, 0),
     "minecraft:copper_block": (117, 1, 0), "minecraft:exposed_copper": (118, 1, 0), "minecraft:weathered_copper": (119, 1, 0), "minecraft:oxidized_copper": (120, 1, 0), "minecraft:sculk": (121, 1, 0),
+    "minecraft:iron_block": (344, 1, 0), "minecraft:gold_block": (345, 1, 0), "minecraft:diamond_block": (346, 1, 0), "minecraft:emerald_block": (347, 1, 0), "minecraft:lapis_block": (348, 1, 0),
     "minecraft:netherrack": (122, 1, 0), "minecraft:nether_bricks": (123, 1, 0), "minecraft:crimson_nylium": (124, 1, 0), "minecraft:warped_nylium": (125, 1, 0),
     "minecraft:soul_sand": (126, 1, 0), "minecraft:soul_soil": (127, 1, 0), "minecraft:basalt": (128, 1, 0), "minecraft:smooth_basalt": (128, 1, 0), "minecraft:blackstone": (129, 1, 0),
     "minecraft:glowstone": (130, 1, 0), "minecraft:shroomlight": (131, 1, 0), "minecraft:end_stone": (132, 1, 0), "minecraft:end_stone_bricks": (133, 1, 0), "minecraft:purpur_block": (134, 1, 0),
     "minecraft:terracotta": (135, 1, 0), "minecraft:white_wool": (136, 1, 0), "minecraft:red_wool": (137, 1, 0), "minecraft:blue_wool": (138, 1, 0),
     "minecraft:yellow_wool": (139, 1, 0), "minecraft:brown_wool": (140, 1, 0), "minecraft:gray_wool": (141, 1, 0), "minecraft:black_wool": (142, 1, 0),
     "minecraft:green_wool": (143, 1, 0), "minecraft:cyan_wool": (144, 1, 0), "minecraft:orange_wool": (145, 1, 0),
+    "minecraft:magenta_wool": (337, 1, 0), "minecraft:light_blue_wool": (338, 1, 0), "minecraft:lime_wool": (339, 1, 0),
+    "minecraft:pink_wool": (340, 1, 0), "minecraft:light_gray_wool": (341, 1, 0), "minecraft:purple_wool": (342, 1, 0),
     "minecraft:mud_bricks": (146, 1, 0), "minecraft:packed_mud": (146, 1, 0), "minecraft:tuff_bricks": (147, 1, 0), "minecraft:prismarine": (148, 1, 0), "minecraft:amethyst_block": (149, 1, 0),
     "minecraft:cactus": (150, 0, 0), "minecraft:magma_block": (151, 1, 0), "minecraft:polished_andesite": (152, 1, 0), "minecraft:smooth_stone": (153, 1, 0),
     "minecraft:oak_sapling": (154, 0, 0), "minecraft:birch_sapling": (155, 0, 0),
+    "minecraft:spruce_sapling": (217, 0, 0), "minecraft:cherry_sapling": (218, 0, 0), "minecraft:dark_oak_sapling": (219, 0, 0),
     "minecraft:stripped_oak_log": (156, 1, 0), "minecraft:stripped_birch_log": (157, 1, 0), "minecraft:stripped_spruce_log": (158, 1, 0),
-    "minecraft:chest": (159, 0, 0), "minecraft:trapped_chest": (159, 0, 0), "minecraft:ender_chest": (159, 0, 0),
+    "minecraft:chest": (159, 0, 0), "minecraft:trapped_chest": (185, 0, 0), "minecraft:ender_chest": (186, 0, 0),
     "minecraft:bush": (160, 0, 0), "minecraft:vine": (161, 0, 0), "minecraft:firefly_bush": (160, 0, 0), "minecraft:sweet_berry_bush": (160, 0, 0),
 }
+# Register all 16 carpets (288..303), all 16 beds (304..319), all 16 standing & wall banners (320..335)
+for _di, _dn in enumerate(_DYE_ORDER):
+    _EXACT_VOXEL_MAT[f"minecraft:{_dn}_carpet"] = (288 + _di, 0, 0)
+    _EXACT_VOXEL_MAT[f"minecraft:{_dn}_bed"] = (304 + _di, 0, 0)
+    _EXACT_VOXEL_MAT[f"minecraft:{_dn}_banner"] = (320 + _di, 0, 0)
+    _EXACT_VOXEL_MAT[f"minecraft:{_dn}_wall_banner"] = (320 + _di, 0, 0)
+
 _LEAF_MAT_IDS = frozenset((53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63))
-_PLANT_MAT_IDS = frozenset((64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 78, 79, 85, 86, 154, 155, 160, 161, 174))
-_PARTIAL_SOLID_IDS = frozenset((27, 76, 77, 81, 87, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 108, 150, 159, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173))
+_PLANT_MAT_IDS = frozenset(list((64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 78, 79, 85, 86, 154, 155, 160, 161, 174)) + list(range(196, 221)))
+_PARTIAL_SOLID_IDS = frozenset(list((27, 76, 77, 81, 87, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 108, 150, 159, 162, 163, 164, 165, 166, 167, 168, 169, 170, 171, 172, 173, 185, 186, 188, 193, 195, 343, 349, 350)) + list(range(221, 336)))
 _VOXEL_CLASSIFY_CACHE = {}
+
+def _match_dye_idx(tail):
+    for dn in sorted(_DYE_IDX.keys(), key=len, reverse=True):
+        if tail.startswith(dn + "_"):
+            return _DYE_IDX[dn]
+    return 0
 
 def _classify_mc_voxel(bid):
     cached = _VOXEL_CLASSIFY_CACHE.get(bid)
@@ -6934,29 +7135,41 @@ def _classify_mc_voxel(bid):
     else:
         tail = s.split(":", 1)[-1]
         if "_leaves" in tail:
-            res = (54 if "birch" in tail else 55 if "spruce" in tail else 60 if "cherry" in tail else 58 if "dark" in tail else 53, 0, 0)
+            res = (54 if "birch" in tail else 55 if "spruce" in tail else 60 if "cherry" in tail else 58 if "dark" in tail else 59 if "mangrove" in tail else 63 if "pale" in tail else 53, 0, 0)
+        elif "_carpet" in tail:
+            res = (288 + _match_dye_idx(tail), 0, 0)
+        elif "bed" in tail and "bedrock" not in tail:
+            res = (304 + _match_dye_idx(tail), 0, 0)
+        elif "banner" in tail:
+            res = (320 + _match_dye_idx(tail), 0, 0)
+        elif "_button" in tail:
+            res = (277 if "blackstone" in tail else 276 if "stone" in tail else 267 if "spruce" in tail else 268 if "birch" in tail else 269 if "dark_oak" in tail else 270 if "jungle" in tail else 271 if "acacia" in tail else 272 if "cherry" in tail else 273 if "mangrove" in tail else 274 if "bamboo" in tail else 275 if "pale_oak" in tail else 266, 0, 0)
+        elif "_shelf" in tail:
+            res = (279 if "spruce" in tail else 280 if "birch" in tail else 281 if "dark_oak" in tail else 282 if "jungle" in tail else 283 if "acacia" in tail else 284 if "cherry" in tail else 285 if "mangrove" in tail else 286 if "bamboo" in tail else 287 if "pale_oak" in tail else 278, 0, 0)
+        elif "_fence_gate" in tail:
+            res = (245 if "spruce" in tail else 246 if "birch" in tail else 247 if "dark_oak" in tail else 248 if "jungle" in tail else 249 if "acacia" in tail else 250 if "cherry" in tail else 251 if "mangrove" in tail else 252 if "bamboo" in tail else 253 if "pale_oak" in tail else 244, 0, 0)
         elif "_slab" in tail:
-            res = (165 if "dark_oak" in tail else 170 if "deepslate" in tail else 172 if "quartz" in tail else 92 if "spruce" in tail else 93 if "birch" in tail else 94 if "cobble" in tail else 95 if ("stone" in tail or "brick" in tail) else 91, 0, 0)
+            res = (165 if "dark_oak" in tail else 254 if "jungle" in tail else 255 if "acacia" in tail else 256 if "cherry" in tail else 257 if "mangrove" in tail else 258 if "bamboo" in tail else 259 if "pale_oak" in tail else 349 if "cobbled_deepslate" in tail else 170 if "deepslate" in tail else 172 if "quartz" in tail else 92 if "spruce" in tail else 93 if "birch" in tail else 94 if "cobble" in tail else 95 if ("stone" in tail or "brick" in tail) else 91, 0, 0)
         elif "_stairs" in tail:
-            res = (166 if "dark_oak" in tail else 171 if "deepslate" in tail else 173 if "quartz" in tail else 97 if "spruce" in tail else 98 if "birch" in tail else 99 if "cobble" in tail else 100 if ("stone" in tail or "brick" in tail) else 96, 0, 0)
+            res = (166 if "dark_oak" in tail else 260 if "jungle" in tail else 261 if "acacia" in tail else 262 if "cherry" in tail else 263 if "mangrove" in tail else 264 if "bamboo" in tail else 265 if "pale_oak" in tail else 350 if "cobbled_deepslate" in tail else 171 if "deepslate" in tail else 173 if "quartz" in tail else 97 if "spruce" in tail else 98 if "birch" in tail else 99 if "cobble" in tail else 100 if ("stone" in tail or "brick" in tail) else 96, 0, 0)
         elif "_fence" in tail or "_wall" in tail:
-            res = (169 if "stone_brick" in tail else 103 if ("stone" in tail or "cobble" in tail or "brick" in tail or "deepslate" in tail) else 167 if "dark_oak" in tail else 168 if "birch" in tail else 102 if "spruce" in tail else 101, 0, 0)
+            res = (343 if "cobbled_deepslate" in tail else 169 if "stone_brick" in tail else 103 if ("stone" in tail or "cobble" in tail or "brick" in tail or "deepslate" in tail) else 167 if "dark_oak" in tail else 168 if "birch" in tail else 238 if "jungle" in tail else 239 if "acacia" in tail else 240 if "cherry" in tail else 241 if "mangrove" in tail else 242 if "bamboo" in tail else 243 if "pale_oak" in tail else 102 if "spruce" in tail else 101, 0, 0)
         elif "_door" in tail:
-            res = (105 if "spruce" in tail or "dark" in tail else 104, 0, 0)
+            res = (237 if "iron" in tail else 229 if "birch" in tail else 230 if "dark_oak" in tail else 231 if "jungle" in tail else 232 if "acacia" in tail else 233 if "cherry" in tail else 234 if "mangrove" in tail else 235 if "bamboo" in tail else 236 if "pale_oak" in tail else 105 if "spruce" in tail else 104, 0, 0)
         elif "_trapdoor" in tail:
-            res = (162 if "spruce" in tail else 164 if "birch" in tail else 163 if "oak" in tail else 106, 0, 0)
+            res = (228 if "iron" in tail else 162 if "spruce" in tail else 164 if "birch" in tail else 221 if "dark_oak" in tail else 222 if "jungle" in tail else 223 if "acacia" in tail else 224 if "cherry" in tail else 225 if "mangrove" in tail else 226 if "bamboo" in tail else 227 if "pale_oak" in tail else 163, 0, 0)
         elif "_glass" in tail:
             res = (81, 0, 0)
-        elif "_carpet" in tail:
-            res = (76, 0, 0)
-        elif "bed" in tail and "bedrock" not in tail:
-            res = (137, 0, 0)
+        elif "deepslate_" in tail and "_ore" in tail:
+            res = (175 if "coal" in tail else 176 if "iron" in tail else 177 if "copper" in tail else 178 if "gold" in tail else 179 if "diamond" in tail else 180 if "redstone" in tail else 181 if "lapis" in tail else 182 if "emerald" in tail else 13, 1, 0)
+        elif "rail" in tail:
+            res = (205 if "powered" in tail else 206 if "detector" in tail else 207 if "activator" in tail else 204, 0, 0)
         elif any(k in tail for k in ("_planks", "_log", "_wood", "_stem", "_hyphae")):
-            res = (37 if "birch" in tail else 39 if "spruce" in tail else 41 if "dark" in tail else 47 if "cherry" in tail else 35, 1, 0)
+            res = (37 if "birch" in tail else 39 if "spruce" in tail else 41 if "dark" in tail else 43 if "jungle" in tail else 45 if "acacia" in tail else 47 if "cherry" in tail else 49 if "mangrove" in tail else 50 if "bamboo" in tail else 52 if "pale" in tail else 35, 1, 0)
         elif any(k in tail for k in ("flower", "tulip", "orchid", "allium", "cornflower", "rose", "lilac", "peony", "sunflower", "torch", "lantern", "sapling", "mushroom", "sprouts", "roots", "grass")):
-            res = (85 if "torch" in tail else 86 if "lantern" in tail else 68 if ("rose" in tail or "tulip" in tail) else 67 if "sunflower" in tail else 69 if ("bluet" in tail or "lily" in tail or "orchid" in tail) else 64, 0, 0)
-        elif "rail" in tail or "button" in tail or "plate" in tail or "sign" in tail or "banner" in tail:
-            res = (106, 0, 0)
+            res = (196 if "wall_torch" in tail else 197 if "soul_torch" in tail else 199 if "redstone_torch" in tail else 85 if "torch" in tail else 201 if "soul_lantern" in tail else 86 if "lantern" in tail else 68 if ("rose" in tail or "tulip" in tail) else 67 if "sunflower" in tail else 69 if ("bluet" in tail or "lily" in tail or "orchid" in tail) else 64, 0, 0)
+        elif "chest" in tail:
+            res = (186 if "ender" in tail else 185 if "trapped" in tail else 159, 0, 0)
         elif "copper" in tail:
             res = (120 if "oxidized" in tail else 119 if "weathered" in tail else 118 if "exposed" in tail else 117, 1, 0)
         elif "deepslate" in tail:
@@ -6964,7 +7177,9 @@ def _classify_mc_voxel(bid):
         elif "terracotta" in tail:
             res = (135, 1, 0)
         elif any(k in tail for k in ("wool", "concrete", "shulker")):
-            res = (137 if "red" in tail else 138 if "blue" in tail else 139 if "yellow" in tail else 140 if "brown" in tail else 141 if "gray" in tail else 142 if "black" in tail else 143 if "green" in tail else 144 if "cyan" in tail else 145 if "orange" in tail else 136, 1, 0)
+            di = _match_dye_idx(tail)
+            legacy_w = {0: 136, 1: 145, 4: 139, 7: 141, 9: 144, 11: 138, 12: 140, 13: 143, 14: 137, 15: 142}
+            res = (legacy_w.get(di, 136), 1, 0)
         elif "stone" in tail or "cobble" in tail or "brick" in tail:
             res = (12, 1, 0)
         else:
@@ -6975,18 +7190,27 @@ def _classify_mc_voxel(bid):
 
 _FACING_BITS = {"north": 0, "east": 1, "south": 2, "west": 3}
 
-def _encode_voxel_state_byte(facing=None, half=None, is_open=None, axis=None):
-    b = _FACING_BITS.get(str(facing or "").lower(), 0)
-    if str(half or "").lower() == "top":
-        b |= 0x04
+def _encode_voxel_state_word(facing=None, half=None, is_open=None, axis=None, is_special=False, attachment=None, variant=0, style=0):
+    w = _FACING_BITS.get(str(facing or "").lower(), 0)
+    if str(half or "").lower() in ("top", "upper"):
+        w |= 0x04
     if str(is_open or "").lower() in ("true", "1"):
-        b |= 0x08
+        w |= 0x08
     ax = str(axis or "").lower()
     if ax == "x":
-        b |= 0x10
+        w |= 0x10
     elif ax == "z":
-        b |= 0x20
-    return b
+        w |= 0x20
+    if is_special:
+        w |= 0x40
+    att = str(attachment or "").lower()
+    if att == "wall":
+        w |= (1 << 7)
+    elif att == "ceiling":
+        w |= (2 << 7)
+    w |= (int(variant) & 0x03) << 9
+    w |= (int(style) & 0x1F) << 11
+    return w & 0xFFFF
 
 def _nbt_parse_pal_entry_3d(buf, pos):
     name = None
@@ -6994,11 +7218,24 @@ def _nbt_parse_pal_entry_3d(buf, pos):
     half = None
     is_open = None
     axis = None
+    part = None
+    hanging = None
+    face = None
+    shape = None
+    variant = 0
     while True:
         tid = buf[pos]; pos += 1
         if tid == 0:
-            st = _encode_voxel_state_byte(facing=facing, half=half, is_open=is_open, axis=axis)
-            return (name if name is not None else "__unknown__", st), pos
+            nm = name if name is not None else "__unknown__"
+            if not axis and shape:
+                if "east_west" in shape: axis = "x"
+                elif "north_south" in shape: axis = "z"
+            is_spec = (str(part or "").lower() == "head") or (str(hanging or "").lower() == "true") or ("_wall_banner" in nm)
+            st = _encode_voxel_state_word(
+                facing=facing, half=half, is_open=is_open, axis=axis,
+                is_special=is_spec, attachment=face, variant=variant, style=0,
+            )
+            return (nm, st), pos
         key, pos = _nbt_read_str(buf, pos)
         if tid == 8 and key in ("id", "Name", "name", "Id", ""):
             name, pos = _nbt_read_str(buf, pos)
@@ -7011,10 +7248,24 @@ def _nbt_parse_pal_entry_3d(buf, pos):
                     half, pos = _nbt_read_str(buf, pos)
                 elif ptid == 8 and pkey == "facing":
                     facing, pos = _nbt_read_str(buf, pos)
-                elif ptid == 8 and pkey == "open":
-                    is_open, pos = _nbt_read_str(buf, pos)
+                elif ptid == 8 and pkey in ("open", "powered"):
+                    v, pos = _nbt_read_str(buf, pos)
+                    if pkey == "open" or is_open is None:
+                        is_open = v
                 elif ptid == 8 and pkey == "axis":
                     axis, pos = _nbt_read_str(buf, pos)
+                elif ptid == 8 and pkey == "part":
+                    part, pos = _nbt_read_str(buf, pos)
+                elif ptid == 8 and pkey == "hanging":
+                    hanging, pos = _nbt_read_str(buf, pos)
+                elif ptid == 8 and pkey == "face":
+                    face, pos = _nbt_read_str(buf, pos)
+                elif ptid == 8 and pkey == "shape":
+                    shape, pos = _nbt_read_str(buf, pos)
+                elif ptid == 8 and pkey in ("flower_amount", "segment_amount"):
+                    vv, pos = _nbt_read_str(buf, pos)
+                    try: variant = max(0, min(3, int(vv) - 1))
+                    except Exception: pass
                 else:
                     pos = _nbt_skip(ptid, buf, pos)
         else:
@@ -7022,10 +7273,11 @@ def _nbt_parse_pal_entry_3d(buf, pos):
 
 def _nbt_parse_chunk_3d(raw_bytes):
     if len(raw_bytes) < 4 or raw_bytes[0] != 10:
-        return []
+        return [], {}
     mv = memoryview(raw_bytes)
     pos = 3 + struct.unpack_from(">H", raw_bytes, 1)[0]
     sections = []
+    banner_pats = {}
     while pos < len(raw_bytes):
         tid = raw_bytes[pos]; pos += 1
         if tid == 0: break
@@ -7086,12 +7338,61 @@ def _nbt_parse_chunk_3d(raw_bytes):
                         sections.append((sy, pal, bdata_mv, sky_mv, blk_mv))
             elif cnt > 0:
                 for _ in range(cnt): pos = _nbt_skip(et, raw_bytes, pos)
+        elif key == "block_entities" and tid == 9:
+            et = raw_bytes[pos]; cnt = struct.unpack_from(">i", raw_bytes, pos + 1)[0]; pos += 5
+            if et == 10 and cnt > 0:
+                for _ in range(cnt):
+                    be_id = ""; bx = by = bz = None; first_pat = 0; first_col = 0
+                    while True:
+                        bt = raw_bytes[pos]; pos += 1
+                        if bt == 0: break
+                        bk, pos = _nbt_read_str(raw_bytes, pos)
+                        if bk == "id" and bt == 8:
+                            be_id, pos = _nbt_read_str(raw_bytes, pos)
+                        elif bk == "x" and bt == 3:
+                            bx = struct.unpack_from(">i", raw_bytes, pos)[0]; pos += 4
+                        elif bk == "y" and bt == 3:
+                            by = struct.unpack_from(">i", raw_bytes, pos)[0]; pos += 4
+                        elif bk == "z" and bt == 3:
+                            bz = struct.unpack_from(">i", raw_bytes, pos)[0]; pos += 4
+                        elif bk == "patterns" and bt == 9:
+                            pet = raw_bytes[pos]; pcnt = struct.unpack_from(">i", raw_bytes, pos + 1)[0]; pos += 5
+                            if pet == 10 and pcnt > 0:
+                                for pi in range(pcnt):
+                                    p_nm = ""; p_col = 0
+                                    while True:
+                                        pt = raw_bytes[pos]; pos += 1
+                                        if pt == 0: break
+                                        pk, pos = _nbt_read_str(raw_bytes, pos)
+                                        if pk == "pattern" and pt == 8:
+                                            p_nm, pos = _nbt_read_str(raw_bytes, pos)
+                                        elif pk == "color" and pt == 8:
+                                            cs, pos = _nbt_read_str(raw_bytes, pos)
+                                            p_col = _DYE_IDX.get(str(cs or "").lower(), 0)
+                                        elif pk == "Color" and pt in (1, 3):
+                                            fmt = ">b" if pt == 1 else ">i"
+                                            p_col = int(struct.unpack_from(fmt, raw_bytes, pos)[0]) & 0x0F
+                                            pos += struct.calcsize(fmt)
+                                        else:
+                                            pos = _nbt_skip(pt, raw_bytes, pos)
+                                    if pi == 0:
+                                        tail_p = str(p_nm or "").split(":", 1)[-1].lower()
+                                        first_pat = _BANNER_PAT_MAP.get(tail_p, 0)
+                                        first_col = p_col
+                            else:
+                                for _ in range(max(0, pcnt)): pos = _nbt_skip(pet, raw_bytes, pos)
+                        else:
+                            pos = _nbt_skip(bt, raw_bytes, pos)
+                    if "banner" in be_id and bx is not None and by is not None and bz is not None and first_pat > 0:
+                        banner_pats[(bx & 15, by, bz & 15)] = (first_pat, first_col)
+            elif cnt > 0:
+                for _ in range(cnt): pos = _nbt_skip(et, raw_bytes, pos)
         else:
             pos = _nbt_skip(tid, raw_bytes, pos)
-    return sections
+    return sections, banner_pats
 
 def _decode_chunk_sections_3d(raw_bytes):
-    secs = _nbt_parse_chunk_3d(raw_bytes)
+    secs, bpats = _nbt_parse_chunk_3d(raw_bytes)
     if not secs and nbtlib is not None:
         nbt = nbtlib.File.parse(io.BytesIO(raw_bytes))
         root = _nbtlib_unwrap_root(nbt)
@@ -7107,17 +7408,29 @@ def _decode_chunk_sections_3d(raw_bytes):
                 if not rpal: continue
                 pal = []
                 for p in rpal:
+                    nm = _extract_pal_entry_name(p)
                     st = 0
                     if isinstance(p, dict):
                         props = p.get("Properties", p.get("properties"))
                         if isinstance(props, dict):
-                            st = _encode_voxel_state_byte(
+                            shp = str(props.get("shape") or "")
+                            ax = props.get("axis") or ("x" if "east_west" in shp else ("z" if "north_south" in shp else None))
+                            fa = props.get("flower_amount", props.get("segment_amount"))
+                            var = 0
+                            if fa is not None:
+                                try: var = max(0, min(3, int(fa) - 1))
+                                except Exception: pass
+                            is_spec = (str(props.get("part") or "").lower() == "head") or (str(props.get("hanging") or "").lower() == "true") or ("_wall_banner" in nm)
+                            st = _encode_voxel_state_word(
                                 facing=props.get("facing"),
                                 half=props.get("type", props.get("half")),
-                                is_open=props.get("open"),
-                                axis=props.get("axis"),
+                                is_open=props.get("open", props.get("powered")),
+                                axis=ax,
+                                is_special=is_spec,
+                                attachment=props.get("face"),
+                                variant=var,
                             )
-                    pal.append((_extract_pal_entry_name(p), st))
+                    pal.append((nm, st))
                 rdata = bs.get("data", bs.get("Data"))
                 bmv = None
                 if rdata is not None and len(rdata) > 0 and np is not None:
@@ -7125,10 +7438,10 @@ def _decode_chunk_sections_3d(raw_bytes):
                 sky_b = bytes(int(v) & 0xFF for v in sec["SkyLight"]) if "SkyLight" in sec and len(sec["SkyLight"]) == 2048 else None
                 blk_b = bytes(int(v) & 0xFF for v in sec["BlockLight"]) if "BlockLight" in sec and len(sec["BlockLight"]) == 2048 else None
                 secs.append((int(sy_r), pal, bmv, sky_b, blk_b))
-    return secs
+    return secs, bpats
 
 def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
-    empty_gz = gzip.compress(b"MCV2" + struct.pack("<iiI", px, pz, 0), compresslevel=4)
+    empty_gz = gzip.compress(b"MCV3" + struct.pack("<iiI", px, pz, 0), compresslevel=4)
     if np is None:
         return empty_gz
     rdir = _find_region_dir(lvl, dim_clean, world_base=world_base)
@@ -7138,9 +7451,9 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
     main_mca = f"{rdir}/r.{rx_main}.{rz_main}.mca"
     if not os.path.isfile(main_mca) or os.path.getsize(main_mca) < 8192:
         return empty_gz
-    mesh_dir = f"{MAP_TILE_CACHE}/mesh_v2/{cache_key}/{lvl}/{dim_clean}"
+    mesh_dir = f"{MAP_TILE_CACHE}/mesh_v3/{cache_key}/{lvl}/{dim_clean}"
     os.makedirs(mesh_dir, exist_ok=True)
-    mesh_path = f"{mesh_dir}/p.{px}.{pz}.mcv2.gz"
+    mesh_path = f"{mesh_dir}/p.{px}.{pz}.mcv3.gz"
     mca_mtime = os.path.getmtime(main_mca)
 
     with _MESH_PATCH_LOCKS[(cache_key, lvl, dim_clean, px, pz)]:
@@ -7162,27 +7475,31 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
         def _read_chunk_secs(cx_w, cz_w):
             arx, arz = cx_w >> 5, cz_w >> 5
             rb = _get_mca_bytes(arx, arz)
-            if rb is None: return None
+            if rb is None: return None, {}
             cidx = ((cz_w & 31) << 5) | (cx_w & 31)
             off_val = struct.unpack_from(">I", rb, cidx * 4)[0]
             sec_off = off_val >> 8; sec_cnt = off_val & 0xFF
-            if sec_off < 2 or sec_cnt == 0: return None
+            if sec_off < 2 or sec_cnt == 0: return None, {}
             bpos = sec_off * 4096
-            if bpos + 5 > len(rb): return None
+            if bpos + 5 > len(rb): return None, {}
             clen, ctype = struct.unpack_from(">IB", rb, bpos)
             cend = bpos + 4 + clen
-            if clen <= 1 or cend > len(rb): return None
+            if clen <= 1 or cend > len(rb): return None, {}
             raw_nbt = _decompress_mca_chunk(ctype, rb[bpos + 5 : cend], rdir=rdir, rx=arx, rz=arz, cidx=cidx)
-            if not raw_nbt: return None
+            if not raw_nbt: return None, {}
             return _decode_chunk_sections_3d(raw_nbt)
 
         cx0, cz0 = px * 4, pz * 4
         interior = {}
+        banner_map = {}
         min_sy, max_sy = 999, -999
         for scz in range(4):
             for scx in range(4):
-                secs = _read_chunk_secs(cx0 + scx, cz0 + scz)
+                secs, bpats = _read_chunk_secs(cx0 + scx, cz0 + scz)
                 if not secs: continue
+                if bpats:
+                    for (blx, bly, blz), pv in bpats.items():
+                        banner_map[(bly, scz * 16 + blz, scx * 16 + blx)] = pv
                 pop_secs = []
                 for sy, pal, bmv, smv, lmv in secs:
                     pcls = [_classify_mc_voxel(nm) for nm, _ in pal]
@@ -7202,23 +7519,24 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
         H = (max_sy - min_sy + 1) * 16
         y_base = min_sy * 16
 
-        mat_g = np.zeros((H + 2, 66, 66), dtype=np.uint8)
+        mat_g = np.zeros((H + 2, 66, 66), dtype=np.uint16)
         occ_g = np.zeros((H + 2, 66, 66), dtype=np.uint8)
         liq_g = np.zeros((H + 2, 66, 66), dtype=np.uint8)
         sky_g = np.full((H + 2, 66, 66), 15, dtype=np.uint8)
         blk_g = np.zeros((H + 2, 66, 66), dtype=np.uint8)
-        state_g = np.zeros((H + 2, 66, 66), dtype=np.uint8)
+        state_g = np.zeros((H + 2, 66, 66), dtype=np.uint16)
+        extra_g = np.zeros((H + 2, 66, 66), dtype=np.uint8)
 
         def _fill_section(y0, z_sl, x_sl, pal, pcls, bmv, smv, lmv, sl_sub=None):
-            p_mat = np.array([c[0] for c in pcls], dtype=np.uint8)
+            p_mat = np.array([c[0] for c in pcls], dtype=np.uint16)
             p_occ = np.array([c[1] for c in pcls], dtype=np.uint8)
             p_liq = np.array([c[2] for c in pcls], dtype=np.uint8)
-            p_st = np.array([st for _, st in pal], dtype=np.uint8)
+            p_st = np.array([st for _, st in pal], dtype=np.uint16)
             if len(pal) == 1 or bmv is None:
-                m3 = np.full((16, 16, 16), p_mat[0], dtype=np.uint8)
+                m3 = np.full((16, 16, 16), p_mat[0], dtype=np.uint16)
                 o3 = np.full((16, 16, 16), p_occ[0], dtype=np.uint8)
                 l3 = np.full((16, 16, 16), p_liq[0], dtype=np.uint8)
-                s3 = np.full((16, 16, 16), p_st[0], dtype=np.uint8)
+                s3 = np.full((16, 16, 16), p_st[0], dtype=np.uint16)
             else:
                 bits = max(4, (len(pal) - 1).bit_length())
                 per_long = 64 // bits
@@ -7272,6 +7590,14 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
                 if sy < min_sy or sy > max_sy: continue
                 _fill_section(1 + (sy - min_sy) * 16, zs, xs, pal, pcls, bmv, smv, lmv)
 
+        # Apply banner NBT pattern style (bits 11..15) + pattern dye color (extra byte 0..15)
+        for (bly, plz, plx), (pat_id, pat_col) in banner_map.items():
+            yi = 1 + (bly - y_base)
+            if 1 <= yi <= H and 0 <= plz < 64 and 0 <= plx < 64:
+                cur_st = int(state_g[yi, 1 + plz, 1 + plx]) & 0x07FF
+                state_g[yi, 1 + plz, 1 + plx] = np.uint16(cur_st | ((pat_id & 0x1F) << 11))
+                extra_g[yi, 1 + plz, 1 + plx] = np.uint8(pat_col & 0x0F)
+
         # 1-block neighbor apron so patch edges never show false seams or underground skirts
         border_jobs = []
         for sc in range(4):
@@ -7280,7 +7606,7 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
             border_jobs.append((cx0 + sc, cz0 - 1, 0, slice(1 + sc * 16, 1 + sc * 16 + 16), (True, 15)))
             border_jobs.append((cx0 + sc, cz0 + 4, 65, slice(1 + sc * 16, 1 + sc * 16 + 16), (True, 0)))
         for bcx, bcz, bzs, bxs, sub in border_jobs:
-            bsecs = _read_chunk_secs(bcx, bcz)
+            bsecs, _ = _read_chunk_secs(bcx, bcz)
             if not bsecs: continue
             for sy, pal, bmv, smv, lmv in bsecs:
                 if sy < min_sy or sy > max_sy: continue
@@ -7291,6 +7617,7 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
         oc = occ_g[1:-1, 1:-1, 1:-1]
         lc = liq_g[1:-1, 1:-1, 1:-1]
         stc = state_g[1:-1, 1:-1, 1:-1]
+        exc = extra_g[1:-1, 1:-1, 1:-1]
         tc = (stc >> 2) & 1
 
         nb_occ = [occ_g[2:, 1:-1, 1:-1], occ_g[:-2, 1:-1, 1:-1], occ_g[1:-1, 1:-1, 2:], occ_g[1:-1, 1:-1, :-2], occ_g[1:-1, 2:, 1:-1], occ_g[1:-1, :-2, 1:-1]]
@@ -7312,7 +7639,6 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
             vis |= is_cutout_cube & (nb_occ[d] == 0) & (nb_mat[d] != mc)
             vis |= is_always_vis
             face_mask[vis] |= np.uint8(1 << d)
-        # Preserve water bottom only where touching air (ocean drop), skip underwater solids culling bottom
         face_mask[tc == 1] |= np.uint8(0x40)
 
         sky_max = np.maximum.reduce([
@@ -7324,7 +7650,7 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
             blk_g[1:-1, 1:-1, 2:], blk_g[1:-1, 1:-1, :-2], blk_g[1:-1, 2:, 1:-1], blk_g[1:-1, :-2, 1:-1]
         ])
 
-        # Local surface cutoff: keeps ALL trees/buildings/overhangs/ocean floor/cave entrances/lit mines
+        # Widened local cutoff so caves & undersides (-Y) stream cleanly when spectating underground
         y_indices = np.arange(H, dtype=np.int16) + np.int16(y_base)
         non_air = (mc != 0)
         has_any = non_air.any(axis=0)
@@ -7333,7 +7659,7 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
         if is_nether:
             vis_zone = (y_indices[:, None, None] <= 122) & (y_indices[:, None, None] >= 24)
         else:
-            vis_zone = (y_indices[:, None, None] >= (col_top_y[None, :, :] - 28)) | (sky_max > 0) | (blk_max >= 5)
+            vis_zone = (y_indices[:, None, None] >= (col_top_y[None, :, :] - 48)) | (sky_max > 0) | (blk_max >= 1)
 
         exposed = (mc != 0) & ((face_mask & 0x3F) != 0) & vis_zone
         yy, zz, xx = np.nonzero(exposed)
@@ -7341,13 +7667,13 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
         if n_vox == 0:
             with open(mesh_path, "wb") as wf: wf.write(empty_gz)
             return empty_gz
-        # Safety budget clamp on extreme anomalous worlds so mobile WebGL stays 60 FPS
-        if n_vox > 75000:
-            step = max(1, (n_vox + 74999) // 75000)
+        # Safety budget clamp on extreme anomalous worlds so mobile WebGL stays smooth
+        if n_vox > 85000:
+            step = max(1, (n_vox + 84999) // 85000)
             yy, zz, xx = yy[::step], zz[::step], xx[::step]
             n_vox = int(yy.size)
 
-        dt = np.dtype([("lx", "u1"), ("lz", "u1"), ("y", "<i2"), ("mat", "u1"), ("mask", "u1"), ("light", "u1"), ("state", "u1")])
+        dt = np.dtype([("lx", "u1"), ("lz", "u1"), ("y", "<i2"), ("mat", "<u2"), ("mask", "u1"), ("light", "u1"), ("state", "<u2"), ("extra", "u1")])
         recs = np.empty(n_vox, dtype=dt)
         recs["lx"] = xx.astype(np.uint8)
         recs["lz"] = zz.astype(np.uint8)
@@ -7356,8 +7682,9 @@ def _render_map_mesh(lvl, dim_clean, px, pz, world_base=None, cache_key="live"):
         recs["mask"] = face_mask[yy, zz, xx]
         recs["light"] = ((sky_max[yy, zz, xx] & 0x0F) << 4) | (blk_max[yy, zz, xx] & 0x0F)
         recs["state"] = stc[yy, zz, xx]
+        recs["extra"] = exc[yy, zz, xx]
 
-        raw_payload = b"MCV2" + struct.pack("<iiI", px, pz, n_vox) + recs.tobytes()
+        raw_payload = b"MCV3" + struct.pack("<iiI", px, pz, n_vox) + recs.tobytes()
         gz_bytes = gzip.compress(raw_payload, compresslevel=4)
         tmp_mp = mesh_path + f".{threading.get_ident()}.tmp"
         with open(tmp_mp, "wb") as wf: wf.write(gz_bytes)
@@ -8062,7 +8389,7 @@ class _PopHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "role": role,
                 "pin_required": bool(_get_master_pin()),
-                "api_version": 11,
+                "api_version": 12,
                 "status": "ONLINE" if mc_up else "OFFLINE",
                 "host": state.get("popout_base") or "",
             }))
