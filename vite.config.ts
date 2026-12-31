@@ -50,14 +50,14 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: null,
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['icon.svg', 'favicon-32x32.png', 'favicon-64x64.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: './',
           name: 'MC 26.3 Server Panel',
           short_name: 'MC 26.3',
           description: 'Remote control dashboard and PWA for Minecraft Java 26.3 Fabric & Bedrock crossplay server.',
-          theme_color: '#0f766e',
-          background_color: '#f4f5f2',
+          theme_color: '#081211',
+          background_color: '#081211',
           display: 'standalone',
           start_url: './',
           scope: './',
