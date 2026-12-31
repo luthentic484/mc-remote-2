@@ -228,7 +228,7 @@ test('assigns Cloudflare rate-limit policies and excludes OPTIONS preflight', ()
   assert.equal(getRateLimitPolicy('/api/public/server-info', 'OPTIONS'), null);
   assert.deepEqual(getRateLimitPolicy('/api/public/server-info', 'GET'), {
     bucket: 'public',
-    maxRequests: 60,
+    maxRequests: 90,
     windowMs: 60_000,
   });
   assert.equal(getRateLimitPolicy('/api/auth/status', 'GET')?.bucket, 'auth_status');

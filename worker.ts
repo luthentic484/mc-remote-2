@@ -15,6 +15,7 @@ import { onRequestPost as botApproveRequestPost } from './functions/api/bot/appr
 import { onRequestPost as botChangeUsernamePost } from './functions/api/bot/change-username';
 import { onRequestPost as botSyncBridgePost } from './functions/api/bot/sync-bridge';
 import { onRequestGet as bridgeConnectGet } from './functions/api/bridge/connect';
+import { onRequestPost as discordInteractionsPost } from './functions/api/discord/interactions';
 import { onRequestGet as healthGet } from './functions/api/health';
 import { onRequestGet as publicServerInfoGet } from './functions/api/public/server-info';
 import { jsonResponse } from './functions/_lib/auth';
@@ -58,6 +59,7 @@ const ROUTES: Record<string, Partial<Record<string, PagesHandler>>> = {
   '/api/bot/approve-request': { POST: botApproveRequestPost },
   '/api/bot/sync-bridge': { POST: botSyncBridgePost },
   '/api/bridge/connect': { GET: bridgeConnectGet },
+  '/api/discord/interactions': { POST: discordInteractionsPost },
 };
 
 const apiLimiter = createFixedWindowLimiter(2500);

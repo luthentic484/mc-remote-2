@@ -24,23 +24,26 @@ export function getRateLimitPolicy(pathname: string, method: string): RateLimitP
   const upper = method.toUpperCase();
   if (upper === 'OPTIONS') return null;
 
+  if (pathname === '/api/discord/interactions') {
+    return { bucket: 'discord_interactions', maxRequests: 120, windowMs: 60_000 };
+  }
   if (pathname === '/api/health' || pathname === '/api/public/server-info') {
-    return { bucket: 'public', maxRequests: 60, windowMs: 60_000 };
+    return { bucket: 'public', maxRequests: 90, windowMs: 60_000 };
   }
   if (pathname === '/api/auth/status') {
-    return { bucket: 'auth_status', maxRequests: 40, windowMs: 60_000 };
+    return { bucket: 'auth_status', maxRequests: 60, windowMs: 60_000 };
   }
   if (pathname.startsWith('/api/bot/')) {
-    return { bucket: 'bot', maxRequests: 20, windowMs: 60_000 };
+    return { bucket: 'bot', maxRequests: 60, windowMs: 60_000 };
   }
   if (pathname.startsWith('/api/admin/')) {
-    return { bucket: 'admin', maxRequests: 40, windowMs: 60_000 };
+    return { bucket: 'admin', maxRequests: 60, windowMs: 60_000 };
   }
   if (pathname.startsWith('/api/auth/') || pathname === '/auth/callback') {
-    return { bucket: 'auth_flow', maxRequests: 25, windowMs: 60_000 };
+    return { bucket: 'auth_flow', maxRequests: 35, windowMs: 60_000 };
   }
   if (pathname.startsWith('/api/bridge/')) {
-    return { bucket: 'bridge', maxRequests: 30, windowMs: 60_000 };
+    return { bucket: 'bridge', maxRequests: 45, windowMs: 60_000 };
   }
   return null;
 }

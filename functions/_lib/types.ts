@@ -40,6 +40,7 @@ export interface CloudflareEnv {
   BRIDGE_VIEWER_TOKEN?: string;
   DISCORD_WEBHOOK_URL?: string;
   BOT_SYNC_SECRET?: string;
+  DISCORD_PUBLIC_KEY?: string;
 }
 
 export interface PagesContext<Env = CloudflareEnv> {
